@@ -80,8 +80,8 @@ check-fast: check-fast-portable check-hygiene
 	fi
 
 check-swift: check-format-swift check-lint-swift
-	@swift build -Xswiftc -warnings-as-errors
-	@swift test -Xswiftc -warnings-as-errors
+	@env -u BASE_SHA -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u STAGED swift build -Xswiftc -warnings-as-errors
+	@env -u BASE_SHA -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u STAGED swift test -Xswiftc -warnings-as-errors
 
 check: check-fast-portable check-hygiene check-swift
 

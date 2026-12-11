@@ -1,4 +1,4 @@
-"""Fast stdlib unit tests for tools/inference gates on ubuntu-latest."""
+"""Fast stdlib unit tests for tools/inference gates on ubuntu-latest (@task-M05)."""
 
 from __future__ import annotations
 
@@ -48,6 +48,7 @@ def _commit(repo: Path, rel: str, content: str) -> str:
 
 class InferenceToolsUnitTests(unittest.TestCase):
     def test_diff_swift_inclusion_matches_swiftlint_scope(self) -> None:
+        """@task-M05 A1 diff-scoped Swift inclusion matches .swiftlint.yml."""
         self.assertTrue(is_included_swift_path("Sources/DecisionContract/Foo.swift"))
         self.assertTrue(is_included_swift_path("Tests/DecisionKitTests/Foo.swift"))
         self.assertTrue(is_included_swift_path("bench/Sources/BenchCLI.swift"))
@@ -56,6 +57,7 @@ class InferenceToolsUnitTests(unittest.TestCase):
         self.assertFalse(is_included_swift_path("tools/inference"))
 
     def test_oss01_rejects_extensionless_and_ssh_consumer_urls(self) -> None:
+        """@task-M05 @REQ-OPEN-SOURCE OSS-01 rejects extensionless HTTPS and SSH consumer URLs."""
         for url in (
             "https://github.com/bajor/unpolar",
             "git@github.com:bajor/unpolar.git",
@@ -76,6 +78,7 @@ class InferenceToolsUnitTests(unittest.TestCase):
                 shutil.rmtree(repo, ignore_errors=True)
 
     def test_plan_skips_swift_on_python_only_pr(self) -> None:
+        """@task-M05 A1 plan skips macos-26 on Python-only PRs."""
         repo = _init_temp_repo()
         try:
             base = subprocess.run(
@@ -90,20 +93,45 @@ class InferenceToolsUnitTests(unittest.TestCase):
         finally:
             shutil.rmtree(repo, ignore_errors=True)
 
-    def test_policy_gate_rejects_removed_protected_environment_in_workflow(self) -> None:
+    def test_policy_gate_rejects_removed_or_spoofed_protected_environment(self) -> None:
+        """@task-M05 B2 policy-gate requires top-level job environment: protected-paths."""
+        for replacement in ("", "          environment: protected-paths\n"):
+            repo = _init_temp_repo()
+            try:
+                base = subprocess.run(
+                    ["git", "rev-parse", "HEAD"],
+                    cwd=repo,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                ).stdout.strip()
+                wf = repo / ".github" / "workflows" / "ci.yml"
+                tampered = wf.read_text(encoding="utf-8").replace(
+                    "    environment: protected-paths\n", replacement
+                )
+                _commit(repo, ".github/workflows/ci.yml", tampered)
+                code, output = run_policy_gate(repo, base=base)
+                self.assertEqual(code, 1)
+                self.assertIn("environment: protected-paths", output)
+            finally:
+                shutil.rmtree(repo, ignore_errors=True)
+
+    def test_policy_gate_accepts_mapping_form_protected_environment(self) -> None:
+        """@task-M05 B2 policy-gate accepts YAML mapping form environment.name."""
         repo = _init_temp_repo()
         try:
             base = subprocess.run(
                 ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
             ).stdout.strip()
             wf = repo / ".github" / "workflows" / "ci.yml"
-            tampered = wf.read_text(encoding="utf-8").replace(
-                "    environment: protected-paths\n", ""
+            mapping_form = wf.read_text(encoding="utf-8").replace(
+                "    environment: protected-paths\n",
+                "    environment:\n      name: protected-paths\n",
             )
-            _commit(repo, ".github/workflows/ci.yml", tampered)
+            _commit(repo, ".github/workflows/ci.yml", mapping_form)
             code, output = run_policy_gate(repo, base=base)
-            self.assertEqual(code, 1)
-            self.assertIn("environment: protected-paths", output)
+            self.assertEqual(code, 2, msg=output)
+            self.assertIn(".github/workflows/ci.yml", output)
         finally:
             shutil.rmtree(repo, ignore_errors=True)
 

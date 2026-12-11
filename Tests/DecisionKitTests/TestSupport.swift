@@ -43,6 +43,9 @@ enum RepositoryFixture {
         process.currentDirectoryURL = directory
 
         var mergedEnv = ProcessInfo.processInfo.environment
+        for leakedVar in ["BASE_SHA", "MAKEFLAGS", "MFLAGS", "MAKELEVEL", "STAGED"] {
+            mergedEnv.removeValue(forKey: leakedVar)
+        }
         for (key, value) in environment {
             mergedEnv[key] = value
         }

@@ -142,22 +142,34 @@ struct GitHubActionsMigrationTests {
         )
 
         let policyApproval = try #require(jobs["policy-approval"])
-        #expect(policyApproval.contains("needs: [policy-gate]"))
+        #expect(policyApproval.contains("    needs: [policy-gate]"))
         #expect(
             policyApproval.contains(
-                "if: needs.policy-gate.outputs.needs_maintainer_approval == 'true'"
+                "    if: needs.policy-gate.outputs.needs_maintainer_approval == 'true'"
             )
         )
-        #expect(policyApproval.contains("environment: protected-paths"))
+        #expect(policyApproval.contains("    environment: protected-paths"))
 
         let checkSwift = try #require(jobs["check-swift"])
-        #expect(checkSwift.contains("needs: [plan, check-fast-portable, hygiene]"))
-        #expect(checkSwift.contains("if: needs.plan.outputs.run_swift == 'true'"))
-        #expect(checkSwift.contains("runs-on: macos-26"))
+        #expect(checkSwift.contains("    needs: [plan, check-fast-portable, hygiene]"))
+        #expect(checkSwift.contains("    if: needs.plan.outputs.run_swift == 'true'"))
+        #expect(checkSwift.contains("    runs-on: macos-26"))
 
         let ciGate = try #require(jobs["ci-gate"])
-        #expect(ciGate.contains("name: \"ci-gate\""))
-        #expect(ciGate.contains("if: always()"))
+        #expect(ciGate.contains("    name: \"ci-gate\""))
+        #expect(ciGate.contains("    if: always()"))
+    }
+
+    @Test("@task-M05 A1 disposable fixture commands remain isolated from outer BASE_SHA")
+    func fixtureCommandsIgnoreOuterBaseShaEnv() throws {
+        try RepositoryFixture.withDisposableRepo { repo in
+            let check = try RepositoryFixture.run(
+                "/usr/bin/make",
+                arguments: ["check-fast-portable"],
+                in: repo
+            )
+            #expect(check.status == 0, "\(check.combinedOutput)")
+        }
     }
 
     @Test(

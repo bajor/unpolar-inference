@@ -47,13 +47,12 @@ jobs:
           fetch-depth: 0
       - name: Run portable quality and governance gates
         env:
-          DIFF_SCOPED: ${{ needs.plan.outputs.diff_scoped }}
-          BASE_SHA: ${{ needs.plan.outputs.base_sha }}
+          PLAN_BASE_SHA: ${{ needs.plan.outputs.diff_scoped == 'true' && needs.plan.outputs.base_sha || '' }}
         run: |
-          if [ "$DIFF_SCOPED" = "true" ] && [ -n "$BASE_SHA" ]; then
-            make check-fast-portable BASE_SHA="$BASE_SHA"
+          if [ -n "$PLAN_BASE_SHA" ]; then
+            make check-fast-portable BASE_SHA="$PLAN_BASE_SHA"
           else
-            make check-fast-portable
+            make check-fast-portable BASE_SHA=
           fi
 
   hygiene:
@@ -77,9 +76,9 @@ jobs:
       - id: gate
         name: Check protected paths
         env:
-          BASE_SHA: ${{ needs.plan.outputs.base_sha }}
+          PLAN_BASE_SHA: ${{ needs.plan.outputs.base_sha }}
         run: |
-          base_ref="${BASE_SHA:-origin/main}"
+          base_ref="${PLAN_BASE_SHA:-origin/main}"
           python3 tools/inference policy-gate --base "$base_ref" --github-output "$GITHUB_OUTPUT"
 
   policy-approval:
@@ -146,13 +145,12 @@ jobs:
           fetch-depth: 0
       - name: Run fail-fast Swift format, lint, build, and tests
         env:
-          DIFF_SCOPED: ${{ needs.plan.outputs.diff_scoped }}
-          BASE_SHA: ${{ needs.plan.outputs.base_sha }}
+          PLAN_BASE_SHA: ${{ needs.plan.outputs.diff_scoped == 'true' && needs.plan.outputs.base_sha || '' }}
         run: |
-          if [ "$DIFF_SCOPED" = "true" ] && [ -n "$BASE_SHA" ]; then
-            make check-swift BASE_SHA="$BASE_SHA"
+          if [ -n "$PLAN_BASE_SHA" ]; then
+            make check-swift BASE_SHA="$PLAN_BASE_SHA"
           else
-            make check-swift
+            make check-swift BASE_SHA=
           fi
 
   ci-gate:
