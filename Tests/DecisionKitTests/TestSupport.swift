@@ -51,20 +51,49 @@ enum RepositoryFixture {
         }
         process.environment = mergedEnv
 
-        let stdoutPipe = Pipe()
-        let stderrPipe = Pipe()
-        process.standardOutput = stdoutPipe
-        process.standardError = stderrPipe
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("unpolar-cmd-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let stdoutURL = tempDir.appendingPathComponent("stdout")
+        let stderrURL = tempDir.appendingPathComponent("stderr")
+        FileManager.default.createFile(atPath: stdoutURL.path, contents: nil)
+        FileManager.default.createFile(atPath: stderrURL.path, contents: nil)
+        let stdoutHandle = try FileHandle(forWritingTo: stdoutURL)
+        let stderrHandle = try FileHandle(forWritingTo: stderrURL)
+        process.standardOutput = stdoutHandle
+        process.standardError = stderrHandle
 
         try process.run()
-        let stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-        let stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
+        try stdoutHandle.close()
+        try stderrHandle.close()
+
+        let stdoutData = (try? Data(contentsOf: stdoutURL)) ?? Data()
+        let stderrData = (try? Data(contentsOf: stderrURL)) ?? Data()
 
         return CommandResult(
             status: process.terminationStatus,
             stdout: String(bytes: stdoutData, encoding: .utf8) ?? "",
             stderr: String(bytes: stderrData, encoding: .utf8) ?? ""
+        )
+    }
+
+    static func dumpPackageJSON() throws -> [String: Any] {
+        let scratchDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("unpolar-spm-dump-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: scratchDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratchDir) }
+
+        let dump = try run(
+            "/usr/bin/swift",
+            arguments: ["package", "--scratch-path", scratchDir.path, "dump-package"],
+            in: repoRoot
+        )
+        try #require(dump.status == 0, "\(dump.combinedOutput)")
+        return try #require(
+            JSONSerialization.jsonObject(with: Data(dump.stdout.utf8)) as? [String: Any]
         )
     }
 
