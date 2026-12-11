@@ -29,10 +29,15 @@ same device (MODEL-05), each with its measurement record.
   `model-management` Domain imports them. Files, llama.cpp and devices appear
   only in `BasalRuntime`'s adapter, `ModelPreparation` and the `decisions`
   command.
-- Only basal models run (REQ-BASAL-MODELS): stock pico on Mac and its derived
-  model on iPhone and iPad. A model or manifest with a category head, a fixed
-  question list or prompt text of its own is refused (DEC-02), and a lineage
-  that does not end at a base in the basal register is refused (MODEL-03).
+- In R1 (and for project-shipped defaults), only basal models run
+  (REQ-BASAL-MODELS): stock pico on Mac and its derived model on iPhone and
+  iPad. A model or manifest with a category head, a fixed question list or
+  prompt text of its own is refused (DEC-02), and a lineage that does not end
+  at a base in the basal register is refused (MODEL-03). For R2 multi-model
+  support beyond basal (ADR-0071, `REQ-USER-MODELS`), read
+  [`docs/r2-model-requirements.md`](docs/r2-model-requirements.md): completing
+  and approving `BYOM-01` is a hard pre-implementation blocker before any R2
+  engine adaptation begins.
 - `BasalRuntime` renders basal's prompt format 2 exactly as basal's own
   renderer does and reads the answer only from the option codes. Verify it
   against the basal engine with the vendored golden prompts and the unmodified
