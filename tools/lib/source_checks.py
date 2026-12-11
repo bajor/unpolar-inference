@@ -195,12 +195,23 @@ def check_purity(
     return errors
 
 
+SWIFT_INCLUDED_PREFIXES = ("Sources/", "Tests/", "bench/Sources/")
+SWIFT_INCLUDED_FILES = frozenset({"Package.swift"})
+
+
+def is_included_swift_path(rel_path: str) -> bool:
+    """Return True when rel_path falls inside the SwiftLint/swift-format source set."""
+    if not rel_path.endswith(".swift"):
+        return False
+    return rel_path in SWIFT_INCLUDED_FILES or rel_path.startswith(SWIFT_INCLUDED_PREFIXES)
+
+
 def run_diff_swift_tool(root: Path, tool: str, base: str, head: str = "HEAD") -> int:
-    """Run swift-format or swiftlint strictly on Swift files changed since base."""
+    """Run swift-format or swiftlint strictly on included Swift files changed since base."""
     changed = [
         rel
         for rel in list_changed_paths_since(root, base=base, head=head)
-        if rel.endswith(".swift") and (root / rel).is_file()
+        if is_included_swift_path(rel) and (root / rel).is_file()
     ]
     if not changed:
         gate = "FMT-01" if tool == "swift-format" else "LINT-01"
@@ -222,4 +233,3 @@ def run_diff_swift_tool(root: Path, tool: str, base: str, head: str = "HEAD") ->
         raise ValueError(f"Unsupported Swift tool: {tool}")
     proc = subprocess.run(cmd, cwd=root, check=False)
     return proc.returncode
-

@@ -19,7 +19,7 @@ REQUIRED_APPROVED_INPUTS = frozenset({"llama-cpp", "basal-engine", "pstack-skill
 
 FORBIDDEN_DEPENDENCY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("unpolar-premium", re.compile(r"unpolar-premium", re.IGNORECASE)),
-    ("github.com/bajor/unpolar", re.compile(r"github\.com/bajor/unpolar(?![-a-z0-9])", re.IGNORECASE)),
+    ("github.com/bajor/unpolar", re.compile(r"github\.com[/:]bajor/unpolar(?![-a-z0-9])", re.IGNORECASE)),
     ("unpolar-training", re.compile(r"unpolar-training", re.IGNORECASE)),
 )
 

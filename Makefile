@@ -30,6 +30,7 @@ check-fast-portable:
 	else \
 		$(PYTHON) tools/inference check-fast-portable; \
 	fi
+	@PYTHONPATH=tools $(PYTHON) -m unittest discover -s tools/tests -p 'test_*.py'
 
 check-hygiene:
 	@if [ "$(STAGED)" = "1" ]; then \
