@@ -24,16 +24,17 @@ struct InferenceRepositoryArchitectureTests {
         let dependencies = try #require(json["dependencies"] as? [Any])
         #expect(dependencies.isEmpty)
 
+        let productRepoPattern = #/github\.com[/:]bajor/unpolar(?![-a-z0-9])/#.ignoresCase()
         let manifestURL = RepositoryFixture.repoRoot.appendingPathComponent("Package.swift")
         let manifestText = try String(contentsOf: manifestURL, encoding: .utf8)
-        #expect(!manifestText.contains("github.com/bajor/unpolar.git"))
+        #expect(manifestText.firstMatch(of: productRepoPattern) == nil)
         #expect(!manifestText.contains("unpolar-training"))
         #expect(!manifestText.contains("unpolar-premium"))
 
         let resolvedURL = RepositoryFixture.repoRoot.appendingPathComponent("Package.resolved")
         if FileManager.default.fileExists(atPath: resolvedURL.path) {
             let resolvedText = try String(contentsOf: resolvedURL, encoding: .utf8)
-            #expect(!resolvedText.contains("github.com/bajor/unpolar.git"))
+            #expect(resolvedText.firstMatch(of: productRepoPattern) == nil)
             #expect(!resolvedText.contains("unpolar-training"))
             #expect(!resolvedText.contains("unpolar-premium"))
         }

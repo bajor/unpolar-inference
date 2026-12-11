@@ -210,6 +210,25 @@ def _changed_files_between(
     return [item.decode("utf-8") for item in proc.stdout.split(b"\x00") if item], None
 
 
+def _verify_workflow_protected_environment(root: Path) -> str | None:
+    """Verify .github/workflows/ci.yml keeps policy-approval on Environment protected-paths."""
+    wf_path = root / ".github" / "workflows" / "ci.yml"
+    if not wf_path.is_file():
+        return "POL-01: .github/workflows/ci.yml is missing"
+    in_approval = False
+    has_environment = False
+    for line in wf_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("  ") and not line.startswith("   ") and line.rstrip().endswith(":"):
+            in_approval = line.strip() == "policy-approval:"
+            continue
+        if in_approval and line.strip() == "environment: protected-paths":
+            has_environment = True
+            break
+    if not has_environment:
+        return "POL-01: .github/workflows/ci.yml policy-approval must target environment: protected-paths"
+    return None
+
+
 def run_policy_gate(
     root: Path,
     base: str,
@@ -218,6 +237,9 @@ def run_policy_gate(
 ) -> tuple[int, str]:
     """Check changed files against tools/protected-paths.yaml for GitHub Actions Environment gating."""
     patterns, errors = load_protected_paths(root)
+    wf_err = _verify_workflow_protected_environment(root)
+    if wf_err:
+        errors.append(wf_err)
     if errors:
         return 1, "\n".join(errors)
 

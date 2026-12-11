@@ -68,7 +68,8 @@ struct PolicyGateCase: Sendable, CustomTestStringConvertible {
         PolicyGateCase(
             label: "workflow edit requires protected-paths approval",
             path: ".github/workflows/ci.yml",
-            content: "name: CI\n",
+            content:
+                "name: CI\njobs:\n  policy-approval:\n    environment: protected-paths\n",
             requiresApproval: "true"
         ),
         PolicyGateCase(
@@ -130,11 +131,33 @@ struct GitHubActionsMigrationTests {
         let workflowURL = RepositoryFixture.repoRoot.appendingPathComponent(
             ".github/workflows/ci.yml")
         let workflowText = try String(contentsOf: workflowURL, encoding: .utf8)
-        #expect(workflowText.contains("bajor/github-workflows/.github/workflows/hygiene.yml@"))
-        #expect(workflowText.contains("environment: protected-paths"))
-        #expect(workflowText.contains("needs: [plan, check-fast-portable, hygiene]"))
-        #expect(workflowText.contains("if: needs.plan.outputs.run_swift == 'true'"))
-        #expect(workflowText.contains("name: \"ci-gate\""))
+        let jobs = parseWorkflowJobBlocks(workflowText)
+
+        let hygiene = try #require(jobs["hygiene"])
+        #expect(
+            hygiene.contains(
+                "uses: bajor/github-workflows/.github/workflows/hygiene.yml@"
+                    + "c8900ca9b264b6e2b0e16f14fa84e06e940b85b1"
+            )
+        )
+
+        let policyApproval = try #require(jobs["policy-approval"])
+        #expect(policyApproval.contains("needs: [policy-gate]"))
+        #expect(
+            policyApproval.contains(
+                "if: needs.policy-gate.outputs.needs_maintainer_approval == 'true'"
+            )
+        )
+        #expect(policyApproval.contains("environment: protected-paths"))
+
+        let checkSwift = try #require(jobs["check-swift"])
+        #expect(checkSwift.contains("needs: [plan, check-fast-portable, hygiene]"))
+        #expect(checkSwift.contains("if: needs.plan.outputs.run_swift == 'true'"))
+        #expect(checkSwift.contains("runs-on: macos-26"))
+
+        let ciGate = try #require(jobs["ci-gate"])
+        #expect(ciGate.contains("name: \"ci-gate\""))
+        #expect(ciGate.contains("if: always()"))
     }
 
     @Test(
@@ -192,6 +215,31 @@ struct GitHubActionsMigrationTests {
             let parsed = try parseKeyValueFile(outFile)
             #expect(parsed["needs_maintainer_approval"] == gateCase.requiresApproval)
         }
+    }
+
+    private func parseWorkflowJobBlocks(_ text: String) -> [String: String] {
+        var blocks: [String: [String]] = [:]
+        var inJobs = false
+        var currentJob: String?
+        for line in text.components(separatedBy: .newlines) {
+            if line == "jobs:" {
+                inJobs = true
+                continue
+            }
+            guard inJobs else { continue }
+            if line.hasPrefix("  ") && !line.hasPrefix("   ") && line.hasSuffix(":") {
+                let key = String(line.dropFirst(2).dropLast())
+                if !key.hasPrefix("#") {
+                    currentJob = key
+                    blocks[key] = []
+                }
+                continue
+            }
+            if let job = currentJob {
+                blocks[job, default: []].append(line)
+            }
+        }
+        return blocks.mapValues { $0.joined(separator: "\n") }
     }
 
     private func currentHeadSha(in repo: URL) throws -> String {
