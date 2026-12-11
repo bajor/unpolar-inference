@@ -23,6 +23,20 @@ Consumers resolve `DecisionKit` over public HTTPS directly from this repository 
 
 - Canonical HTTPS source: `https://github.com/bajor/unpolar-inference.git`
 
+## R2 Multi-Model Roadmap & Prerequisite (`BYOM-01`)
+
+R1 runs only bundled `basal` defaults (`basal-omni-pico` on macOS, `pico-t` on
+iOS/iPadOS). In R2 (`ADR-0071`), `DecisionKit` will be adapted to run **any
+compliant user-imported model** on iOS/iPadOS and macOS that satisfies the
+joint requirements of `unpolar-performance`, this inference engine
+(`unpolar-inference`), and the host application.
+
+- **Hard pre-implementation blocker (`BYOM-01`):** see
+  [docs/r2-model-requirements.md](docs/r2-model-requirements.md) for the
+  engine-determined model qualification criteria, required `DecisionKit`
+  adaptations, and open design questions that must be completed and
+  owner-approved before any R2 engine implementation starts.
+
 ## Commands
 
 ```sh
