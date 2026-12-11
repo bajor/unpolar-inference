@@ -1,4 +1,4 @@
-# Commercial-use license register for et/unpolar/unpolar-inference (LIC-01).
+# Commercial-use license register for github.com/bajor/unpolar-inference (LIC-01).
 # Authoritative policy: docs/14-licensing-strategy.md in unpolar-architecture.
 # Only approved inputs may be referenced or built; excluded and conditional
 # entries are rejected by LIC-01 if referenced.
@@ -43,7 +43,7 @@ inputs:
   - id: pico-t
     kind: model
     scope: inference
-    source: https://github.com/bajor/unpolar-inference-releases
+    source: https://github.com/bajor/unpolar-inference
     derived_from: basal-omni-pico-q8_0
     license: Apache-2.0
     lineage: [Remek/basal-omni-pico, Qwen/Qwen3.5-0.8B-Base]

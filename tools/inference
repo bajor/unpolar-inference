@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Command-line entrypoint for et/unpolar/unpolar-inference gates and tooling."""
+"""Command-line entrypoint for github.com/bajor/unpolar-inference gates and tooling."""
 
 from __future__ import annotations
 
@@ -8,9 +8,9 @@ import sys
 from pathlib import Path
 
 from lib.governance_checks import check_hygiene, check_licenses, check_open_source
-from lib.policy_and_release import run_policy_gate, run_tag_contract_version
+from lib.policy_and_release import run_plan, run_policy_gate, run_tag_contract_version
 from lib.skills_lock import check_skills, sync_skills
-from lib.source_checks import check_lint_and_size, check_purity
+from lib.source_checks import check_lint_and_size, check_purity, run_diff_swift_tool
 
 
 def _print_result(name: str, errors: list[str]) -> int:
@@ -29,9 +29,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
     lint_cmd = sub.add_parser("check-lint-size")
     lint_cmd.add_argument("--staged", action="store_true")
+    lint_cmd.add_argument("--base", default=None)
 
     purity_cmd = sub.add_parser("check-purity")
     purity_cmd.add_argument("--staged", action="store_true")
+    purity_cmd.add_argument("--base", default=None)
 
     sub.add_parser("check-skills")
 
@@ -44,16 +46,28 @@ def _build_parser() -> argparse.ArgumentParser:
 
     hyg_cmd = sub.add_parser("check-hygiene")
     hyg_cmd.add_argument("--staged", action="store_true")
+    hyg_cmd.add_argument("--base", default=None)
     hyg_cmd.add_argument("--skip-secrets", action="store_true")
 
     fast_cmd = sub.add_parser("check-fast-portable")
     fast_cmd.add_argument("--staged", action="store_true")
+    fast_cmd.add_argument("--base", default=None)
+
+    swift_cmd = sub.add_parser("run-swift-tool")
+    swift_cmd.add_argument("--tool", choices=("swift-format", "swiftlint"), required=True)
+    swift_cmd.add_argument("--base", required=True)
+    swift_cmd.add_argument("--head", default="HEAD")
+
+    plan_cmd = sub.add_parser("plan")
+    plan_cmd.add_argument("--event", default="")
+    plan_cmd.add_argument("--base", default="")
+    plan_cmd.add_argument("--head", default="HEAD")
+    plan_cmd.add_argument("--github-output", default=None)
 
     pol_cmd = sub.add_parser("policy-gate")
     pol_cmd.add_argument("--base", default="origin/main")
     pol_cmd.add_argument("--head", default="HEAD")
-    pol_cmd.add_argument("--upload-block", action="store_true")
-    pol_cmd.add_argument("--print-block", action="store_true")
+    pol_cmd.add_argument("--github-output", default=None)
 
     tag_cmd = sub.add_parser("tag-contract-version")
     tag_cmd.add_argument("--base", default="HEAD~1")
@@ -69,13 +83,19 @@ def main(argv: list[str] | None = None) -> int:
     root = args.root.resolve()
 
     if args.command == "check-lint-size":
-        return _print_result("check-lint-size", check_lint_and_size(root, staged=args.staged))
+        return _print_result(
+            "check-lint-size", check_lint_and_size(root, staged=args.staged, base=args.base)
+        )
     if args.command == "check-purity":
-        return _print_result("check-purity", check_purity(root, staged=args.staged))
+        return _print_result(
+            "check-purity", check_purity(root, staged=args.staged, base=args.base)
+        )
     if args.command == "check-skills":
         return _print_result("check-skills", check_skills(root))
     if args.command == "skills-sync":
-        return _print_result("skills-sync", sync_skills(root, ref=args.ref, source_override=args.source))
+        return _print_result(
+            "skills-sync", sync_skills(root, ref=args.ref, source_override=args.source)
+        )
     if args.command == "check-licenses":
         return _print_result("check-licenses", check_licenses(root))
     if args.command == "check-open-source":
@@ -83,24 +103,35 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "check-hygiene":
         return _print_result(
             "check-hygiene",
-            check_hygiene(root, staged=args.staged, skip_secrets=args.skip_secrets),
+            check_hygiene(root, staged=args.staged, base=args.base, skip_secrets=args.skip_secrets),
         )
     if args.command == "check-fast-portable":
         all_errors = [
-            *check_lint_and_size(root, staged=args.staged),
-            *check_purity(root, staged=args.staged),
+            *check_lint_and_size(root, staged=args.staged, base=args.base),
+            *check_purity(root, staged=args.staged, base=args.base),
             *check_skills(root),
             *check_licenses(root),
             *check_open_source(root),
         ]
         return _print_result("check-fast-portable", all_errors)
+    if args.command == "run-swift-tool":
+        return run_diff_swift_tool(root, tool=args.tool, base=args.base, head=args.head)
+    if args.command == "plan":
+        code, output = run_plan(
+            root,
+            event_name=args.event,
+            base_sha=args.base,
+            head=args.head,
+            github_output=args.github_output,
+        )
+        print(output, file=sys.stderr if code != 0 else sys.stdout)
+        return code
     if args.command == "policy-gate":
         code, output = run_policy_gate(
             root,
             base=args.base,
             head=args.head,
-            upload_block=args.upload_block,
-            print_block=args.print_block,
+            github_output=args.github_output,
         )
         print(output, file=sys.stderr if code == 1 else sys.stdout)
         return code

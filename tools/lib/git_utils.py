@@ -1,4 +1,4 @@
-"""Git file discovery, staged blob reading, and .gitattributes matching."""
+"""Git file discovery, staged/diff-scoped blob reading, and .gitattributes matching."""
 
 from __future__ import annotations
 
@@ -75,6 +75,12 @@ def _list_staged_paths(root: Path) -> list[str]:
     return [item.decode("utf-8") for item in proc.stdout.split(b"\x00") if item]
 
 
+def list_changed_paths_since(root: Path, base: str, head: str = "HEAD") -> list[str]:
+    """List paths added, copied, modified, renamed, or type-changed between base...head."""
+    proc = run_git(root, ["diff", "--name-only", "--diff-filter=ACMRT", "-z", f"{base}...{head}"])
+    return sorted(item.decode("utf-8") for item in proc.stdout.split(b"\x00") if item)
+
+
 def _list_tracked_and_staged_paths(root: Path) -> list[str]:
     tracked_proc = run_git(root, ["ls-files", "-z"])
     tracked = {item.decode("utf-8") for item in tracked_proc.stdout.split(b"\x00") if item}
@@ -84,16 +90,23 @@ def _list_tracked_and_staged_paths(root: Path) -> list[str]:
     return sorted((tracked | staged) - deleted)
 
 
-def read_file_snapshots(root: Path, staged: bool) -> list[FileSnapshot]:
-    """Read staged index blobs when staged=True, else working-tree tracked+staged files."""
+def read_file_snapshots(
+    root: Path,
+    staged: bool = False,
+    base: str | None = None,
+) -> list[FileSnapshot]:
+    """Read staged index blobs, diff-scoped paths since base, or working-tree tracked+staged files."""
     if staged:
         snapshots: list[FileSnapshot] = []
         for rel_path in _list_staged_paths(root):
             blob = run_git(root, ["show", f":{rel_path}"])
             snapshots.append(FileSnapshot(rel_path=rel_path, content=blob.stdout))
         return snapshots
+    rel_paths = (
+        list_changed_paths_since(root, base=base) if base else _list_tracked_and_staged_paths(root)
+    )
     snapshots = []
-    for rel_path in _list_tracked_and_staged_paths(root):
+    for rel_path in rel_paths:
         full_path = root / rel_path
         if full_path.is_file() and not full_path.is_symlink():
             snapshots.append(FileSnapshot(rel_path=rel_path, content=full_path.read_bytes()))

@@ -1,6 +1,7 @@
 SHELL := /bin/sh
 PYTHON ?= python3
 STAGED ?= 0
+BASE_SHA ?=
 REF ?=
 SKILLS_SOURCE ?=
 
@@ -24,31 +25,44 @@ check-skills:
 	@$(PYTHON) tools/inference check-skills
 
 check-fast-portable:
-	@$(PYTHON) tools/inference check-fast-portable
+	@if [ -n "$(BASE_SHA)" ]; then \
+		$(PYTHON) tools/inference check-fast-portable --base "$(BASE_SHA)"; \
+	else \
+		$(PYTHON) tools/inference check-fast-portable; \
+	fi
 
 check-hygiene:
 	@if [ "$(STAGED)" = "1" ]; then \
 		$(PYTHON) tools/inference check-hygiene --staged; \
+	elif [ -n "$(BASE_SHA)" ]; then \
+		$(PYTHON) tools/inference check-hygiene --base "$(BASE_SHA)"; \
 	else \
 		$(PYTHON) tools/inference check-hygiene; \
 	fi
 
 check-format-swift:
-	@if command -v xcrun >/dev/null 2>&1 && xcrun --find swift-format >/dev/null 2>&1; then \
-		xcrun swift-format lint --strict --configuration .swift-format --recursive Sources Tests bench/Sources Package.swift; \
-	else \
+	@if ! command -v xcrun >/dev/null 2>&1 || ! xcrun --find swift-format >/dev/null 2>&1; then \
 		echo "FMT-01: xcrun swift-format is required on macOS hosts" >&2; exit 1; \
+	fi
+	@if [ -n "$(BASE_SHA)" ]; then \
+		$(PYTHON) tools/inference run-swift-tool --tool swift-format --base "$(BASE_SHA)"; \
+	else \
+		xcrun swift-format lint --strict --configuration .swift-format --recursive Sources Tests bench/Sources Package.swift; \
 	fi
 
 check-lint-swift:
 	@if ! command -v swiftlint >/dev/null 2>&1; then \
-		if [ "$${BUILDKITE:-}" = "true" ] && command -v brew >/dev/null 2>&1; then \
+		if [ "$${GITHUB_ACTIONS:-}" = "true" ] && command -v brew >/dev/null 2>&1; then \
 			HOMEBREW_NO_AUTO_UPDATE=1 brew install swiftlint; \
 		else \
 			echo "LINT-01: swiftlint is required on macOS hosts" >&2; exit 1; \
 		fi; \
 	fi
-	@swiftlint lint --strict --config .swiftlint.yml
+	@if [ -n "$(BASE_SHA)" ]; then \
+		$(PYTHON) tools/inference run-swift-tool --tool swiftlint --base "$(BASE_SHA)"; \
+	else \
+		swiftlint lint --strict --config .swiftlint.yml; \
+	fi
 
 check-fast-staged:
 	@$(PYTHON) tools/inference check-fast-portable --staged

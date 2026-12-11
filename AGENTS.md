@@ -1,4 +1,4 @@
-# AGENTS.md: et/unpolar/unpolar-inference
+# AGENTS.md: github.com/bajor/unpolar-inference
 
 This repository is the decision engine for iOS and macOS (architecture
 sections 30.2 to 30.6, ADR-0037): the Swift package `DecisionKit`, the
@@ -8,8 +8,8 @@ macOS and the device harness `bench/`. The app pins a tag of it in
 in `model-import.lock.json`; this repository depends on neither. It ships in
 R1, and since ADR-0055 it also produces the iOS default `pico-t` with
 `decisions derive`. After R1 it runs the inference optimization program
-(`docs/34-inference-optimization.md` in `et/unpolar/unpolar-architecture`,
-synced read-only into `et/unpolar/unpolar/docs/architecture/` per ADR-0067):
+(`docs/34-inference-optimization.md` in `github.com/bajor/unpolar-architecture`,
+synced read-only into `github.com/bajor/unpolar/docs/architecture/` per ADR-0067):
 one measured change per branch, compared with the stock `b12110` build on the
 same device (MODEL-05), each with its measurement record.
 
@@ -20,7 +20,7 @@ same device (MODEL-05), each with its measurement record.
 - **Keep contract pure:** `DecisionContract` and `ModelAdmission` never import `llama`, `Metal`, clocks, randomness, or file/network IO (`PURE-01`).
 - **Zero consumer coupling:** never name or import `unpolar` or `unpolar-training` (`ADR-0052`).
 - **Protect the 5-field `PreparationStamp` and `MMAP`:** never add `OS build` or `app build number` to `PreparationStamp`, and never enable `use_extra_bufts`, weight repacking, `mlock`, or multi-sequence `llama_decode` (`MODEL-03`, `PERF-08`).
-- **Zero weights in git & zero HF uploads in R1:** publish `pico-t` and XCFramework assets only to `github.com/bajor/unpolar-inference-releases` (`HYG-01`, `ADR-0067`).
+- **Zero weights in git & zero HF uploads in R1:** publish `pico-t` and XCFramework assets only to `github.com/bajor/unpolar-inference` (`HYG-01`, `ADR-0067`).
 - **Zero suppressions:** never commit `swiftlint:disable`, `# noqa`, `# type: ignore`, or `--no-verify` (`LINT-01`).
 
 - Swift 6, complete strict concurrency, warnings are errors. `DecisionContract`
@@ -44,7 +44,7 @@ same device (MODEL-05), each with its measurement record.
   CPU reference recorded by binary digest in the envelope (PERF-08). Never
   link an upstream/third-party prebuilt framework (link only the source-built
   `LlamaRuntime` / `LlamaReference` XCFrameworks pinned by checksum from
-  `github.com/bajor/unpolar-inference-releases` per `069`/`ADR-0067`), never let
+  `github.com/bajor/unpolar-inference` per `069`/`ADR-0067`), never let
   Metal into an iOS slice or bundle,
   never let the Mac fall back to the CPU reference, never enable weight
   repacking or `mlock`, never put more than one sequence in one
@@ -65,7 +65,7 @@ same device (MODEL-05), each with its measurement record.
   entries plus its largest transient fit the declared engine peak (PERF-03).
   The declared engine peak is a bound: every measured commit on `main`,
   nightly, release and `perf/*` stays at or under it on each required floor
-  device (PERF-11 in Buildkite `device-lab`; ADR-0064), and raising it is a
+  device (PERF-11 in GitHub Actions `device-lab`; ADR-0064, ADR-0070), and raising it is a
   contract change.
 - Every merge to `main` that changes a shipped path (`Sources/**`,
   `contract/**`, `Package.swift`, the llama.cpp pin or its build flags) and
@@ -123,7 +123,7 @@ same device (MODEL-05), each with its measurement record.
     with the UTC time and measured commit under `docs/measurements/history/`
     (`HIST-01`, checked alongside `PERF-11` by `make check-device-perf`, keeping
     host-only local `make check` fast and hardware-free on feature PRs); from
-    task `078a`, Buildkite `device-lab` runs `PERF-11` and commit-freshness
+    task `078a`, GitHub Actions `device-lab` runs `PERF-11` and commit-freshness
     `HIST-01` on `main`, nightly, release and `perf/*` branches (skipping
     `docs-only` changes and ordinary feature PRs, never blocking local
     `pre-push`, ADR-0064) on the required floor devices (one mobile iOS/iPadOS

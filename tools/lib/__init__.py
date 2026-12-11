@@ -1,1 +1,1 @@
-"""Repository verification helpers for et/unpolar/unpolar-inference."""
+"""Repository verification helpers for github.com/bajor/unpolar-inference."""

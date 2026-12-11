@@ -10,16 +10,15 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-BUILDKITE_PIPELINES_URL = "https://github.com/bajor/buildkite-pipelines.git"
-BUILDKITE_PIPELINES_TAG = "v1.6.0"
-BUILDKITE_PIPELINES_SHA = "87fedb004ce85dfe3f0a590bf6988bbc10c9a7e1"
+GITHUB_WORKFLOWS_URL = "https://github.com/bajor/github-workflows.git"
+GITHUB_WORKFLOWS_TAG = "v1.0.0"
+GITHUB_WORKFLOWS_SHA = "c8900ca9b264b6e2b0e16f14fa84e06e940b85b1"
 
 VALID_LICENSE_STATUSES = frozenset({"approved", "conditional", "excluded"})
 REQUIRED_APPROVED_INPUTS = frozenset({"llama-cpp", "basal-engine", "pstack-skills"})
 
 FORBIDDEN_DEPENDENCY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("unpolar-premium", re.compile(r"unpolar-premium", re.IGNORECASE)),
-    ("et/unpolar/unpolar", re.compile(r"et/unpolar/unpolar(?![-a-z0-9])", re.IGNORECASE)),
     ("github.com/bajor/unpolar", re.compile(r"github\.com/bajor/unpolar(?![-a-z0-9])", re.IGNORECASE)),
     ("unpolar-training", re.compile(r"unpolar-training", re.IGNORECASE)),
 )
@@ -122,9 +121,9 @@ def check_open_source(root: Path) -> list[str]:
         candidate = root / rel
         if candidate.is_file():
             scan_paths.append(candidate)
-    buildkite_dir = root / ".buildkite"
-    if buildkite_dir.is_dir():
-        scan_paths.extend(sorted(path for path in buildkite_dir.rglob("*") if path.is_file()))
+    workflows_dir = root / ".github" / "workflows"
+    if workflows_dir.is_dir():
+        scan_paths.extend(sorted(path for path in workflows_dir.rglob("*") if path.is_file()))
 
     for path in scan_paths:
         rel_path = path.relative_to(root).as_posix()
@@ -150,30 +149,30 @@ def _git_head_sha(repo_dir: Path) -> str | None:
     return proc.stdout.strip()
 
 
-def _resolve_buildkite_pipelines_dir() -> Path:
-    """Resolve pinned bajor/buildkite-pipelines#v1.6.0 checkout for HYG-01."""
-    override = os.environ.get("UNPOLAR_BUILDKITE_PIPELINES_DIR")
+def _resolve_github_workflows_dir() -> Path:
+    """Resolve pinned bajor/github-workflows@v1.0.0 checkout for HYG-01."""
+    override = os.environ.get("UNPOLAR_GITHUB_WORKFLOWS_DIR")
     if override:
         override_path = Path(override)
         if not (override_path / "checks" / "repo-hygiene.sh").is_file():
             raise RuntimeError(
-                f"HYG-01: UNPOLAR_BUILDKITE_PIPELINES_DIR '{override_path}' missing checks/repo-hygiene.sh"
+                f"HYG-01: UNPOLAR_GITHUB_WORKFLOWS_DIR '{override_path}' missing checks/repo-hygiene.sh"
             )
         return override_path
 
     xdg_env = os.environ.get("XDG_CACHE_HOME", "")
     xdg_cache = Path(xdg_env) if xdg_env and Path(xdg_env).is_absolute() else (Path.home() / ".cache")
-    cache_root = xdg_cache / "unpolar-buildkite-pipelines"
+    cache_root = xdg_cache / "unpolar-github-workflows"
     cache_root.mkdir(parents=True, exist_ok=True)
-    cache_dir = cache_root / f"plugin-{BUILDKITE_PIPELINES_TAG}"
-    lock_path = cache_root / f"plugin-{BUILDKITE_PIPELINES_TAG}.lock"
+    cache_dir = cache_root / f"workflows-{GITHUB_WORKFLOWS_TAG}"
+    lock_path = cache_root / f"workflows-{GITHUB_WORKFLOWS_TAG}.lock"
 
     with lock_path.open("a+", encoding="utf-8") as lock_file:
         fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
-        if cache_dir.is_dir() and _git_head_sha(cache_dir) == BUILDKITE_PIPELINES_SHA:
+        if cache_dir.is_dir() and _git_head_sha(cache_dir) == GITHUB_WORKFLOWS_SHA:
             return cache_dir
 
-        with tempfile.TemporaryDirectory(prefix="bk-pipelines-", dir=cache_root) as tmp:
+        with tempfile.TemporaryDirectory(prefix="gh-workflows-", dir=cache_root) as tmp:
             clone_dest = Path(tmp) / "repo"
             subprocess.run(
                 [
@@ -182,18 +181,18 @@ def _resolve_buildkite_pipelines_dir() -> Path:
                     "--depth",
                     "1",
                     "--branch",
-                    BUILDKITE_PIPELINES_TAG,
-                    BUILDKITE_PIPELINES_URL,
+                    GITHUB_WORKFLOWS_TAG,
+                    GITHUB_WORKFLOWS_URL,
                     str(clone_dest),
                 ],
                 check=True,
                 capture_output=True,
             )
             sha = _git_head_sha(clone_dest)
-            if sha != BUILDKITE_PIPELINES_SHA:
+            if sha != GITHUB_WORKFLOWS_SHA:
                 raise RuntimeError(
-                    f"HYG-01: bajor/buildkite-pipelines#{BUILDKITE_PIPELINES_TAG} SHA mismatch "
-                    f"(expected {BUILDKITE_PIPELINES_SHA}, got {sha})"
+                    f"HYG-01: bajor/github-workflows@{GITHUB_WORKFLOWS_TAG} SHA mismatch "
+                    f"(expected {GITHUB_WORKFLOWS_SHA}, got {sha})"
                 )
             if cache_dir.exists():
                 shutil.rmtree(cache_dir)
@@ -201,18 +200,29 @@ def _resolve_buildkite_pipelines_dir() -> Path:
     return cache_dir
 
 
-def check_hygiene(root: Path, staged: bool = False, skip_secrets: bool = False) -> list[str]:
-    """Run pinned bajor/buildkite-pipelines#v1.6.0 repo-hygiene and secrets checks (HYG-01)."""
+def check_hygiene(
+    root: Path,
+    staged: bool = False,
+    base: str | None = None,
+    skip_secrets: bool = False,
+) -> list[str]:
+    """Run pinned bajor/github-workflows@v1.0.0 repo-hygiene and secrets checks (HYG-01)."""
     try:
-        plugin_dir = _resolve_buildkite_pipelines_dir()
+        workflows_dir = _resolve_github_workflows_dir()
     except (RuntimeError, OSError, subprocess.CalledProcessError) as exc:
-        return [f"HYG-01: failed to resolve buildkite-pipelines#{BUILDKITE_PIPELINES_TAG}: {exc}"]
+        return [f"HYG-01: failed to resolve github-workflows@{GITHUB_WORKFLOWS_TAG}: {exc}"]
 
-    args = ["--staged"] if staged else []
+    if staged:
+        args = ["--staged"]
+    elif base:
+        args = ["--base", base]
+    else:
+        args = []
+
     checks = ["repo-hygiene.sh"] if skip_secrets else ["repo-hygiene.sh", "secrets.sh"]
     errors: list[str] = []
     for script_name in checks:
-        script_path = plugin_dir / "checks" / script_name
+        script_path = workflows_dir / "checks" / script_name
         proc = subprocess.run(
             ["bash", str(script_path), *args],
             cwd=root,
