@@ -1,7 +1,8 @@
-# Authoritative protected-path patterns for et/unpolar/unpolar-inference (POL-01, SKL-02).
-# Any non-main diff touching one of these paths triggers a Buildkite maintainer block step.
+# Authoritative protected-path patterns for github.com/bajor/unpolar-inference (POL-01, SKL-02).
+# Any non-main diff touching one of these paths requires maintainer approval via GitHub Environment 'protected-paths'.
 protected_paths:
-  - .buildkite/**
+  - .github/workflows/**
+  - .github/CODEOWNERS
   - .githooks/**
   - tools/**
   - Makefile

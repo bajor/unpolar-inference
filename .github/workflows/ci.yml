@@ -1,0 +1,242 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  plan:
+    name: "plan affected checks"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      base_sha: ${{ steps.scope.outputs.base_sha }}
+      diff_scoped: ${{ steps.scope.outputs.diff_scoped }}
+      run_swift: ${{ steps.scope.outputs.run_swift }}
+      run_actionlint: ${{ steps.scope.outputs.run_actionlint }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: scope
+        name: Compute fail-fast and diff-scoped CI plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 tools/inference plan --event "$EVENT_NAME" --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT"
+
+  # Stage 1 (ubuntu-latest, fail-fast): diff-scoped on PRs, full on main/root config.
+  check-fast-portable:
+    name: "make check-fast-portable (LINT-01 SIZE-01 PURE-01 SKL-01 LIC-01 OSS-01)"
+    needs: [plan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Run portable quality and governance gates
+        env:
+          DIFF_SCOPED: ${{ needs.plan.outputs.diff_scoped }}
+          BASE_SHA: ${{ needs.plan.outputs.base_sha }}
+        run: |
+          if [ "$DIFF_SCOPED" = "true" ] && [ -n "$BASE_SHA" ]; then
+            make check-fast-portable BASE_SHA="$BASE_SHA"
+          else
+            make check-fast-portable
+          fi
+
+  hygiene:
+    name: "shared secrets and repo-hygiene (HYG-01)"
+    needs: [plan]
+    uses: bajor/github-workflows/.github/workflows/hygiene.yml@c8900ca9b264b6e2b0e16f14fa84e06e940b85b1 # v1.0.0
+    with:
+      base_sha: ${{ needs.plan.outputs.diff_scoped == 'true' && needs.plan.outputs.base_sha || '' }}
+
+  policy-gate:
+    name: "policy gate (POL-01 SKL-02)"
+    needs: [plan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      needs_maintainer_approval: ${{ steps.gate.outputs.needs_maintainer_approval }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: gate
+        name: Check protected paths
+        env:
+          BASE_SHA: ${{ needs.plan.outputs.base_sha }}
+        run: |
+          base_ref="${BASE_SHA:-origin/main}"
+          python3 tools/inference policy-gate --base "$base_ref" --github-output "$GITHUB_OUTPUT"
+
+  policy-approval:
+    name: "maintainer approval for protected paths (POL-01 SKL-02)"
+    needs: [policy-gate]
+    if: needs.policy-gate.outputs.needs_maintainer_approval == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: protected-paths
+    steps:
+      - name: Record protected-path approval
+        run: echo "Protected-path change approved by maintainer."
+
+  actionlint:
+    name: "actionlint (.github/workflows)"
+    needs: [plan]
+    if: needs.plan.outputs.run_actionlint == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Parse workflow YAML with Ruby Psych
+        run: |
+          ruby -ryaml -e '
+            files = Dir.glob(".github/workflows/*.yml") + Dir.glob(".github/workflows/*.yaml")
+            abort("No workflow files found") if files.empty?
+            files.each do |f|
+              YAML.safe_load(File.read(f), aliases: true)
+              puts "YAML OK: #{f}"
+            end
+          '
+      - name: Install SHA-256-verified actionlint and lint workflows
+        env:
+          ACTIONLINT_VERSION: "1.7.12"
+          ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+        run: |
+          set -euo pipefail
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "$tmp_dir"' EXIT
+          tarball="$tmp_dir/actionlint.tar.gz"
+          curl -fsSL \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" \
+            -o "$tarball"
+          echo "${ACTIONLINT_SHA256}  ${tarball}" | sha256sum -c -
+          tar -xzf "$tarball" -C "$tmp_dir" actionlint
+          shopt -s nullglob
+          files=(.github/workflows/*.yml .github/workflows/*.yaml)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No workflow files matched for actionlint" >&2
+            exit 1
+          fi
+          "$tmp_dir/actionlint" -color "${files[@]}"
+
+  # Stage 2 (macos-26, fail-fast gated on Stage 1; skipped on docs/Python-only PRs).
+  check-swift:
+    name: "make check-swift (FMT-01 LINT-01 PURE-01 TYPE-01 TEST-01 BDD-01)"
+    needs: [plan, check-fast-portable, hygiene]
+    if: needs.plan.outputs.run_swift == 'true'
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Run fail-fast Swift format, lint, build, and tests
+        env:
+          DIFF_SCOPED: ${{ needs.plan.outputs.diff_scoped }}
+          BASE_SHA: ${{ needs.plan.outputs.base_sha }}
+        run: |
+          if [ "$DIFF_SCOPED" = "true" ] && [ -n "$BASE_SHA" ]; then
+            make check-swift BASE_SHA="$BASE_SHA"
+          else
+            make check-swift
+          fi
+
+  ci-gate:
+    name: "ci-gate"
+    if: always()
+    needs:
+      - plan
+      - check-fast-portable
+      - hygiene
+      - policy-gate
+      - policy-approval
+      - actionlint
+      - check-swift
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all required and selected jobs succeeded
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          PLAN_JSON: ${{ toJSON(needs.plan.outputs) }}
+          POLICY_JSON: ${{ toJSON(needs.policy-gate.outputs) }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          needs = json.loads(os.environ["NEEDS_JSON"])
+          plan_outputs = json.loads(os.environ["PLAN_JSON"])
+          policy_outputs = json.loads(os.environ["POLICY_JSON"])
+
+          bad = {
+              job: info["result"]
+              for job, info in needs.items()
+              if info["result"] not in ("success", "skipped")
+          }
+          if bad:
+              print(f"ci-gate failed: {bad}", file=sys.stderr)
+              sys.exit(1)
+
+          for required_job in ("plan", "check-fast-portable", "hygiene", "policy-gate"):
+              if needs[required_job]["result"] != "success":
+                  print(
+                      f"ci-gate failed: unconditional job `{required_job}` had result `{needs[required_job]['result']}`",
+                      file=sys.stderr,
+                  )
+                  sys.exit(1)
+
+          if (
+              policy_outputs.get("needs_maintainer_approval") == "true"
+              and needs["policy-approval"]["result"] != "success"
+          ):
+              print(
+                  f"ci-gate failed: protected-path approval required but `policy-approval` had result `{needs['policy-approval']['result']}`",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          selected = {
+              "actionlint": "run_actionlint",
+              "check-swift": "run_swift",
+          }
+          for job_name, flag_name in selected.items():
+              if plan_outputs.get(flag_name) == "true" and needs[job_name]["result"] != "success":
+                  print(
+                      f"ci-gate failed: selected job `{job_name}` ({flag_name}=true) had result `{needs[job_name]['result']}`",
+                      file=sys.stderr,
+                  )
+                  sys.exit(1)
+
+          print("ci-gate passed.")
+          PY
+
+  tag-contract-version:
+    name: "tag contract version on main (MODEL-08)"
+    needs: [ci-gate]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Tag contract/VERSION MAJOR release if raised
+        run: python3 tools/inference tag-contract-version --base HEAD~1 --head HEAD --push

@@ -26,14 +26,16 @@ struct InferenceRepositoryArchitectureTests {
 
         let manifestURL = RepositoryFixture.repoRoot.appendingPathComponent("Package.swift")
         let manifestText = try String(contentsOf: manifestURL, encoding: .utf8)
-        #expect(!manifestText.contains("et/unpolar/unpolar"))
+        #expect(!manifestText.contains("github.com/bajor/unpolar.git"))
         #expect(!manifestText.contains("unpolar-training"))
+        #expect(!manifestText.contains("unpolar-premium"))
 
         let resolvedURL = RepositoryFixture.repoRoot.appendingPathComponent("Package.resolved")
         if FileManager.default.fileExists(atPath: resolvedURL.path) {
             let resolvedText = try String(contentsOf: resolvedURL, encoding: .utf8)
-            #expect(!resolvedText.contains("et/unpolar/unpolar"))
+            #expect(!resolvedText.contains("github.com/bajor/unpolar.git"))
             #expect(!resolvedText.contains("unpolar-training"))
+            #expect(!resolvedText.contains("unpolar-premium"))
         }
     }
 
@@ -79,12 +81,14 @@ struct InferenceRepositoryArchitectureTests {
             )
             try #require(commit.status == 0, "\(commit.combinedOutput)")
 
+            let outputFile = repo.appendingPathComponent("github-output.txt")
             let policy = try RepositoryFixture.runInference(
-                ["policy-gate", "--base", "main", "--print-block"],
+                ["policy-gate", "--base", "main", "--github-output", outputFile.path],
                 in: repo
             )
             #expect(policy.status == 0, "\(policy.combinedOutput)")
-            #expect(policy.stdout.contains("block:"))
+            let outputText = try String(contentsOf: outputFile, encoding: .utf8)
+            #expect(outputText.contains("needs_maintainer_approval=true"))
             #expect(policy.stdout.contains("POL-01"))
             #expect(policy.stdout.contains(skillRel))
         }

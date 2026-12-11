@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 
 from .git_utils import (
     FileSnapshot,
     is_vendored_or_generated,
+    list_changed_paths_since,
     load_vendored_patterns,
     read_file_snapshots,
 )
@@ -145,11 +147,15 @@ def _check_size_limit(snapshot: FileSnapshot, text: str) -> list[str]:
     return []
 
 
-def check_lint_and_size(root: Path, staged: bool = False) -> list[str]:
-    """Run LINT-01 suppression bans and SIZE-01 line limits over tracked or staged files."""
+def check_lint_and_size(
+    root: Path,
+    staged: bool = False,
+    base: str | None = None,
+) -> list[str]:
+    """Run LINT-01 suppression bans and SIZE-01 line limits over tracked, diff-scoped, or staged files."""
     vendored = load_vendored_patterns(root)
     errors: list[str] = []
-    for snapshot in read_file_snapshots(root, staged=staged):
+    for snapshot in read_file_snapshots(root, staged=staged, base=base):
         if is_vendored_or_generated(snapshot.rel_path, vendored):
             continue
         if b"\x00" in snapshot.content:
@@ -160,10 +166,14 @@ def check_lint_and_size(root: Path, staged: bool = False) -> list[str]:
     return errors
 
 
-def check_purity(root: Path, staged: bool = False) -> list[str]:
+def check_purity(
+    root: Path,
+    staged: bool = False,
+    base: str | None = None,
+) -> list[str]:
     """Run PURE-01 over DecisionContract and ModelAdmission Swift sources."""
     errors: list[str] = []
-    for snapshot in read_file_snapshots(root, staged=staged):
+    for snapshot in read_file_snapshots(root, staged=staged, base=base):
         if not snapshot.rel_path.endswith(".swift"):
             continue
         if not snapshot.rel_path.startswith(PURE_CORE_PREFIXES):
@@ -183,3 +193,33 @@ def check_purity(root: Path, staged: bool = False) -> list[str]:
                         f"forbidden impure call '{label}'"
                     )
     return errors
+
+
+def run_diff_swift_tool(root: Path, tool: str, base: str, head: str = "HEAD") -> int:
+    """Run swift-format or swiftlint strictly on Swift files changed since base."""
+    changed = [
+        rel
+        for rel in list_changed_paths_since(root, base=base, head=head)
+        if rel.endswith(".swift") and (root / rel).is_file()
+    ]
+    if not changed:
+        gate = "FMT-01" if tool == "swift-format" else "LINT-01"
+        print(f"{gate}: no changed Swift files since {base}")
+        return 0
+    if tool == "swift-format":
+        cmd = [
+            "xcrun",
+            "swift-format",
+            "lint",
+            "--strict",
+            "--configuration",
+            ".swift-format",
+            *changed,
+        ]
+    elif tool == "swiftlint":
+        cmd = ["swiftlint", "lint", "--strict", "--config", ".swiftlint.yml", *changed]
+    else:
+        raise ValueError(f"Unsupported Swift tool: {tool}")
+    proc = subprocess.run(cmd, cwd=root, check=False)
+    return proc.returncode
+

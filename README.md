@@ -13,15 +13,15 @@ On-device decision engine repository for iOS, iPadOS, and macOS (Apache-2.0).
   - `bench` (device-harness target skeleton under `bench/`)
 - `licenses.yaml` — commercial-use input register enforced by `LIC-01`.
 - `skills.lock.json` — pinned generic verification skills from `github.com/bajor/skills` (`SKL-01`).
-- `.buildkite/pipeline.yml` — Buildkite merge-authority pipeline (`unpolar-inference`).
+- `.github/workflows/ci.yml` — fail-fast, diff-scoped GitHub Actions CI/CD workflow (`ci-gate`, `protected-paths` environment gate, and `main` contract-version tagging via `GITHUB_TOKEN`).
+- `.github/CODEOWNERS` — maintainer ownership mirroring `tools/protected-paths.yaml`.
 - `tools/` — repository gates (`FMT-01`, `LINT-01`, `TYPE-01`, `PURE-01`, `SIZE-01`, `HYG-01`, `LIC-01`, `OSS-01`, `SKL-01`, `SKL-02`, `POL-01`, `BDD-01`, and contract-version tagging).
 
 ## SwiftPM Consumption
 
-Consumers resolve `DecisionKit` over public HTTPS from the read-only release mirror:
+Consumers resolve `DecisionKit` over public HTTPS directly from this repository with zero credentials (`OSS-01`):
 
-- Primary HTTPS source: `https://github.com/bajor/unpolar-inference-releases.git`
-- Local Entire development source: `entire://aws-eu-central-1.entire.io/et/unpolar/unpolar-inference`
+- Canonical HTTPS source: `https://github.com/bajor/unpolar-inference.git`
 
 ## Commands
 

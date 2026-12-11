@@ -205,40 +205,52 @@ struct ContractTaggingBehaviorTests {
         }
     }
 
-    @Test("@task-066c B5 tagging pipeline step depends only on local inference steps")
+    @Test("@task-066c B5 tagging workflow job depends only on local inference jobs")
     func pipelineTaggingStepHasNoAppReleaseDependency() throws {
-        let pipelineURL = RepositoryFixture.repoRoot.appendingPathComponent(
-            ".buildkite/pipeline.yml")
-        let pipelineText = try String(contentsOf: pipelineURL, encoding: .utf8)
-        let lines = pipelineText.components(separatedBy: .newlines)
+        let workflowURL = RepositoryFixture.repoRoot.appendingPathComponent(
+            ".github/workflows/ci.yml")
+        let workflowText = try String(contentsOf: workflowURL, encoding: .utf8)
+        let lines = workflowText.components(separatedBy: .newlines)
 
-        var stepKeys: Set<String> = []
-        var tagDependsOn: [String] = []
-        var inTagStep = false
-        var inDependsOn = false
+        var jobKeys: Set<String> = []
+        var tagNeeds: [String] = []
+        var inJobs = false
+        var inTagJob = false
+        var tagHasContentsWrite = false
 
         for line in lines {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("key:") {
-                let key = trimmed.replacingOccurrences(of: "key:", with: "")
-                    .trimmingCharacters(in: .whitespaces)
-                stepKeys.insert(key)
-                inTagStep = (key == "tag-contract-version")
-                inDependsOn = false
-            } else if inTagStep && trimmed == "depends_on:" {
-                inDependsOn = true
-            } else if inTagStep && inDependsOn {
-                if trimmed.hasPrefix("- ") {
-                    tagDependsOn.append(String(trimmed.dropFirst(2)))
-                } else if !trimmed.isEmpty {
-                    inDependsOn = false
+            if line == "jobs:" {
+                inJobs = true
+                continue
+            }
+            guard inJobs else { continue }
+
+            if line.hasPrefix("  ") && !line.hasPrefix("   ") && line.hasSuffix(":") {
+                let key = String(line.dropFirst(2).dropLast())
+                if !key.hasPrefix("#") {
+                    jobKeys.insert(key)
+                    inTagJob = (key == "tag-contract-version")
+                }
+                continue
+            }
+
+            if inTagJob {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                if trimmed.hasPrefix("needs: [") && trimmed.hasSuffix("]") {
+                    let inner = trimmed.dropFirst("needs: [".count).dropLast()
+                    tagNeeds = inner.split(separator: ",").map {
+                        $0.trimmingCharacters(in: .whitespaces)
+                    }
+                } else if trimmed == "contents: write" {
+                    tagHasContentsWrite = true
                 }
             }
         }
 
-        #expect(stepKeys.contains("tag-contract-version"))
-        #expect(!tagDependsOn.isEmpty)
-        #expect(Set(tagDependsOn).isSubset(of: stepKeys))
+        #expect(jobKeys.contains("tag-contract-version"))
+        #expect(!tagNeeds.isEmpty)
+        #expect(Set(tagNeeds).isSubset(of: jobKeys))
+        #expect(tagHasContentsWrite)
     }
 
     @Test("@task-066c B5 multi-commit rebase merge raising contract/VERSION still tags MAJOR")

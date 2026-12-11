@@ -1,0 +1,21 @@
+# Mirrors tools/protected-paths.yaml as defense in depth (POL-01, SKL-02).
+/.github/workflows/ @bajor
+/.github/CODEOWNERS @bajor
+/.githooks/ @bajor
+/tools/ @bajor
+/Makefile @bajor
+/.gitattributes @bajor
+/.swiftlint.yml @bajor
+/.swift-format @bajor
+/Package.swift @bajor
+/Package.resolved @bajor
+/skills.lock.json @bajor
+/.agents/skills/ @bajor
+/licenses.yaml @bajor
+/contract/ @bajor
+/Sources/BasalRuntime/PrivacyInfo.xcprivacy @bajor
+/AGENTS.md @bajor
+/CLAUDE.md @bajor
+/.claude/settings.json @bajor
+/LICENSE @bajor
+/NOTICE @bajor
