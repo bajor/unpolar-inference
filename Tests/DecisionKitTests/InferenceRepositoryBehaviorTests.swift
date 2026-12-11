@@ -129,15 +129,7 @@ struct InferenceRepositoryBehaviorTests {
         #expect(BasalRuntimeModule.moduleName == "BasalRuntime")
         #expect(ModelPreparationModule.moduleName == "ModelPreparation")
 
-        let dump = try RepositoryFixture.run(
-            "/usr/bin/swift",
-            arguments: ["package", "dump-package"],
-            in: RepositoryFixture.repoRoot
-        )
-        try #require(dump.status == 0, "\(dump.combinedOutput)")
-        let json = try #require(
-            JSONSerialization.jsonObject(with: Data(dump.stdout.utf8)) as? [String: Any]
-        )
+        let json = try RepositoryFixture.dumpPackageJSON()
         let targets = try #require(json["targets"] as? [[String: Any]])
         let targetNames = Set(targets.compactMap { $0["name"] as? String })
         let expected: Set<String> = [

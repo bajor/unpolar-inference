@@ -11,16 +11,7 @@ enum GovernanceGateViolation: String, CaseIterable, Sendable {
 struct InferenceRepositoryArchitectureTests {
     @Test("@task-066c A1 package manifest and lock exclude product and training repos")
     func manifestHasNoProductOrTrainingDependency() throws {
-        let dump = try RepositoryFixture.run(
-            "/usr/bin/swift",
-            arguments: ["package", "dump-package"],
-            in: RepositoryFixture.repoRoot
-        )
-        try #require(dump.status == 0, "\(dump.combinedOutput)")
-
-        let json = try #require(
-            JSONSerialization.jsonObject(with: Data(dump.stdout.utf8)) as? [String: Any]
-        )
+        let json = try RepositoryFixture.dumpPackageJSON()
         let dependencies = try #require(json["dependencies"] as? [Any])
         #expect(dependencies.isEmpty)
 
