@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+if [ "$(git config --get core.hooksPath 2>/dev/null || true)" = ".githooks" ]; then
+  echo "ERROR: git core.hooksPath is set to .githooks; unset it and run make install-hooks" >&2
+  exit 1
+fi
+
+cd "$REPO_ROOT"
+make check
+
+if [ "${UNPOLAR_HOOK_NO_CHAIN:-0}" != "1" ]; then
+  GIT_COMMON_PATH="$(git rev-parse --git-common-dir)"
+  COMMON_HOOK="$GIT_COMMON_PATH/hooks/pre-push"
+  if [ -x "$COMMON_HOOK" ] && grep -q '^# Entire CLI hooks' "$COMMON_HOOK" 2>/dev/null; then
+    exec "$COMMON_HOOK" "$@"
+  fi
+fi

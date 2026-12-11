@@ -1,0 +1,75 @@
+# Commercial-use license register for et/unpolar/unpolar-inference (LIC-01).
+# Authoritative policy: docs/14-licensing-strategy.md in unpolar-architecture.
+# Only approved inputs may be referenced or built; excluded and conditional
+# entries are rejected by LIC-01 if referenced.
+inputs:
+  - id: llama-cpp
+    kind: runtime
+    scope: inference
+    source: https://github.com/ggml-org/llama.cpp
+    tag: b12110
+    license: MIT
+    status: approved
+    uses: [on-device inference engine in DecisionKit]
+    notices: [MIT LICENSE]
+  - id: basal-engine
+    kind: tool
+    scope: inference
+    source: https://github.com/rkinas/basal
+    revision: 50ce7997520b336e214d6f916aa3e0e4ed83cdc7
+    tag: v2.8.1
+    license: Apache-2.0
+    status: approved
+    uses: [format-2 vector request bodies, basal-selfcheck reference]
+    notices: [Apache-2.0 NOTICE]
+  - id: basal-omni-pico
+    kind: model
+    scope: inference
+    source: https://huggingface.co/Remek/basal-omni-pico
+    revision: f598459767ba6c7a1a911ba839011fe49f10957f
+    license: Apache-2.0
+    lineage: [Qwen/Qwen3.5-0.8B-Base]
+    status: approved
+    notices: [Apache-2.0 NOTICE, Qwen attribution]
+  - id: basal-omni-pico-q8_0
+    kind: model
+    scope: inference
+    source: https://huggingface.co/Remek/basal-omni-pico-GGUF
+    revision: f13a8cd528e446dc705131373371e0755e3ad1cf
+    license: Apache-2.0
+    lineage: [Qwen/Qwen3.5-0.8B-Base]
+    status: approved
+    notices: [Apache-2.0 NOTICE, Qwen attribution]
+  - id: pico-t
+    kind: model
+    scope: inference
+    source: https://github.com/bajor/unpolar-inference-releases
+    derived_from: basal-omni-pico-q8_0
+    license: Apache-2.0
+    lineage: [Remek/basal-omni-pico, Qwen/Qwen3.5-0.8B-Base]
+    status: approved
+    notices: [Apache-2.0 NOTICE, Qwen attribution]
+  - id: pico-t-tokenizer
+    kind: tokenizer
+    scope: inference
+    derived_from: basal-omni-pico-q8_0
+    license: Apache-2.0
+    status: approved
+    notices: [Apache-2.0 NOTICE, Qwen attribution]
+  - id: pstack-skills
+    kind: skill
+    scope: inference
+    source: https://github.com/backnotprop/pstack
+    revision: 4161d4ef5051574e825ffe70e2f43a2e49e4b3db
+    license: MIT
+    status: approved
+    uses: [create-verification-skill, maintain-verification-skill, tdd]
+    notices: [LICENSES/pstack-MIT.txt]
+  - id: basal-2.0-mini
+    kind: model
+    scope: inference
+    source: https://huggingface.co/Remek/basal-2.0-mini
+    license: Apache-2.0
+    lineage: [speakleash/Bielik-1.5B-v3.0-Instruct]
+    status: excluded
+    reason: Bielik terms of use forbid processing personal data

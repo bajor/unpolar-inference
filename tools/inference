@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Command-line entrypoint for et/unpolar/unpolar-inference gates and tooling."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from lib.governance_checks import check_hygiene, check_licenses, check_open_source
+from lib.policy_and_release import run_policy_gate, run_tag_contract_version
+from lib.skills_lock import check_skills, sync_skills
+from lib.source_checks import check_lint_and_size, check_purity
+
+
+def _print_result(name: str, errors: list[str]) -> int:
+    if errors:
+        for err in errors:
+            print(err, file=sys.stderr)
+        return 1
+    print(f"{name}: PASS")
+    return 0
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="tools/inference")
+    parser.add_argument("--root", type=Path, default=Path.cwd(), help="Repository root directory")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    lint_cmd = sub.add_parser("check-lint-size")
+    lint_cmd.add_argument("--staged", action="store_true")
+
+    purity_cmd = sub.add_parser("check-purity")
+    purity_cmd.add_argument("--staged", action="store_true")
+
+    sub.add_parser("check-skills")
+
+    sync_cmd = sub.add_parser("skills-sync")
+    sync_cmd.add_argument("--ref", required=True)
+    sync_cmd.add_argument("--source", default=None)
+
+    sub.add_parser("check-licenses")
+    sub.add_parser("check-open-source")
+
+    hyg_cmd = sub.add_parser("check-hygiene")
+    hyg_cmd.add_argument("--staged", action="store_true")
+    hyg_cmd.add_argument("--skip-secrets", action="store_true")
+
+    fast_cmd = sub.add_parser("check-fast-portable")
+    fast_cmd.add_argument("--staged", action="store_true")
+
+    pol_cmd = sub.add_parser("policy-gate")
+    pol_cmd.add_argument("--base", default="origin/main")
+    pol_cmd.add_argument("--head", default="HEAD")
+    pol_cmd.add_argument("--upload-block", action="store_true")
+    pol_cmd.add_argument("--print-block", action="store_true")
+
+    tag_cmd = sub.add_parser("tag-contract-version")
+    tag_cmd.add_argument("--base", default="HEAD~1")
+    tag_cmd.add_argument("--head", default="HEAD")
+    tag_cmd.add_argument("--push", action="store_true")
+    tag_cmd.add_argument("--dry-run", action="store_true")
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _build_parser().parse_args(argv)
+    root = args.root.resolve()
+
+    if args.command == "check-lint-size":
+        return _print_result("check-lint-size", check_lint_and_size(root, staged=args.staged))
+    if args.command == "check-purity":
+        return _print_result("check-purity", check_purity(root, staged=args.staged))
+    if args.command == "check-skills":
+        return _print_result("check-skills", check_skills(root))
+    if args.command == "skills-sync":
+        return _print_result("skills-sync", sync_skills(root, ref=args.ref, source_override=args.source))
+    if args.command == "check-licenses":
+        return _print_result("check-licenses", check_licenses(root))
+    if args.command == "check-open-source":
+        return _print_result("check-open-source", check_open_source(root))
+    if args.command == "check-hygiene":
+        return _print_result(
+            "check-hygiene",
+            check_hygiene(root, staged=args.staged, skip_secrets=args.skip_secrets),
+        )
+    if args.command == "check-fast-portable":
+        all_errors = [
+            *check_lint_and_size(root, staged=args.staged),
+            *check_purity(root, staged=args.staged),
+            *check_skills(root),
+            *check_licenses(root),
+            *check_open_source(root),
+        ]
+        return _print_result("check-fast-portable", all_errors)
+    if args.command == "policy-gate":
+        code, output = run_policy_gate(
+            root,
+            base=args.base,
+            head=args.head,
+            upload_block=args.upload_block,
+            print_block=args.print_block,
+        )
+        print(output, file=sys.stderr if code == 1 else sys.stdout)
+        return code
+    if args.command == "tag-contract-version":
+        code, output = run_tag_contract_version(
+            root,
+            base=args.base,
+            head=args.head,
+            push=args.push,
+            dry_run=args.dry_run,
+        )
+        print(output, file=sys.stderr if code != 0 else sys.stdout)
+        return code
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

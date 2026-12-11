@@ -1,0 +1,5 @@
+.agents/skills/create-verification-skill/** linguist-vendored
+.agents/skills/maintain-verification-skill/** linguist-vendored
+.agents/skills/test-unit-review/** linguist-vendored
+.agents/skills/tdd/** linguist-vendored
+LICENSES/** linguist-vendored

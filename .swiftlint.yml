@@ -1,0 +1,50 @@
+included:
+  - Sources
+  - Tests
+  - bench/Sources
+  - Package.swift
+
+strict: true
+
+file_length:
+  warning: 1000
+  error: 1000
+
+line_length:
+  warning: 120
+  error: 120
+  ignores_urls: true
+
+disabled_rules:
+  - trailing_comma
+
+custom_rules:
+  no_inline_suppression:
+    name: "LINT-01 No inline suppression directives"
+    regex: "swiftlint\\s*:\\s*disable"
+    message: "LINT-01: Inline swiftlint suppression directives are forbidden."
+    severity: error
+  pure_core_no_date:
+    name: "PURE-01 No Date clock access in pure core"
+    included:
+      - "Sources/DecisionContract/.*\\.swift"
+      - "Sources/ModelAdmission/.*\\.swift"
+    regex: "\\bDate\\s*\\(|\\bDate\\.now\\b"
+    message: "PURE-01: DecisionContract and ModelAdmission must not read clocks (Date)."
+    severity: error
+  pure_core_no_impure_imports:
+    name: "PURE-01 No impure imports in pure core"
+    included:
+      - "Sources/DecisionContract/.*\\.swift"
+      - "Sources/ModelAdmission/.*\\.swift"
+    regex: "^\\s*import\\s+(Foundation|Metal|MetalKit|Darwin|Glibc|Dispatch|OSLog|os|LlamaRuntime|LlamaReference)\\b"
+    message: "PURE-01: DecisionContract and ModelAdmission must not import impure or platform frameworks."
+    severity: error
+  pure_core_no_impure_apis:
+    name: "PURE-01 No randomness or IO in pure core"
+    included:
+      - "Sources/DecisionContract/.*\\.swift"
+      - "Sources/ModelAdmission/.*\\.swift"
+    regex: "\\b(UUID\\s*\\(|arc4random|SystemRandomNumberGenerator|FileManager|URLSession|ContinuousClock|SuspendingClock|Process\\s*\\()"
+    message: "PURE-01: DecisionContract and ModelAdmission must not perform IO or nondeterministic calls."
+    severity: error

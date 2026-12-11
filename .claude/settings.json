@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -c 'import json, re, sys; d = json.load(sys.stdin); cmd = d.get(\"tool_input\", {}).get(\"command\", \"\"); bad = [r\"git\\s+commit\\b[^\\n]*\\s--no-verify\\b\", r\"git\\s+commit\\b[^\\n]*\\s-n\\b\", r\"git\\s+push\\b[^\\n]*\\s--no-verify\\b\", r\"git\\s+push\\b[^\\n]*\\s(--force|-f)\\b\", r\"core\\.hooksPath\"]; sys.exit(2) if any(re.search(p, cmd) for p in bad) else sys.exit(0)'"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "make check-fast || exit 2"
+          }
+        ]
+      }
+    ]
+  }
+}

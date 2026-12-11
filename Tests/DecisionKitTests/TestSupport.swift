@@ -1,0 +1,149 @@
+import Foundation
+import Testing
+
+extension Tag {
+    @Tag static var task066c: Self
+    @Tag static var reqCommercialUse: Self
+    @Tag static var reqOpenSource: Self
+}
+
+struct CommandResult: Sendable {
+    let status: Int32
+    let stdout: String
+    let stderr: String
+
+    var combinedOutput: String {
+        [stdout, stderr].filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+}
+
+enum RepositoryFixture {
+    static let repoRoot: URL = {
+        var current = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        while current.path != "/" {
+            let manifest = current.appendingPathComponent("Package.swift").path
+            if FileManager.default.fileExists(atPath: manifest) {
+                return current
+            }
+            current.deleteLastPathComponent()
+        }
+        return URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+    }()
+
+    static func run(
+        _ executable: String,
+        arguments: [String],
+        in directory: URL,
+        environment: [String: String] = [:]
+    ) throws -> CommandResult {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = arguments
+        process.currentDirectoryURL = directory
+
+        var mergedEnv = ProcessInfo.processInfo.environment
+        for (key, value) in environment {
+            mergedEnv[key] = value
+        }
+        process.environment = mergedEnv
+
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        process.standardOutput = stdoutPipe
+        process.standardError = stderrPipe
+
+        try process.run()
+        let stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+        let stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+
+        return CommandResult(
+            status: process.terminationStatus,
+            stdout: String(bytes: stdoutData, encoding: .utf8) ?? "",
+            stderr: String(bytes: stderrData, encoding: .utf8) ?? ""
+        )
+    }
+
+    static func runInference(_ arguments: [String], in directory: URL) throws -> CommandResult {
+        try run("/usr/bin/python3", arguments: ["tools/inference"] + arguments, in: directory)
+    }
+
+    static func writeAndStage(
+        _ relativePath: String,
+        content: String,
+        in repo: URL
+    ) throws {
+        let fileURL = repo.appendingPathComponent(relativePath)
+        try FileManager.default.createDirectory(
+            at: fileURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try content.write(to: fileURL, atomically: true, encoding: .utf8)
+        let stage = try run("/usr/bin/git", arguments: ["add", relativePath], in: repo)
+        try #require(stage.status == 0, "\(stage.combinedOutput)")
+    }
+
+    static func commitFile(
+        _ relativePath: String,
+        content: String,
+        message: String,
+        in repo: URL
+    ) throws {
+        try writeAndStage(relativePath, content: content, in: repo)
+        let commit = try run("/usr/bin/git", arguments: ["commit", "-m", message], in: repo)
+        try #require(commit.status == 0, "\(commit.combinedOutput)")
+    }
+
+    static func gitTags(in repo: URL) throws -> Set<String> {
+        let result = try run("/usr/bin/git", arguments: ["tag", "-l"], in: repo)
+        try #require(result.status == 0, "\(result.combinedOutput)")
+        return Set(result.stdout.split(separator: "\n").map(String.init))
+    }
+
+    static func withDisposableRepo(_ body: (URL) throws -> Void) throws {
+        let name = "unpolar-inference-fixture-\(UUID().uuidString)"
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.removeItem(at: tempRoot)
+        }
+
+        try copyWorkingTree(from: repoRoot, to: tempRoot)
+        try initGitRepo(at: tempRoot)
+        try body(tempRoot)
+    }
+
+    private static func copyWorkingTree(from source: URL, to destination: URL) throws {
+        let excluded: Set<String> = [".git", ".build", ".swiftpm", "build", "DerivedData"]
+        let items = try FileManager.default.contentsOfDirectory(
+            at: source,
+            includingPropertiesForKeys: nil
+        )
+        for item in items where !excluded.contains(item.lastPathComponent) {
+            let target = destination.appendingPathComponent(item.lastPathComponent)
+            try FileManager.default.copyItem(at: item, to: target)
+        }
+    }
+
+    private static func initGitRepo(at directory: URL) throws {
+        let commands: [[String]] = [
+            ["init", "-b", "main"],
+            ["config", "user.name", "DecisionKit Fixture"],
+            ["config", "user.email", "fixture@unpolar.invalid"],
+            ["add", "-A"],
+            ["commit", "-m", "Initial fixture snapshot"],
+        ]
+        for args in commands {
+            let result = try run("/usr/bin/git", arguments: args, in: directory)
+            guard result.status == 0 else {
+                Issue.record("git \(args.joined(separator: " ")) failed: \(result.combinedOutput)")
+                throw FixtureError.gitSetupFailed(result.combinedOutput)
+            }
+        }
+    }
+}
+
+enum FixtureError: Error {
+    case gitSetupFailed(String)
+}

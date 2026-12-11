@@ -1,0 +1,9 @@
+unpolar-inference (DecisionKit)
+Copyright 2026 unpolar contributors
+
+This product includes software licensed under the Apache License, Version 2.0.
+See LICENSE for the full license text.
+
+Vendored third-party verification skills under .agents/skills/ retain their
+upstream licenses and provenance records (see LICENSES/pstack-MIT.txt and
+skills.lock.json).

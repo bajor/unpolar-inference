@@ -1,0 +1,185 @@
+"""Source quality gates: LINT-01 (suppression ban), SIZE-01 (<=1000 lines), PURE-01."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from .git_utils import (
+    FileSnapshot,
+    is_vendored_or_generated,
+    load_vendored_patterns,
+    read_file_snapshots,
+)
+
+MAX_HANDWRITTEN_LINES = 1000
+SOURCE_EXTENSIONS = frozenset({".swift", ".py", ".sh", ".bash", ".ts", ".tsx", ".js", ".mjs"})
+SIZE_EXEMPT_NAMES = frozenset({"LICENSE", "NOTICE"})
+PURE_CORE_PREFIXES = ("Sources/DecisionContract/", "Sources/ModelAdmission/")
+
+SUPPRESSION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("swiftlint inline disable", re.compile(r"swiftlint\s*:\s*disable", re.IGNORECASE)),
+    ("eslint inline disable", re.compile(r"eslint" + r"-disable", re.IGNORECASE)),
+    ("ruff noqa suppression", re.compile(r"#\s*" + r"noqa\b", re.IGNORECASE)),
+    ("type ignore suppression", re.compile(r"#\s*type\s*:\s*" + r"ignore\b", re.IGNORECASE)),
+    ("pyright ignore suppression", re.compile(r"#\s*pyright\s*:\s*" + r"ignore\b", re.IGNORECASE)),
+    ("swift-format inline ignore", re.compile(r"swift-format" + r"-ignore", re.IGNORECASE)),
+)
+
+IMPURE_IMPORT_RE = re.compile(
+    r"^\s*import\s+(Foundation|Darwin|Glibc|Metal|MetalKit|CoreML|MLX|"
+    r"LlamaRuntime|LlamaReference|OSLog|os|Combine|Dispatch|Security|"
+    r"AppKit|UIKit|SwiftUI)\b"
+)
+
+IMPURE_API_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("Date()", re.compile(r"\bDate\s*\(")),
+    ("Date.now", re.compile(r"\bDate\.now\b")),
+    ("CFAbsoluteTimeGetCurrent", re.compile(r"\bCFAbsoluteTimeGetCurrent\b")),
+    ("CACurrentMediaTime", re.compile(r"\bCACurrentMediaTime\b")),
+    ("clock_gettime", re.compile(r"\bclock_gettime\b")),
+    ("ContinuousClock", re.compile(r"\bContinuousClock\b")),
+    ("SuspendingClock", re.compile(r"\bSuspendingClock\b")),
+    ("UUID()", re.compile(r"\bUUID\s*\(")),
+    (".random()", re.compile(r"\.random\s*\(")),
+    ("arc4random", re.compile(r"\barc4random\w*\b")),
+    ("SystemRandomNumberGenerator", re.compile(r"\bSystemRandomNumberGenerator\b")),
+    ("FileManager", re.compile(r"\bFileManager\b")),
+    ("URLSession", re.compile(r"\bURLSession\b")),
+    ("Process()", re.compile(r"\bProcess\s*\(")),
+    ("contentsOf:", re.compile(r"\bcontentsOf\s*:")),
+    ("print()", re.compile(r"\b(?:debugPrint|print)\s*\(")),
+)
+
+
+def _strip_swift_comments(text: str) -> list[str]:
+    """Strip Swift // and /* */ comments while preserving line count and indices."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    block_depth = 0
+    in_string = False
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if block_depth > 0:
+            if ch == "/" and nxt == "*":
+                block_depth += 1
+                out.append("  ")
+                i += 2
+            elif ch == "*" and nxt == "/":
+                block_depth -= 1
+                out.append("  ")
+                i += 2
+            else:
+                out.append("\n" if ch == "\n" else " ")
+                i += 1
+        elif in_string:
+            if ch == "\\" and i + 1 < n:
+                out.append("  ")
+                i += 2
+            elif ch == '"':
+                in_string = False
+                out.append(ch)
+                i += 1
+            else:
+                out.append("\n" if ch == "\n" else ch)
+                i += 1
+        elif ch == "/" and nxt == "/":
+            while i < n and text[i] != "\n":
+                out.append(" ")
+                i += 1
+        elif ch == "/" and nxt == "*":
+            block_depth = 1
+            out.append("  ")
+            i += 2
+        elif ch == '"':
+            in_string = True
+            out.append(ch)
+            i += 1
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out).splitlines()
+
+
+SHEBANG_INTERPRETER_RE = re.compile(
+    r"^#!\s*/(?:usr/)?bin/(?:env\s+)?(?:python3?|sh|bash|dash|zsh|node)\b"
+)
+
+
+def _is_scannable_source(rel_path: str, text: str) -> bool:
+    suffix = Path(rel_path).suffix.lower()
+    if suffix in SOURCE_EXTENSIONS:
+        return True
+    if suffix == "":
+        first_line = text.splitlines()[0] if text else ""
+        return bool(SHEBANG_INTERPRETER_RE.match(first_line))
+    return False
+
+
+def _check_suppression_lines(snapshot: FileSnapshot, text: str) -> list[str]:
+    if not _is_scannable_source(snapshot.rel_path, text):
+        return []
+    errors: list[str] = []
+    for line_no, line in enumerate(text.splitlines(), start=1):
+        for label, pattern in SUPPRESSION_PATTERNS:
+            if pattern.search(line):
+                errors.append(
+                    f"LINT-01: {snapshot.rel_path}:{line_no}: "
+                    f"inline suppression directive '{label}' is forbidden"
+                )
+    return errors
+
+
+def _check_size_limit(snapshot: FileSnapshot, text: str) -> list[str]:
+    if Path(snapshot.rel_path).name in SIZE_EXEMPT_NAMES:
+        return []
+    line_count = len(text.splitlines())
+    if line_count > MAX_HANDWRITTEN_LINES:
+        message = (
+            f"SIZE-01: {snapshot.rel_path}: {line_count} lines exceeds "
+            f"maximum of {MAX_HANDWRITTEN_LINES} lines"
+        )
+        return [message]
+    return []
+
+
+def check_lint_and_size(root: Path, staged: bool = False) -> list[str]:
+    """Run LINT-01 suppression bans and SIZE-01 line limits over tracked or staged files."""
+    vendored = load_vendored_patterns(root)
+    errors: list[str] = []
+    for snapshot in read_file_snapshots(root, staged=staged):
+        if is_vendored_or_generated(snapshot.rel_path, vendored):
+            continue
+        if b"\x00" in snapshot.content:
+            continue
+        text = snapshot.content.decode("utf-8", errors="replace")
+        errors.extend(_check_suppression_lines(snapshot, text))
+        errors.extend(_check_size_limit(snapshot, text))
+    return errors
+
+
+def check_purity(root: Path, staged: bool = False) -> list[str]:
+    """Run PURE-01 over DecisionContract and ModelAdmission Swift sources."""
+    errors: list[str] = []
+    for snapshot in read_file_snapshots(root, staged=staged):
+        if not snapshot.rel_path.endswith(".swift"):
+            continue
+        if not snapshot.rel_path.startswith(PURE_CORE_PREFIXES):
+            continue
+        text = snapshot.content.decode("utf-8", errors="replace")
+        for line_no, line in enumerate(_strip_swift_comments(text), start=1):
+            import_match = IMPURE_IMPORT_RE.search(line)
+            if import_match:
+                errors.append(
+                    f"PURE-01: {snapshot.rel_path}:{line_no}: "
+                    f"forbidden impure import '{import_match.group(1)}'"
+                )
+            for label, pattern in IMPURE_API_PATTERNS:
+                if pattern.search(line):
+                    errors.append(
+                        f"PURE-01: {snapshot.rel_path}:{line_no}: "
+                        f"forbidden impure call '{label}'"
+                    )
+    return errors

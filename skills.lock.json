@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "source": {
+    "repository": "https://github.com/bajor/skills",
+    "commit": "4fbd45cf0393898b627000fbf38b43a919e3b1a0"
+  },
+  "destination": ".agents/skills",
+  "harness_links": {
+    ".claude/skills": "../.agents/skills"
+  },
+  "skills": {
+    "create-verification-skill": {
+      "tree_sha256": "132105af6c1d925f77ec8c73efdb15a3903d3b54aac9681bab692b21b3d92176"
+    },
+    "maintain-verification-skill": {
+      "tree_sha256": "e018d00f83407c67b12644e77e1876227b6f420bdb1aec6a136fc319022d6641"
+    },
+    "tdd": {
+      "tree_sha256": "789603258b4be4298522051ee950709e2aecb9a80e645d97eacf333a02e1ef5b"
+    },
+    "test-unit-review": {
+      "tree_sha256": "e2b97df5c28bc8fdd6eccc9011ee45a4d67f45285881b532816d2a3d3b78064f"
+    }
+  }
+}

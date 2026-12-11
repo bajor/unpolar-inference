@@ -1,0 +1,22 @@
+# Authoritative protected-path patterns for et/unpolar/unpolar-inference (POL-01, SKL-02).
+# Any non-main diff touching one of these paths triggers a Buildkite maintainer block step.
+protected_paths:
+  - .buildkite/**
+  - .githooks/**
+  - tools/**
+  - Makefile
+  - .gitattributes
+  - .swiftlint.yml
+  - .swift-format
+  - Package.swift
+  - Package.resolved
+  - skills.lock.json
+  - .agents/skills/**
+  - licenses.yaml
+  - contract/**
+  - Sources/BasalRuntime/PrivacyInfo.xcprivacy
+  - AGENTS.md
+  - CLAUDE.md
+  - .claude/settings.json
+  - LICENSE
+  - NOTICE

@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+if [ "$(git config --get core.hooksPath 2>/dev/null || true)" = ".githooks" ]; then
+  echo "ERROR: git core.hooksPath is set to .githooks; unset it and run make install-hooks" >&2
+  exit 1
+fi
+
+cd "$REPO_ROOT"
+make check-fast-staged

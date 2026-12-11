@@ -1,0 +1,156 @@
+import Foundation
+import Testing
+
+enum GovernanceGateViolation: String, CaseIterable, Sendable {
+    case lic01 = "LIC-01"
+    case skl01 = "SKL-01"
+    case oss01 = "OSS-01"
+}
+
+@Suite("066c Inference repository architecture checks", .tags(.task066c))
+struct InferenceRepositoryArchitectureTests {
+    @Test("@task-066c A1 package manifest and lock exclude product and training repos")
+    func manifestHasNoProductOrTrainingDependency() throws {
+        let dump = try RepositoryFixture.run(
+            "/usr/bin/swift",
+            arguments: ["package", "dump-package"],
+            in: RepositoryFixture.repoRoot
+        )
+        try #require(dump.status == 0, "\(dump.combinedOutput)")
+
+        let json = try #require(
+            JSONSerialization.jsonObject(with: Data(dump.stdout.utf8)) as? [String: Any]
+        )
+        let dependencies = try #require(json["dependencies"] as? [Any])
+        #expect(dependencies.isEmpty)
+
+        let manifestURL = RepositoryFixture.repoRoot.appendingPathComponent("Package.swift")
+        let manifestText = try String(contentsOf: manifestURL, encoding: .utf8)
+        #expect(!manifestText.contains("et/unpolar/unpolar"))
+        #expect(!manifestText.contains("unpolar-training"))
+
+        let resolvedURL = RepositoryFixture.repoRoot.appendingPathComponent("Package.resolved")
+        if FileManager.default.fileExists(atPath: resolvedURL.path) {
+            let resolvedText = try String(contentsOf: resolvedURL, encoding: .utf8)
+            #expect(!resolvedText.contains("et/unpolar/unpolar"))
+            #expect(!resolvedText.contains("unpolar-training"))
+        }
+    }
+
+    @Test(
+        "@task-066c A2 local governance stage-I gates fail naming gate and file",
+        arguments: GovernanceGateViolation.allCases
+    )
+    func localGovernanceStageIGatesFailOnViolation(violation: GovernanceGateViolation) throws {
+        try RepositoryFixture.withDisposableRepo { repo in
+            let (expectedFile, command) = try seedGovernanceViolation(violation, in: repo)
+            let result = try RepositoryFixture.runInference(command, in: repo)
+            #expect(result.status != 0)
+            #expect(result.combinedOutput.contains(violation.rawValue))
+            #expect(result.combinedOutput.contains(expectedFile))
+        }
+    }
+
+    @Test("@task-066c A2 .agents/skills edit triggers POL-01 block without blocking pre-commit")
+    func skillEditTriggersPolicyGateWithoutBlockingPreCommit() throws {
+        try RepositoryFixture.withDisposableRepo { repo in
+            let branch = try RepositoryFixture.run(
+                "/usr/bin/git",
+                arguments: ["checkout", "-b", "feature/add-local-skill"],
+                in: repo
+            )
+            try #require(branch.status == 0, "\(branch.combinedOutput)")
+
+            let skillRel = ".agents/skills/probe-local/SKILL.md"
+            let skillDoc = "---\nname: probe-local\ndescription: Probe local skill.\n---\n"
+            try RepositoryFixture.writeAndStage(skillRel, content: skillDoc, in: repo)
+
+            let preCommit = try RepositoryFixture.run(
+                "/bin/sh",
+                arguments: [".githooks/pre-commit"],
+                in: repo
+            )
+            #expect(preCommit.status == 0, "\(preCommit.combinedOutput)")
+
+            let commit = try RepositoryFixture.run(
+                "/usr/bin/git",
+                arguments: ["commit", "-m", "Add local skill"],
+                in: repo
+            )
+            try #require(commit.status == 0, "\(commit.combinedOutput)")
+
+            let policy = try RepositoryFixture.runInference(
+                ["policy-gate", "--base", "main", "--print-block"],
+                in: repo
+            )
+            #expect(policy.status == 0, "\(policy.combinedOutput)")
+            #expect(policy.stdout.contains("block:"))
+            #expect(policy.stdout.contains("POL-01"))
+            #expect(policy.stdout.contains(skillRel))
+        }
+    }
+
+    @Test(
+        "@task-066c @REQ-OPEN-SOURCE A3 root LICENSE is Apache-2.0 and passes OSS-01",
+        .tags(.reqOpenSource)
+    )
+    func apacheLicensePassesOss01() throws {
+        let licenseURL = RepositoryFixture.repoRoot.appendingPathComponent("LICENSE")
+        let licenseText = try String(contentsOf: licenseURL, encoding: .utf8)
+        #expect(licenseText.contains("Apache License"))
+        #expect(licenseText.contains("Version 2.0, January 2004"))
+
+        let oss = try RepositoryFixture.runInference(
+            ["check-open-source"],
+            in: RepositoryFixture.repoRoot
+        )
+        #expect(oss.status == 0, "\(oss.combinedOutput)")
+    }
+
+    @Test(
+        "@task-066c @REQ-COMMERCIAL-USE @REQ-OPEN-SOURCE A3 root licenses.yaml passes LIC-01",
+        .tags(.reqCommercialUse, .reqOpenSource)
+    )
+    func repositoryLicenseRegisterPassesLic01() throws {
+        let licensesURL = RepositoryFixture.repoRoot.appendingPathComponent("licenses.yaml")
+        let licensesText = try String(contentsOf: licensesURL, encoding: .utf8)
+        #expect(licensesText.contains("id: llama-cpp"))
+        #expect(licensesText.contains("id: basal-engine"))
+
+        let lic = try RepositoryFixture.runInference(
+            ["check-licenses"],
+            in: RepositoryFixture.repoRoot
+        )
+        #expect(lic.status == 0, "\(lic.combinedOutput)")
+    }
+
+    private func seedGovernanceViolation(
+        _ violation: GovernanceGateViolation,
+        in repo: URL
+    ) throws -> (String, [String]) {
+        switch violation {
+        case .lic01:
+            let licURL = repo.appendingPathComponent("licenses.yaml")
+            let content = try String(contentsOf: licURL, encoding: .utf8)
+            let broken = content.replacingOccurrences(
+                of: "tag: b12110\n    license: MIT\n    status: approved",
+                with: "tag: b12110\n    license: MIT\n    status: excluded"
+            )
+            try broken.write(to: licURL, atomically: true, encoding: .utf8)
+            return ("licenses.yaml", ["check-fast-portable"])
+        case .skl01:
+            let skillURL = repo.appendingPathComponent(".agents/skills/tdd/SKILL.md")
+            let content = try String(contentsOf: skillURL, encoding: .utf8)
+            try (content + "\nUnauthorized drift.\n").write(
+                to: skillURL,
+                atomically: true,
+                encoding: .utf8
+            )
+            return (".agents/skills/tdd", ["check-skills"])
+        case .oss01:
+            let licURL = repo.appendingPathComponent("LICENSE")
+            try "Proprietary license\n".write(to: licURL, atomically: true, encoding: .utf8)
+            return ("LICENSE", ["check-fast-portable"])
+        }
+    }
+}
