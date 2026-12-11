@@ -216,14 +216,28 @@ def _verify_workflow_protected_environment(root: Path) -> str | None:
     if not wf_path.is_file():
         return "POL-01: .github/workflows/ci.yml is missing"
     in_approval = False
+    in_env_mapping = False
     has_environment = False
     for line in wf_path.read_text(encoding="utf-8", errors="replace").splitlines():
         if line.startswith("  ") and not line.startswith("   ") and line.rstrip().endswith(":"):
             in_approval = line.strip() == "policy-approval:"
+            in_env_mapping = False
             continue
-        if in_approval and line.strip() == "environment: protected-paths":
+        if not in_approval:
+            continue
+        stripped = line.rstrip()
+        if stripped == "    environment: protected-paths":
             has_environment = True
             break
+        if stripped == "    environment:":
+            in_env_mapping = True
+            continue
+        if in_env_mapping:
+            if stripped == "      name: protected-paths":
+                has_environment = True
+                break
+            if stripped and not line.startswith("      "):
+                in_env_mapping = False
     if not has_environment:
         return "POL-01: .github/workflows/ci.yml policy-approval must target environment: protected-paths"
     return None
