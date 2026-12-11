@@ -43,7 +43,18 @@ enum RepositoryFixture {
         process.currentDirectoryURL = directory
 
         var mergedEnv = ProcessInfo.processInfo.environment
-        for leakedVar in ["BASE_SHA", "MAKEFLAGS", "MFLAGS", "MAKELEVEL", "STAGED"] {
+        let leakedVars = [
+            "BASE_SHA",
+            "MAKEFLAGS",
+            "MFLAGS",
+            "MAKELEVEL",
+            "STAGED",
+            "GITHUB_EVENT_NAME",
+            "GITHUB_REF",
+            "GITHUB_STEP_SUMMARY",
+            "GITHUB_OUTPUT",
+        ]
+        for leakedVar in leakedVars {
             mergedEnv.removeValue(forKey: leakedVar)
         }
         for (key, value) in environment {
