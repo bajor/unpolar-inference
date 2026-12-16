@@ -5,10 +5,10 @@ BASE_SHA ?=
 REF ?=
 SKILLS_SOURCE ?=
 
-.PHONY: help install-hooks skills-sync check-skills check-fast-portable check-fast-staged check-hygiene check-format-swift check-lint-swift check-fast check-swift check test
+.PHONY: help install-hooks skills-sync check-skills check-engine-docs check-fast-portable check-fast-staged check-hygiene check-format-swift check-lint-swift check-fast check-swift check test
 
 help:
-	@echo "Targets: install-hooks, skills-sync REF=<commit>, check-skills, check-fast, check-fast-portable, check-swift, check, test"
+	@echo "Targets: install-hooks, skills-sync REF=<commit>, check-skills, check-engine-docs, check-fast, check-fast-portable, check-swift, check, test"
 
 install-hooks:
 	@sh tools/install-hooks.sh
@@ -23,6 +23,13 @@ skills-sync:
 
 check-skills:
 	@$(PYTHON) tools/inference check-skills
+
+check-engine-docs:
+	@if [ -n "$(BASE_SHA)" ]; then \
+		$(PYTHON) tools/inference check-engine-docs --base "$(BASE_SHA)"; \
+	else \
+		$(PYTHON) tools/inference check-engine-docs; \
+	fi
 
 check-fast-portable:
 	@if [ -n "$(BASE_SHA)" ]; then \

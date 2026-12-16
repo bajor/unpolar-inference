@@ -7,6 +7,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from lib.engine_docs import check_engine_docs
 from lib.governance_checks import check_hygiene, check_licenses, check_open_source
 from lib.policy_and_release import run_plan, run_policy_gate, run_tag_contract_version
 from lib.skills_lock import check_skills, sync_skills
@@ -48,6 +49,10 @@ def _build_parser() -> argparse.ArgumentParser:
     hyg_cmd.add_argument("--staged", action="store_true")
     hyg_cmd.add_argument("--base", default=None)
     hyg_cmd.add_argument("--skip-secrets", action="store_true")
+
+    docs_cmd = sub.add_parser("check-engine-docs")
+    docs_cmd.add_argument("--staged", action="store_true")
+    docs_cmd.add_argument("--base", default=None)
 
     fast_cmd = sub.add_parser("check-fast-portable")
     fast_cmd.add_argument("--staged", action="store_true")
@@ -105,6 +110,10 @@ def main(argv: list[str] | None = None) -> int:
             "check-hygiene",
             check_hygiene(root, staged=args.staged, base=args.base, skip_secrets=args.skip_secrets),
         )
+    if args.command == "check-engine-docs":
+        return _print_result(
+            "check-engine-docs", check_engine_docs(root, staged=args.staged, base=args.base)
+        )
     if args.command == "check-fast-portable":
         all_errors = [
             *check_lint_and_size(root, staged=args.staged, base=args.base),
@@ -112,6 +121,7 @@ def main(argv: list[str] | None = None) -> int:
             *check_skills(root),
             *check_licenses(root),
             *check_open_source(root),
+            *check_engine_docs(root, staged=args.staged, base=args.base),
         ]
         return _print_result("check-fast-portable", all_errors)
     if args.command == "run-swift-tool":

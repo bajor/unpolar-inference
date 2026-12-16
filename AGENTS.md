@@ -38,6 +38,15 @@ same device (MODEL-05), each with its measurement record.
   [`docs/r2-model-requirements.md`](docs/r2-model-requirements.md): completing
   and approving `BYOM-01` is a hard pre-implementation blocker before any R2
   engine adaptation begins.
+- **The portable Rust engine (R2) has one source of truth:
+  [`docs/engine/`](docs/engine/README.md)** (design, decisions ED-NN,
+  diagrams). Read it before any engine work. A change to a path listed in
+  `docs/engine/scope.json` (`engine/**`, the Rust manifests,
+  `contract/engine/**`, `Sources/RustRuntime/**`) updates `docs/engine/` in
+  the same pull request (ENG-04, `tools/inference check-engine-docs` in
+  `make check`). Never restate the design elsewhere; link to it. No Rust
+  enters this repository before card PE-02, and engine code starts only
+  after the guardrail cards PEG-01 to PEG-10 and PE-12.
 - `BasalRuntime` renders basal's prompt format 2 exactly as basal's own
   renderer does and reads the answer only from the option codes. Verify it
   against the basal engine with the vendored golden prompts and the unmodified
@@ -101,6 +110,11 @@ same device (MODEL-05), each with its measurement record.
   tags at the pinned revision.
 - Before any push, run every applicable local verification skill in
   `.agents/skills/` once added by its task:
+  - `.agents/skills/verify-engine-docs/SKILL.md`
+    (`python3 tools/inference check-engine-docs --base origin/main`):
+    **mandatory before every push** — `docs/engine/` is complete, its links,
+    anchors and generated diagrams hold, and an engine change carried its
+    documentation change (ENG-04).
   - `.agents/skills/verify-inference-contract/SKILL.md`
     (`verify_inference_contract.py all`, once added by task `066k`):
     **mandatory before every push** — enforces `MODEL-08` `contract/VERSION`

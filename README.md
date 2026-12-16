@@ -37,11 +37,26 @@ joint requirements of `unpolar-performance`, this inference engine
   adaptations, and open design questions that must be completed and
   owner-approved before any R2 engine implementation starts.
 
+## R2 Portable Rust Engine (design)
+
+From R2 the decision engine becomes a portable Rust library in `engine/`,
+configured by target profiles. Its design, decisions and diagrams have one
+home: [docs/engine/](docs/engine/README.md). Nothing in it changes R1.
+
+- **Will a model run with this engine?** Card PE-14 adds an agent skill
+  that runs `admit` for a GGUF file and a profile and prints the admitted
+  plan or the refusal with its rule and number
+  ([design §7](docs/engine/design.md#7-which-models-the-engine-admits)).
+  Until it exists, the admission rules are in that section.
+- `make check-engine-docs` checks that the documentation is complete and
+  that an engine change updated it (gate ENG-04).
+
 ## Commands
 
 ```sh
 make install-hooks   # install untracked .git/hooks wrappers (chaining Entire safely)
 make check-fast      # fast quality, purity, license, skills, hygiene, format, and lint gates
 make check-skills    # verify vendored skills against skills.lock.json (SKL-01)
+make check-engine-docs  # docs/engine is complete and updated with every engine change (ENG-04)
 make check           # full host verification including Swift 6 strict build and tests
 ```
