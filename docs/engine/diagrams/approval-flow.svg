@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 230" width="720" height="230" role="img" aria-label="Every engine PR and every release waits for the owner">
+<title>Every engine PR and every release waits for the owner</title>
+<rect fill="#ffffff" x="0" y="0" width="720" height="230"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#1c1b19" x="10" y="20" text-anchor="start">engine PR (engine/**, contract/**)</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="10" y="32" width="124" height="46" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="72.0" y="59.5" text-anchor="middle">agent push</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="152" y="32" width="124" height="46" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="214.0" y="59.5" text-anchor="middle">checks</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M134 55 H 148"/>
+<polygon fill="#1c1b19" points="148.0,55.0 140.0,59.0 140.0,51.0"/>
+<rect fill="#f6f5f2" stroke="#e4e1da" stroke-width="1" x="294" y="32" width="124" height="46" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="356.0" y="59.5" text-anchor="middle">protected-paths</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M276 55 H 290"/>
+<polygon fill="#1c1b19" points="290.0,55.0 282.0,59.0 282.0,51.0"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="436" y="32" width="124" height="46" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="498.0" y="59.5" text-anchor="middle">owner approves</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M418 55 H 432"/>
+<polygon fill="#1c1b19" points="432.0,55.0 424.0,59.0 424.0,51.0"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="578" y="32" width="124" height="46" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="640.0" y="59.5" text-anchor="middle">ci-gate, merge</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M560 55 H 574"/>
+<polygon fill="#1c1b19" points="574.0,55.0 566.0,59.0 566.0,51.0"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#1c1b19" x="10" y="120" text-anchor="start">published version</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="10" y="132" width="124" height="46" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="72.0" y="159.5" text-anchor="middle">merge to main</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="152" y="132" width="124" height="46" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="214.0" y="159.5" text-anchor="middle">release job</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M134 155 H 148"/>
+<polygon fill="#1c1b19" points="148.0,155.0 140.0,159.0 140.0,151.0"/>
+<rect fill="#f6f5f2" stroke="#e4e1da" stroke-width="1" x="294" y="132" width="124" height="46" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="356.0" y="159.5" text-anchor="middle">release-approval</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M276 155 H 290"/>
+<polygon fill="#1c1b19" points="290.0,155.0 282.0,159.0 282.0,151.0"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="436" y="132" width="124" height="46" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="498.0" y="159.5" text-anchor="middle">owner approves</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M418 155 H 432"/>
+<polygon fill="#1c1b19" points="432.0,155.0 424.0,159.0 424.0,151.0"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="578" y="132" width="124" height="46" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="640.0" y="159.5" text-anchor="middle">tag, upload</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M560 155 H 574"/>
+<polygon fill="#1c1b19" points="574.0,155.0 566.0,159.0 566.0,151.0"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="360" y="214" text-anchor="middle">grey: protected GitHub Environment; a new push starts a new run that waits again</text>
+</svg>

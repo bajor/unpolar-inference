@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 314" width="720" height="314" role="img" aria-label="Engine crates and their dependencies">
+<title>Engine crates and their dependencies</title>
+<rect fill="#ffffff" x="0" y="0" width="720" height="314"/>
+<rect fill="#f6f5f2" stroke="#e4e1da" stroke-width="1" x="10" y="30" width="400" height="230" rx="8"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="90" y="252" text-anchor="start">shell and mechanism: unsafe in documented blocks</text>
+<rect fill="#f6f5f2" stroke="#e4e1da" stroke-width="1" x="430" y="30" width="280" height="230" rx="8"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="442" y="252" text-anchor="start">pure: #![forbid(unsafe_code)], no OS API</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="24" y="125" width="100" height="46" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="74.0" y="144.5" text-anchor="middle">ffi</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="74.0" y="160.5" text-anchor="middle">the C ABI</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="150" y="125" width="100" height="46" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="200.0" y="144.5" text-anchor="middle">host</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="200.0" y="160.5" text-anchor="middle">mmap, threads</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="276" y="70" width="120" height="46" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="336.0" y="89.5" text-anchor="middle">cpu</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="336.0" y="105.5" text-anchor="middle">NEON kernels</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="276" y="180" width="120" height="46" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="336.0" y="199.5" text-anchor="middle">metal</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="336.0" y="215.5" text-anchor="middle">MSL, macOS only</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="444" y="70" width="140" height="46" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="514.0" y="89.5" text-anchor="middle">decision-contract</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="514.0" y="105.5" text-anchor="middle">one module</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="444" y="180" width="140" height="46" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="514.0" y="199.5" text-anchor="middle">core</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="514.0" y="215.5" text-anchor="middle">GGUF, CpuRef</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="604" y="125" width="96" height="46" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="652.0" y="144.5" text-anchor="middle">profile</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="652.0" y="160.5" text-anchor="middle">layers, meet</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M124 148 H 144"/>
+<polygon fill="#1c1b19" points="144.0,148.0 136.0,152.0 136.0,144.0"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M250 140 L 270 100"/>
+<polygon fill="#1c1b19" points="270.0,100.0 270.0,108.9 262.8,105.4"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M250 156 L 270 196"/>
+<polygon fill="#1c1b19" points="270.0,196.0 262.8,190.6 270.0,187.1"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M396 100 L 438 192"/>
+<polygon fill="#1c1b19" points="438.0,192.0 431.0,186.4 438.3,183.1"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M396 203 H 438"/>
+<polygon fill="#1c1b19" points="438.0,203.0 430.0,207.0 430.0,199.0"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M584 93 L 600 134"/>
+<polygon fill="#1c1b19" points="600.0,134.0 593.4,128.0 600.8,125.1"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M584 203 L 600 162"/>
+<polygon fill="#1c1b19" points="600.0,162.0 600.8,170.9 593.4,168.0"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M74 125 V 18 H 514 V 64"/>
+<polygon fill="#1c1b19" points="514.0,64.0 510.0,56.0 518.0,56.0"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="24" y="270" width="140" height="26" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="94.0" y="287.5" text-anchor="middle">DecisionKit (Swift)</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M74 270 V 177"/>
+<polygon fill="#1c1b19" points="74.0,177.0 78.0,185.0 70.0,185.0"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="360" y="308" text-anchor="middle">A -&gt; B: crate A depends on crate B; decision-contract depends on no engine crate</text>
+</svg>

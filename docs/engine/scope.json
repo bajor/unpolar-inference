@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "description": "Engine documentation scope (gate ENG-04). A change to a watched path must change a documentation path in the same pull request.",
+  "documentation": ["docs/engine/**"],
+  "watched": [
+    "engine/**",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    "rust-toolchain",
+    "contract/engine/**",
+    "Sources/RustRuntime/**"
+  ],
+  "required_files": [
+    "docs/engine/README.md",
+    "docs/engine/design.md",
+    "docs/engine/decisions.md",
+    "docs/engine/scope.json",
+    "docs/engine/diagrams/generate.py"
+  ]
+}

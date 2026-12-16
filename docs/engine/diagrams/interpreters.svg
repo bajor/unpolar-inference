@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 200" width="720" height="200" role="img" aria-label="One forward pass, three interpreters">
+<title>One forward pass, three interpreters</title>
+<rect fill="#ffffff" x="0" y="0" width="720" height="200"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="10" y="70" width="240" height="56" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="130.0" y="94.5" text-anchor="middle">forward pass of a family</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="130.0" y="110.5" text-anchor="middle">written once, generic over Backend</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="450" y="10" width="260" height="50" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="580.0" y="31.5" text-anchor="middle">CpuRef</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="580.0" y="47.5" text-anchor="middle">f32, Infallible: the oracle</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="450" y="74" width="260" height="50" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="580.0" y="95.5" text-anchor="middle">StaticPlanner</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="580.0" y="111.5" text-anchor="middle">symbolic slots: predicted ledger</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="450" y="138" width="260" height="50" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="580.0" y="159.5" text-anchor="middle">cpu, metal</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="580.0" y="175.5" text-anchor="middle">backend buffers: production</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M250 90 L 444 36"/>
+<polygon fill="#1c1b19" points="444.0,36.0 437.4,42.0 435.2,34.3"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M250 98 H 444"/>
+<polygon fill="#1c1b19" points="444.0,98.0 436.0,102.0 436.0,94.0"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M250 106 L 444 162"/>
+<polygon fill="#1c1b19" points="444.0,162.0 435.2,163.6 437.4,155.9"/>
+</svg>

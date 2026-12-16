@@ -1,0 +1,192 @@
+---
+type: Engine Decision Log
+status: Draft — R2; the owner approves it in card PE-01 of unpolar-architecture
+---
+# Engine decisions and open questions (R2)
+
+Every design decision of the portable Rust engine, in one place. The design
+that follows from them is in [`design.md`](design.md). The project-level
+decision that the engine exists is
+[ADR-0073](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0073-r2-portable-rust-decision-engine.md),
+and owner approval of engine changes is
+[ADR-0074](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0074-owner-approval-of-decisions-engine-changes-and-releases.md),
+both in `unpolar-architecture`.
+
+Each entry states its source: **[user requirement]** with its date, or
+**[design choice]**, which the owner confirms or changes in PE-01. A new
+decision gets the next number; a reversed one stays, marked superseded,
+with a link to the entry that replaces it.
+
+## Decisions
+
+### ED-01. R1 is unchanged
+
+**[user requirement, 2026-12-16 UTC]** Until the June 2027 talk the engine
+is llama.cpp `b12110` behind `BasalRuntime`, with the optimization program
+of architecture section 34 and its Gate G1. No Rust crate, Cargo manifest or
+Rust toolchain file enters this repository before card PE-02.
+*Rejected:* Rust before the talk, which would break ADR-0055's single goal
+and move the baseline that section 34 measures on llama.cpp.
+
+### ED-02. A portable Rust engine in this repository from R2
+
+**[user requirement, 2026-12-16 UTC; layout: design choice]** The engine
+becomes a Rust library in the workspace `engine/` of this repository,
+beside DecisionKit. The repository stays one release unit (REL-02).
+*Rejected:* C, C++, Zig, Swift, OCaml or Haskell ([design §2](design.md#2-why-rust));
+a separate `unpolar-engine` repository, which would need a second pin and
+a second release chain for a contract and an engine that release together;
+making only llama.cpp's build portable, because the owner chose an engine
+whose types, limits and readout the project owns.
+
+### ED-03. No sampler and no generation
+
+**[design choice]** The workload is one prefill of an item's state, a copy
+per question and a read of the option codes' logits. The engine has no
+sampler, no chat loop and no generation API, which keeps it small enough to
+verify ([design §1](design.md#1-scope)).
+
+### ED-04. Crate tiers: a pure core and an imperative shell
+
+**[design choice]** `profile`, `decision-contract` and `core` are pure and
+forbid unsafe code; `cpu` and `metal` are mechanisms; `host` is the shell;
+`ffi` is the only C ABI ([design §3](design.md#3-repository-layout)).
+
+### ED-05. One forward pass, three interpreters
+
+**[design choice]** A family's forward pass is written once, generic over
+`Backend`, and runs on `CpuRef` (the oracle), `StaticPlanner` (the
+predicted memory ledger) and the native backends
+([design §4](design.md#4-type-level-design)). *Trade-off:* more abstract
+code; a backend cannot shortcut the graph. *Gain:* a differential-test
+oracle and a memory prediction from the same definition.
+
+### ED-06. Target profiles that only narrow
+
+**[design choice]** A profile is the meet of six layers (engine, OS
+family, OS version, host, device class, product); caps take the minimum,
+allowed sets the intersection, forbidden sets the union. The R1 profile
+names `ios-decision` and `macos-decision` and their values are kept
+([design §5](design.md#5-target-profiles)). *Rejected:* layers that may
+widen, because REQ-USER-MODELS allows no producer, fork or report to widen
+admission.
+
+### ED-07. One binary per build target
+
+**[design choice]** A build target is a Rust triple, a minimum OS and the
+linked backends; every newer OS version runs the same binary, and CPU
+features are chosen at run time ([design §6](design.md#6-one-binary-per-build-target)).
+*Rejected:* a binary per OS version or per chip generation, which
+multiplies builds, digests and CI jobs without a link-time reason.
+
+### ED-08. Metal only on macOS
+
+**[design choice, from PERF-08]** iOS builds link no Metal: linking it
+charged 74 to 76 MB of the 130 MB handler cap. macOS has a Metal backend,
+because R1 already runs on the Mac GPU and ED-14 forbids a regression
+([design §6](design.md#why-metal-is-macos-only)).
+
+### ED-09. Admission is a pure function over data
+
+**[design choice]** `admit(model manifest, capability manifest, target
+profile)` predicts the memory ledger and refuses before any weight is read;
+the device probe of BYOM-03 measures and decides. Architecture families
+are a closed `enum`; adding one is an engine release
+([design §7](design.md#7-which-models-the-engine-admits)). *Rejected:*
+loading model-specific code at run time, because a model must stay data
+(App Review 2.5.2).
+
+### ED-10. A coarse C ABI; Swift is the only binding in R2
+
+**[design choice]** About six calls: open, prefill, read probabilities,
+cancel, close, statistics. Rust hosts use the crates directly
+([design §8](design.md#8-bindings-and-hosts)). *Rejected:* a tensor-level
+API, which would copy the model graph into every binding.
+
+### ED-11. WebExtensions first
+
+**[user requirement, 2026-12-16 UTC]** Every browser-facing part assumes
+the WebExtensions API that Chrome, Edge, Firefox and Safari share. The
+engine has one versioned host message schema under `contract/engine/` that
+every host uses ([design §1](design.md#1-scope), [§8](design.md#8-bindings-and-hosts)).
+*Rejected:* an engine API per host, which would need a new API and new
+parity tests for every browser.
+
+### ED-12. The decision contract is one versioned module apart from the engine
+
+**[user requirement, 2026-12-16 UTC, answer to Q1]** The crate
+`decision-contract` holds the decision contract and the model admission
+rules, versioned by `contract/VERSION` and depending on no engine crate.
+The Swift `DecisionContract` and `ModelAdmission` become facades over it
+with their public API unchanged (PE-15). *Reading recorded:* "one versioned
+module" was read as one implementation for every platform, so a Rust
+crate; the owner may correct it in PE-01.
+
+### ED-13. One card per guardrail, before any engine code
+
+**[user requirement, 2026-12-16 UTC]** Each rule of
+[design §9](design.md#9-guardrails-for-ai-agents) is its own card
+(PEG-01 to PEG-10 and PE-12), proven by a seeded violation, and the first
+implementation cards depend on all of them. The `verify-engine-guardrails`
+skill catches a weakened guardrail before every push and in the merge
+workflow (ENG-02). *Rejected:* all guardrails in one card, where no single
+rule can be shown to catch its own violation.
+
+### ED-14. No performance regression, and an entry for every merge
+
+**[user requirement, 2026-12-16 UTC]** Every required configuration has
+performance tests that pass before the merge; no metric gets worse than the
+merge base by more than its measured noise band, not even to add a model, a
+target or a feature (ENG-03, PEG-10). Every merge to `main` leaves one entry
+in `github.com/bajor/unpolar-performance` (PE-12). *Rejected:* a fixed
+percentage tolerance (a number without a record, BUDGET-03) and measuring
+only after the merge.
+
+### ED-15. A skill that answers "will this model run?"
+
+**[user requirement, 2026-12-16 UTC]** A skill runs `admit` for a GGUF
+file and a profile and prints the plan or the refusal with its rule and
+number; the repository's README names it (PE-14).
+
+### ED-16. The owner approves every engine PR and every version
+
+**[user requirement, 2026-12-16 UTC]** `engine/**` and `contract/**` are
+protected paths, and every publishing job waits on Environment
+`release-approval` (POL-02, REL-03, PEG-01; ADR-0074).
+
+### ED-17. Replace llama.cpp step by step
+
+**[design choice]** Both runtimes sit behind `DecisionEngine`; the
+contract's `runtime` field chooses one per profile, and the owner switches
+each default after qualification (PE-11). Gate G1 is unchanged and its
+results are this track's baseline ([design §11](design.md#11-migration-from-llamacpp)).
+*Rejected:* replacing llama.cpp at once, which loses the MODEL-05 reference
+and the per-profile switch.
+
+### ED-18. This directory is the single source of truth
+
+**[user requirement, 2026-12-16 UTC]** The engine's design, decisions and
+diagrams live only in `docs/engine/` of this repository. An engine change
+updates them in the same pull request (ENG-04); `unpolar-architecture` links
+here and pins the commit it was checked against
+([design §14](design.md#14-keeping-this-document-the-single-source-of-truth)).
+*Rejected:* keeping the design in `unpolar-architecture` with a copy here,
+because two copies drift at the first change.
+
+## Open questions
+
+PE-01 records the owner's answer to each in this table. A proposed default
+is a **[design choice]**, not a decision.
+
+| # | Question | Proposed default or answer |
+|---|---|---|
+| Q1 | Do `DecisionContract` and `ModelAdmission` move to Rust, or stay in Swift? | **Answered 2026-12-16:** apart from the engine, in one versioned module (ED-12) |
+| Q2 | Binding generator: uniffi, or `cbindgen` with a hand-written Swift wrapper? | `cbindgen` ([design §8](design.md#binding-generator)) |
+| Q3 | macOS GPU: native MSL kernels, or `wgpu` with WGSL? | Native MSL; measure `wgpu` when a second GPU platform arrives ([design §12](design.md#12-gpu-kernels-are-not-rust)) |
+| Q4 | Weight formats: GGUF only, or also safetensors? | GGUF only, as in R1 |
+| Q5 | Is the product layer of a profile a pinned copy here, or composed in the product? | Composed in the product; this repository holds engine-owned layers only |
+| Q6 | May a minimal Metal path on iOS be measured? The 74 to 76 MB charge was measured with llama.cpp's Metal backend ([M-2026-11-24](https://github.com/bajor/unpolar-architecture/blob/main/docs/measurements/2026-11-24-decision-runtime-spike/index.md)) | No; PERF-08 stays until a measurement and the owner change it |
+| Q7 | If G1 chooses Branch B, is its prototype in C or in Rust? | C, as architecture section 34.6 states |
+| Q8 | Is `core` `no_std` with `alloc`? | `std`; `no_std` only if a target needs it |
+| Q9 | Which non-Apple target comes first after R2? | None scheduled |
+| Q12 | How wide is each required configuration's noise band for ENG-03? | The run-to-run spread PE-12 measures on each floor device; no number until measured |

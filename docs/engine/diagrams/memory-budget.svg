@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 200" width="720" height="200" role="img" aria-label="Memory budget of the required configurations">
+<title>Memory budget of the required configurations</title>
+<rect fill="#ffffff" x="0" y="0" width="720" height="200"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="10" y="46" text-anchor="start">iOS</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="10" y="62" text-anchor="start">floor-mobile</text>
+<rect fill="#f6f5f2" stroke="#e4e1da" stroke-width="1" x="140" y="34" width="560" height="26"/>
+<rect x="140" y="34" width="335.7" height="26" fill="#cfcac0"/>
+<rect fill="none" stroke="#1c1b19" stroke-width="1" x="140" y="34" width="335.7" height="26"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" d="M525.7 26 V 68"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="525.7157995125569" y="22" text-anchor="middle">cap 130 MB</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="700" y="22" text-anchor="end">kernel limit 188.74 MB</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="140" y="78" text-anchor="start">measured 113.13 MB</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="525.7157995125569" y="78" text-anchor="middle">headroom 16.87 MB</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="10" y="134" text-anchor="start">macOS</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="10" y="150" text-anchor="start">floor-mac</text>
+<rect fill="#f6f5f2" stroke="#e4e1da" stroke-width="1" x="140" y="122" width="560" height="26"/>
+<rect x="140" y="122" width="125.9" height="26" fill="#cfcac0"/>
+<rect fill="none" stroke="#1c1b19" stroke-width="1" x="140" y="122" width="125.9" height="26"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" d="M529.9 114 V 156"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="529.853137516689" y="110" text-anchor="middle">cap 730 MB</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="700" y="110" text-anchor="end">handler limit 1048.6 MB</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="140" y="166" text-anchor="start">measured 235.8 MB</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="529.853137516689" y="166" text-anchor="middle">headroom 494.2 MB</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="360" y="194" text-anchor="middle">dark: measured peak (M-2026-12-09) - vertical line: cap - bar end: limit</text>
+</svg>

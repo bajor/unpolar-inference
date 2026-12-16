@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 180" width="720" height="180" role="img" aria-label="ENG-03 compares with the merge base; PERF-11 checks the cap">
+<title>ENG-03 compares with the merge base; PERF-11 checks the cap</title>
+<rect fill="#ffffff" x="0" y="0" width="720" height="180"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M40 112 H 690"/>
+<polygon fill="#1c1b19" points="690.0,112.0 682.0,116.0 682.0,108.0"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="40" y="136" text-anchor="start">better</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="690" y="160" text-anchor="end">worse (time, memory)</text>
+<rect fill="#f6f5f2" stroke="#e4e1da" stroke-width="1" x="215" y="94" width="70" height="36"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M250 88 V 136"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="250" y="156" text-anchor="middle">merge base +/- noise band</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" d="M610 40 V 122"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="610" y="32" text-anchor="middle">cap (PERF-11)</text>
+<circle fill="#ffffff" stroke="#1c1b19" stroke-width="1" cx="272" cy="112" r="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="272" y="66" text-anchor="middle">PR A</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="272" y="82" text-anchor="middle">inside the band: passes</text>
+<circle fill="#ffffff" stroke="#1c1b19" stroke-width="1" cx="470" cy="112" r="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="470" y="50" text-anchor="middle">PR B</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="470" y="66" text-anchor="middle">under the cap, worse than the base:</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="470" y="82" text-anchor="middle">PERF-11 passes, ENG-03 blocks</text>
+</svg>

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 210" width="720" height="210" role="img" aria-label="Rust drives the GPU; GPU kernels are written in MSL">
+<title>Rust drives the GPU; GPU kernels are written in MSL</title>
+<rect fill="#ffffff" x="0" y="0" width="720" height="210"/>
+<rect fill="#f6f5f2" stroke="#e4e1da" stroke-width="1" x="10" y="14" width="340" height="130" rx="8"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="22" y="34" text-anchor="start">CPU: Rust, compiler guarantees</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="24" y="52" width="150" height="74" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="99.0" y="77.5" text-anchor="middle">Rust engine</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="99.0" y="93.5" text-anchor="middle">plan, buffers,</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="99.0" y="109.5" text-anchor="middle">arguments</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="196" y="62" width="140" height="54" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="266.0" y="85.5" text-anchor="middle">Metal API</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="266.0" y="101.5" text-anchor="middle">unsafe, crate metal</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M174 89 H 190"/>
+<polygon fill="#1c1b19" points="190.0,89.0 182.0,93.0 182.0,85.0"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" d="M370 8 V 150"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="370" y="166" text-anchor="middle">Rust's guarantees end here</text>
+<rect fill="#f6f5f2" stroke="#e4e1da" stroke-width="1" x="390" y="14" width="320" height="130" rx="8"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="402" y="34" text-anchor="start">GPU: MSL kernels</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="410" y="58" width="280" height="62" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="550.0" y="85.5" text-anchor="middle">matmul_q8, rms_norm, attention ...</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="550.0" y="101.5" text-anchor="middle">no borrow checker, no Miri</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M336 89 H 404"/>
+<polygon fill="#1c1b19" points="404.0,89.0 396.0,93.0 396.0,85.0"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="360" y="196" text-anchor="middle">build: .metal sources -&gt; Apple metal compiler -&gt; .metallib in the package</text>
+</svg>
