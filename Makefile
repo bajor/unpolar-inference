@@ -4,6 +4,9 @@ STAGED ?= 0
 BASE_SHA ?=
 REF ?=
 SKILLS_SOURCE ?=
+# A git hook run from a worktree exports these; test fixtures that create
+# their own repositories would otherwise act on this one.
+HOOK_GIT_ENV_UNSET := -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR -u GIT_PREFIX -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES
 
 .PHONY: help install-hooks skills-sync check-skills check-engine-docs check-fast-portable check-fast-staged check-hygiene check-format-swift check-lint-swift check-fast check-swift check test
 
@@ -37,7 +40,7 @@ check-fast-portable:
 	else \
 		$(PYTHON) tools/inference check-fast-portable; \
 	fi
-	@PYTHONPATH=tools $(PYTHON) -m unittest discover -s tools/tests -p 'test_*.py'
+	@env $(HOOK_GIT_ENV_UNSET) PYTHONPATH=tools $(PYTHON) -m unittest discover -s tools/tests -p 'test_*.py'
 
 check-hygiene:
 	@if [ "$(STAGED)" = "1" ]; then \
@@ -87,8 +90,8 @@ check-fast: check-fast-portable check-hygiene
 	fi
 
 check-swift: check-format-swift check-lint-swift
-	@env -u BASE_SHA -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u STAGED swift build -Xswiftc -warnings-as-errors
-	@env -u BASE_SHA -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u STAGED swift test -Xswiftc -warnings-as-errors
+	@env $(HOOK_GIT_ENV_UNSET) -u BASE_SHA -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u STAGED swift build -Xswiftc -warnings-as-errors
+	@env $(HOOK_GIT_ENV_UNSET) -u BASE_SHA -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u STAGED swift test -Xswiftc -warnings-as-errors
 
 check: check-fast-portable check-hygiene check-swift
 
