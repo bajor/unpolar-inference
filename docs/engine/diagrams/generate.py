@@ -120,41 +120,107 @@ class Svg:
 
 
 def crate_layout() -> Svg:
-    s = Svg(720, 314, "Engine crates and their dependencies")
-    s.raw('<rect class="wash" x="10" y="30" width="400" height="230" rx="8"/>')
-    s.text(90, 252, "shell and mechanism: unsafe in documented blocks")
-    s.raw('<rect class="wash" x="430" y="30" width="280" height="230" rx="8"/>')
-    s.text(442, 252, "pure: #![forbid(unsafe_code)], no OS API")
-    s.box(24, 125, 100, 46, ["ffi"], note_lines=["the C ABI"])
-    s.box(150, 125, 100, 46, ["host"], note_lines=["mmap, threads"])
-    s.box(276, 70, 120, 46, ["cpu"], note_lines=["NEON kernels"])
-    s.box(276, 180, 120, 46, ["metal"], note_lines=["MSL, macOS only"])
-    s.box(444, 70, 140, 46, ["decision-contract"], note_lines=["one module"])
-    s.box(444, 180, 140, 46, ["core"], note_lines=["GGUF, CpuRef"])
-    s.box(604, 125, 96, 46, ["profile"], note_lines=["layers, meet"])
-    s.arrow("M124 148 H 144")
-    s.arrow("M250 140 L 270 100")
-    s.arrow("M250 156 L 270 196")
-    s.arrow("M396 100 L 438 192")
-    s.arrow("M396 203 H 438")
-    s.arrow("M584 93 L 600 134")
-    s.arrow("M584 203 L 600 162")
-    s.arrow("M74 125 V 18 H 514 V 64")
-    s.box(24, 270, 140, 26, ["DecisionKit (Swift)"])
-    s.arrow("M74 270 V 177")
-    s.text(360, 308, "A -> B: crate A depends on crate B; decision-contract depends on no engine crate", "note", "middle")
+    s = Svg(720, 420, "Engine crates and their dependencies")
+    s.box(24, 8, 150, 28, ["DecisionKit (Swift)"])
+    s.arrow("M99 36 V 70")
+    s.raw('<rect class="wash" x="10" y="48" width="180" height="292" rx="8"/>')
+    s.text(22, 66, "shell")
+    s.raw('<rect class="wash" x="205" y="48" width="190" height="292" rx="8"/>')
+    s.text(217, 66, "backends: mechanism, unsafe")
+    s.raw('<rect class="wash" x="410" y="48" width="300" height="292" rx="8"/>')
+    s.text(700, 66, "pure: no unsafe, no OS API", "note", "end")
+    s.box(24, 76, 150, 44, ["ffi"], note_lines=["adapter: the C ABI"])
+    s.box(24, 166, 150, 44, ["host"], note_lines=["mmap, threads"])
+    s.box(24, 256, 150, 44, ["backend-registry"], note_lines=["names the backends"])
+    s.box(220, 76, 160, 40, ["cpu"], note_lines=["Rust std::arch"])
+    s.box(220, 124, 160, 40, ["metal"], note_lines=["MSL, macOS only"])
+    for i, name in enumerate(("vulkan", "cuda", "d3d12", "webgpu")):
+        s.box(220, 180 + i * 38, 160, 32, [f"{name} (outline)"], dashed=True)
+    s.box(422, 76, 170, 46, ["core"], note_lines=["forward passes, CpuRef"])
+    s.box(422, 170, 170, 46, ["backend-contract"], note_lines=["Op, Plan, Backend"])
+    s.box(422, 276, 170, 46, ["decision-contract"], note_lines=["one module"])
+    s.box(610, 170, 92, 46, ["profile"], note_lines=["layers, meet"])
+    s.arrow("M99 120 V 160")
+    s.arrow("M99 210 V 250")
+    s.arrow("M174 180 H 198 V 42 H 507 V 70")
+    s.arrow("M24 98 H 16 V 352 H 507 V 328")
+    s.arrow("M174 270 L 214 100")
+    s.arrow("M174 274 L 214 146")
+    s.arrow("M174 280 L 214 250", dashed=True)
+    s.arrow("M380 96 L 416 184")
+    s.arrow("M380 144 L 416 190")
+    s.line("M388 196 V 310", dashed=True)
+    s.arrow("M388 253 L 416 204", dashed=True)
+    s.arrow("M507 122 V 164")
+    s.arrow("M592 99 H 656 V 164")
+    s.arrow("M592 299 H 656 V 222")
+    s.text(10, 376, "A -> B: crate A depends on crate B; dashed: outline backends, not built in R2")
+    s.text(10, 394, "a backend depends only on backend-contract; only backend-registry names backends;")
+    s.text(10, 412, "core never depends on a backend")
     return s
 
 
 def interpreters() -> Svg:
-    s = Svg(720, 200, "One forward pass, three interpreters")
-    s.box(10, 70, 240, 56, ["forward pass of a family"], note_lines=["written once, generic over Backend"])
-    s.box(450, 10, 260, 50, ["CpuRef"], note_lines=["f32, Infallible: the oracle"])
-    s.box(450, 74, 260, 50, ["StaticPlanner"], note_lines=["symbolic slots: predicted ledger"])
-    s.box(450, 138, 260, 50, ["cpu, metal"], note_lines=["backend buffers: production"])
-    s.arrow("M250 90 L 444 36")
-    s.arrow("M250 98 H 444")
-    s.arrow("M250 106 L 444 162")
+    s = Svg(720, 230, "One forward pass, three interpreters")
+    s.box(10, 80, 230, 56, ["forward pass of a family"], note_lines=["written once, generic over Ops"])
+    s.box(290, 10, 200, 50, ["CpuRef"], note_lines=["f32, Infallible: the oracle"])
+    s.box(290, 80, 200, 50, ["StaticPlanner"], note_lines=["symbolic: predicted ledger"])
+    s.box(290, 150, 200, 50, ["PlanBuilder"], note_lines=["records the Plan"])
+    s.box(540, 150, 170, 50, ["backends compile it"], note_lines=["cpu, metal, later others"])
+    s.arrow("M240 100 L 284 36")
+    s.arrow("M240 108 H 284")
+    s.arrow("M240 116 L 284 172")
+    s.arrow("M490 175 H 534")
+    s.text(10, 222, "backends do not implement Ops; they compile the recorded plan once and run it per item (ED-19)")
+    return s
+
+
+def backend_contract() -> Svg:
+    s = Svg(720, 332, "The split: the engine depends on the contract, every backend implements it")
+    s.box(10, 120, 150, 60, ["core"], note_lines=["forward passes,", "PlanBuilder"])
+    s.arrow("M160 150 H 234")
+    s.text(197, 142, "Plan", "note", "middle")
+    s.box(240, 70, 190, 160, ["backend-contract"], cls="wash",
+          note_lines=["compile(plan) once", "run(entry) per item", "ledger, typed errors", "tolerance table"])
+    backends = [
+        ("cpu: Rust std::arch", False),
+        ("metal: MSL to .metallib", False),
+        ("vulkan: GLSL to SPIR-V (outline)", True),
+        ("cuda: CUDA C++ to PTX (outline)", True),
+        ("d3d12: HLSL to DXIL (outline)", True),
+        ("webgpu: WGSL (outline)", True),
+    ]
+    for i, (text, dashed) in enumerate(backends):
+        y = 20 + i * 38
+        s.box(470, y, 240, 32, [text], dashed=dashed)
+        s.arrow(f"M470 {y + 16} L 436 {100 + i * 20}", dashed=dashed)
+    s.box(240, 256, 470, 44, ["backend-conformance"], cls="wash",
+          note_lines=["the same tests for every backend, against CpuRef"])
+    s.text(10, 324, "core -> contract: hands over the plan; backend -> contract: implements it; dashed: outline")
+    return s
+
+
+def backend_choice() -> Svg:
+    s = Svg(720, 250, "Choosing a backend: the first allowed one that accepts the device and the plan")
+    s.box(10, 40, 140, 50, ["profile order"], note_lines=["macOS: metal, cpu"])
+    s.box(180, 40, 120, 50, ["linked?"], note_lines=["in this build"])
+    s.box(330, 40, 120, 50, ["probe"], note_lines=["device >= minimum"])
+    s.box(480, 40, 110, 50, ["compile"], note_lines=["all ops, caps"])
+    s.box(614, 40, 96, 50, ["run"], note_lines=["named in stats"])
+    s.arrow("M150 65 H 174")
+    s.arrow("M300 65 H 324")
+    s.arrow("M450 65 H 474")
+    s.arrow("M590 65 H 608")
+    for x in (240, 390, 535):
+        s.line(f"M{x} 90 V 130", dashed=True)
+    s.line("M535 130 H 80", dashed=True)
+    s.arrow("M80 130 V 96", dashed=True)
+    s.text(300, 148, "no: try the next backend in the order", "note", "middle")
+    s.box(180, 180, 410, 40, ["none left: a refusal with each backend's reason"],
+          note_lines=["the extension fails open, as today"])
+    s.arrow("M40 90 V 200 H 174", dashed=True)
+    s.text(48, 172, "order exhausted")
+    s.text(10, 242, "arrows to the right: yes - lines down and back: no")
     return s
 
 
@@ -381,6 +447,36 @@ def approval_flow() -> Svg:
     return s
 
 
+def engine_layers() -> Svg:
+    s = Svg(720, 404, "Platform layers on top, the engine in the middle, backends below, two contracts between them")
+    hosts = [("Safari", "iOS, iPadOS, macOS"), ("Chrome, Edge, Firefox", "Windows, Linux, macOS"),
+             ("Android app", "Kotlin"), ("extension worker", "no native host")]
+    layers = [("RustRuntime + ffi", "Swift over C ABI: R2", False), ("native-messaging", "(outline)", True),
+              ("android-jni", "(outline)", True), ("wasm", "(outline)", True)]
+    for i, ((h, hn), (l, ln, dashed)) in enumerate(zip(hosts, layers)):
+        x = 10 + i * 180
+        s.box(x, 10, 160, 40, [h], note_lines=[hn], dashed=dashed)
+        s.arrow(f"M{x + 80} 50 V 68", dashed=dashed)
+        s.box(x, 74, 160, 44, [l], note_lines=[ln], dashed=dashed)
+        s.arrow(f"M{x + 80} 118 V 136", dashed=dashed)
+    s.box(10, 142, 700, 40, ["host contract"], cls="wash",
+          note_lines=["host message schema and the six calls of host; host-conformance fixtures"])
+    s.arrow("M360 182 V 200")
+    s.box(160, 206, 400, 44, ["engine"], note_lines=["host, core, profile, decision-contract, backend-registry"])
+    s.arrow("M360 250 V 268")
+    s.box(10, 274, 700, 40, ["backend contract"], cls="wash",
+          note_lines=["Plan, compile once, run per item; backend-conformance"])
+    backends = [("cpu", "R2"), ("metal", "R2, macOS"), ("vulkan", "outline"), ("cuda", "outline"),
+                ("d3d12", "outline"), ("webgpu", "outline")]
+    for i, (b, note) in enumerate(backends):
+        x = 10 + i * 118
+        dashed = note == "outline"
+        s.arrow(f"M{x + 55} 314 V 330", dashed=dashed)
+        s.box(x, 336, 110, 40, [b], note_lines=[note], dashed=dashed)
+    s.text(10, 396, "each layer depends only on the contract below it; dashed or outline: designed, not built in R2")
+    return s
+
+
 DIAGRAMS = {
     "crate-layout.svg": crate_layout,
     "interpreters.svg": interpreters,
@@ -395,6 +491,9 @@ DIAGRAMS = {
     "decisionkit.svg": decisionkit,
     "regression-gate.svg": regression_gate,
     "approval-flow.svg": approval_flow,
+    "backend-contract.svg": backend_contract,
+    "backend-choice.svg": backend_choice,
+    "engine-layers.svg": engine_layers,
 }
 
 

@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 250" width="720" height="250" role="img" aria-label="Choosing a backend: the first allowed one that accepts the device and the plan">
+<title>Choosing a backend: the first allowed one that accepts the device and the plan</title>
+<rect fill="#ffffff" x="0" y="0" width="720" height="250"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="10" y="40" width="140" height="50" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="80.0" y="61.5" text-anchor="middle">profile order</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="80.0" y="77.5" text-anchor="middle">macOS: metal, cpu</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="180" y="40" width="120" height="50" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="240.0" y="61.5" text-anchor="middle">linked?</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="240.0" y="77.5" text-anchor="middle">in this build</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="330" y="40" width="120" height="50" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="390.0" y="61.5" text-anchor="middle">probe</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="390.0" y="77.5" text-anchor="middle">device &gt;= minimum</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="480" y="40" width="110" height="50" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="535.0" y="61.5" text-anchor="middle">compile</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="535.0" y="77.5" text-anchor="middle">all ops, caps</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="614" y="40" width="96" height="50" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="662.0" y="61.5" text-anchor="middle">run</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="662.0" y="77.5" text-anchor="middle">named in stats</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M150 65 H 174"/>
+<polygon fill="#1c1b19" points="174.0,65.0 166.0,69.0 166.0,61.0"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M300 65 H 324"/>
+<polygon fill="#1c1b19" points="324.0,65.0 316.0,69.0 316.0,61.0"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M450 65 H 474"/>
+<polygon fill="#1c1b19" points="474.0,65.0 466.0,69.0 466.0,61.0"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M590 65 H 608"/>
+<polygon fill="#1c1b19" points="608.0,65.0 600.0,69.0 600.0,61.0"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" d="M240 90 V 130"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" d="M390 90 V 130"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" d="M535 90 V 130"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" d="M535 130 H 80"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" d="M80 130 V 96"/>
+<polygon fill="#1c1b19" points="80.0,96.0 84.0,104.0 76.0,104.0"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="300" y="148" text-anchor="middle">no: try the next backend in the order</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="180" y="180" width="410" height="40" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="385.0" y="196.5" text-anchor="middle">none left: a refusal with each backend's reason</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="385.0" y="212.5" text-anchor="middle">the extension fails open, as today</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" d="M40 90 V 200 H 174"/>
+<polygon fill="#1c1b19" points="174.0,200.0 166.0,204.0 166.0,196.0"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="48" y="172" text-anchor="start">order exhausted</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="10" y="242" text-anchor="start">arrows to the right: yes - lines down and back: no</text>
+</svg>

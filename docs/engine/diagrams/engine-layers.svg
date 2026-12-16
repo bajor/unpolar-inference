@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 404" width="720" height="404" role="img" aria-label="Platform layers on top, the engine in the middle, backends below, two contracts between them">
+<title>Platform layers on top, the engine in the middle, backends below, two contracts between them</title>
+<rect fill="#ffffff" x="0" y="0" width="720" height="404"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="10" y="10" width="160" height="40" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="90.0" y="26.5" text-anchor="middle">Safari</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="90.0" y="42.5" text-anchor="middle">iOS, iPadOS, macOS</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M90 50 V 68"/>
+<polygon fill="#1c1b19" points="90.0,68.0 86.0,60.0 94.0,60.0"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="10" y="74" width="160" height="44" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="90.0" y="92.5" text-anchor="middle">RustRuntime + ffi</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="90.0" y="108.5" text-anchor="middle">Swift over C ABI: R2</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M90 118 V 136"/>
+<polygon fill="#1c1b19" points="90.0,136.0 86.0,128.0 94.0,128.0"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" x="190" y="10" width="160" height="40" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="270.0" y="26.5" text-anchor="middle">Chrome, Edge, Firefox</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="270.0" y="42.5" text-anchor="middle">Windows, Linux, macOS</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" d="M270 50 V 68"/>
+<polygon fill="#1c1b19" points="270.0,68.0 266.0,60.0 274.0,60.0"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" x="190" y="74" width="160" height="44" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="270.0" y="92.5" text-anchor="middle">native-messaging</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="270.0" y="108.5" text-anchor="middle">(outline)</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" d="M270 118 V 136"/>
+<polygon fill="#1c1b19" points="270.0,136.0 266.0,128.0 274.0,128.0"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" x="370" y="10" width="160" height="40" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="450.0" y="26.5" text-anchor="middle">Android app</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="450.0" y="42.5" text-anchor="middle">Kotlin</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" d="M450 50 V 68"/>
+<polygon fill="#1c1b19" points="450.0,68.0 446.0,60.0 454.0,60.0"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" x="370" y="74" width="160" height="44" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="450.0" y="92.5" text-anchor="middle">android-jni</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="450.0" y="108.5" text-anchor="middle">(outline)</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" d="M450 118 V 136"/>
+<polygon fill="#1c1b19" points="450.0,136.0 446.0,128.0 454.0,128.0"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" x="550" y="10" width="160" height="40" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="630.0" y="26.5" text-anchor="middle">extension worker</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="630.0" y="42.5" text-anchor="middle">no native host</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" d="M630 50 V 68"/>
+<polygon fill="#1c1b19" points="630.0,68.0 626.0,60.0 634.0,60.0"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" x="550" y="74" width="160" height="44" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="630.0" y="92.5" text-anchor="middle">wasm</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="630.0" y="108.5" text-anchor="middle">(outline)</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" d="M630 118 V 136"/>
+<polygon fill="#1c1b19" points="630.0,136.0 626.0,128.0 634.0,128.0"/>
+<rect fill="#f6f5f2" stroke="#e4e1da" stroke-width="1" x="10" y="142" width="700" height="40" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="360.0" y="158.5" text-anchor="middle">host contract</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="360.0" y="174.5" text-anchor="middle">host message schema and the six calls of host; host-conformance fixtures</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M360 182 V 200"/>
+<polygon fill="#1c1b19" points="360.0,200.0 356.0,192.0 364.0,192.0"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="160" y="206" width="400" height="44" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="360.0" y="224.5" text-anchor="middle">engine</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="360.0" y="240.5" text-anchor="middle">host, core, profile, decision-contract, backend-registry</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M360 250 V 268"/>
+<polygon fill="#1c1b19" points="360.0,268.0 356.0,260.0 364.0,260.0"/>
+<rect fill="#f6f5f2" stroke="#e4e1da" stroke-width="1" x="10" y="274" width="700" height="40" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="360.0" y="290.5" text-anchor="middle">backend contract</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="360.0" y="306.5" text-anchor="middle">Plan, compile once, run per item; backend-conformance</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M65 314 V 330"/>
+<polygon fill="#1c1b19" points="65.0,330.0 61.0,322.0 69.0,322.0"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="10" y="336" width="110" height="40" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="65.0" y="352.5" text-anchor="middle">cpu</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="65.0" y="368.5" text-anchor="middle">R2</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M183 314 V 330"/>
+<polygon fill="#1c1b19" points="183.0,330.0 179.0,322.0 187.0,322.0"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="128" y="336" width="110" height="40" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="183.0" y="352.5" text-anchor="middle">metal</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="183.0" y="368.5" text-anchor="middle">R2, macOS</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" d="M301 314 V 330"/>
+<polygon fill="#1c1b19" points="301.0,330.0 297.0,322.0 305.0,322.0"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" x="246" y="336" width="110" height="40" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="301.0" y="352.5" text-anchor="middle">vulkan</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="301.0" y="368.5" text-anchor="middle">outline</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" d="M419 314 V 330"/>
+<polygon fill="#1c1b19" points="419.0,330.0 415.0,322.0 423.0,322.0"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" x="364" y="336" width="110" height="40" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="419.0" y="352.5" text-anchor="middle">cuda</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="419.0" y="368.5" text-anchor="middle">outline</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" d="M537 314 V 330"/>
+<polygon fill="#1c1b19" points="537.0,330.0 533.0,322.0 541.0,322.0"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" x="482" y="336" width="110" height="40" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="537.0" y="352.5" text-anchor="middle">d3d12</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="537.0" y="368.5" text-anchor="middle">outline</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" d="M655 314 V 330"/>
+<polygon fill="#1c1b19" points="655.0,330.0 651.0,322.0 659.0,322.0"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" x="600" y="336" width="110" height="40" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="655.0" y="352.5" text-anchor="middle">webgpu</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="655.0" y="368.5" text-anchor="middle">outline</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="10" y="396" text-anchor="start">each layer depends only on the contract below it; dashed or outline: designed, not built in R2</text>
+</svg>

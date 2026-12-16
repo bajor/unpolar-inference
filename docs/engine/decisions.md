@@ -48,18 +48,23 @@ verify ([design §1](design.md#1-scope)).
 
 ### ED-04. Crate tiers: a pure core and an imperative shell
 
-**[design choice]** `profile`, `decision-contract` and `core` are pure and
-forbid unsafe code; `cpu` and `metal` are mechanisms; `host` is the shell;
-`ffi` is the only C ABI ([design §3](design.md#3-repository-layout)).
+**[design choice]** `profile`, `decision-contract`, `backend-contract`
+and `core` are pure and forbid unsafe code; the backend crates (`cpu`,
+`metal`, later others) are mechanisms; `host` is the shell; `ffi` is the
+only C ABI ([design §3](design.md#3-repository-layout), ED-19).
 
 ### ED-05. One forward pass, three interpreters
 
 **[design choice]** A family's forward pass is written once, generic over
-`Backend`, and runs on `CpuRef` (the oracle), `StaticPlanner` (the
-predicted memory ledger) and the native backends
+the op vocabulary `Ops`, and runs on `CpuRef` (the oracle), `StaticPlanner`
+(the predicted memory ledger) and `PlanBuilder`, which records the plan the
+production backends compile
 ([design §4](design.md#4-type-level-design)). *Trade-off:* more abstract
 code; a backend cannot shortcut the graph. *Gain:* a differential-test
-oracle and a memory prediction from the same definition.
+oracle, a memory prediction and the backends' input from the same
+definition. *Amended 2026-12-16 by ED-19:* the native backends no longer
+implement the op trait as the third interpreter; they compile the recorded
+plan.
 
 ### ED-06. Target profiles that only narrow
 
@@ -173,6 +178,40 @@ here and pins the commit it was checked against
 *Rejected:* keeping the design in `unpolar-architecture` with a copy here,
 because two copies drift at the first change.
 
+### ED-19. Compute backends behind one contract
+
+**[user requirement, 2026-12-16 UTC; the shape of the contract: design
+choice]** Every compute API (the CPU, Metal, later Vulkan, CUDA, Direct3D
+12 and WebGPU) is its own backend crate under `engine/crates/backends/`,
+with its kernels beside it, implementing the one contract of the crate
+`backend-contract`. A backend compiles the whole recorded plan once per
+model and runs it per item, or refuses it with a typed error; nothing
+splits a plan between devices. Every backend passes the same conformance
+kit against `CpuRef`, with tolerances the contract fixes in advance. Only
+`backend-registry` names concrete backends, so adding one touches neither
+`core` nor any other backend ([backends](backends.md)). *Rejected:* one
+trait method per operation, which blocks fusion, memory planning and
+batched GPU submission (crabml); a scheduler that splits plans between
+backends, which falls back to the CPU silently (llama.cpp's scheduler, as
+the chatllm.cpp analysis reads it); backends loaded at run time (design §9
+rule 7).
+
+### ED-20. Thin platform layers behind one host contract
+
+**[user requirement, 2026-12-16 UTC; the rules: design choice]** Every
+platform reaches the engine through its own thin layer: Apple through
+DecisionKit's `RustRuntime` over the C ABI of `ffi`, and later desktop
+browsers through a native messaging executable, Android through Kotlin
+over JNI, and extensions without a native host through WebAssembly. Each
+adapter crate depends only on `host`, no engine crate depends on an
+adapter, every rule every platform needs lives once in Rust, and every
+layer replays the same host conformance fixtures. Only the Apple layer is
+built in R2; the others have a place in the tree and no directory
+([platforms](platforms.md)). *Rejected:* an engine API per host (ED-11);
+decision logic in each platform's language; placeholder crates for
+outline platforms; moving DecisionKit out of the repository root, which
+would break its URL pin.
+
 ## Open questions
 
 PE-01 records the owner's answer to each in this table. A proposed default
@@ -190,3 +229,7 @@ is a **[design choice]**, not a decision.
 | Q8 | Is `core` `no_std` with `alloc`? | `std`; `no_std` only if a target needs it |
 | Q9 | Which non-Apple target comes first after R2? | None scheduled |
 | Q12 | How wide is each required configuration's noise band for ENG-03? | The run-to-run spread PE-12 measures on each floor device; no number until measured |
+| Q13 | May a later target split one plan between two backends (for example an operation a GPU lacks run on the CPU)? | No: a backend runs the whole plan or refuses it ([backends §5](backends.md#5-the-rules-of-the-contract)); revisit only with a measurement that a split beats the CPU backend |
+| Q14 | When a second GPU platform arrives, are its kernels written natively for its API, or in one portable kernel language (WGSL through `wgpu`, or Slang) that also covers later APIs? | Decide then, by measuring both against the native backend on that platform's floor device; until then only `metal` exists (Q3) |
+| Q15 | On a discrete GPU, may the weights be copied once into the GPU's own memory? The engine layer forbids a weight copy today | Yes, counted in a separate device-memory ledger, with host memory still holding no copy; the owner decides when such a target is chosen |
+| Q16 | ED-12 says `decision-contract` depends on no engine crate, but the crate layout draws it depending on `profile`, and `admit` (design §7) runs `StaticPlanner` from `core`. Where do the admission rules and `admit` live? | `decision-contract` holds the rules and depends only on `profile`; `admit` lives in `core` and applies them |

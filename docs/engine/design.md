@@ -79,7 +79,7 @@ row is an assumption until PE-01 confirms it on the targets]**.
 | Checks an agent cannot skip | Clippy, Miri, Kani, cargo-fuzz, proptest, cargo-mutants, cargo-deny | Similar tools exist for C and C++, but the compiler does not enforce the same rules |
 
 GPU kernels are not Rust: Metal kernels are MSL, and later backends use
-their own kernel language (§8).
+their own kernel language (§12, [backends](backends.md#2-backends-and-where-they-run)).
 
 ## 3. Repository layout
 
@@ -88,6 +88,43 @@ their own kernel language (§8).
 `decisions` and `bench/`
 ([ADR-0037](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0037-inference-repository.md)). The repository stays one
 release unit (REL-02).
+
+**[user requirement, 2026-12-16 UTC]** The repository is split into
+modules: the engine in the middle, one crate per compute backend below it
+([`backends.md`](backends.md)) and one thin layer per platform above it
+([`platforms.md`](platforms.md)), each behind one contract. Only the
+`cpu` and `metal` backends and the Apple platform layer are built in R2;
+the others have a place in the tree and no directory until their first
+card:
+
+```text
+unpolar-inference/
+  Package.swift             DecisionKit: the Apple platform layer (SwiftPM needs the root)
+  Sources/
+    DecisionContract/ ...   R1 Swift targets; facades over decision-contract (PE-15)
+    BasalRuntime/           R1: the llama.cpp engine
+    RustRuntime/            R2: the Apple layer's Swift side, over the C ABI
+  contract/engine/          target layers, capability manifests, host message schema,
+                            host conformance fixtures
+  engine/                   the Rust workspace
+    crates/
+      profile/              pure: layers and the meet
+      decision-contract/    pure: the decision contract and admission rules
+      backend-contract/     pure: the contract every backend implements
+      core/                 pure: forward passes, CpuRef, StaticPlanner, PlanBuilder
+      host/                 the host contract: the engine's one entry
+      backend-registry/     the only crate that names concrete backends
+      backend-conformance/  tests every backend passes
+      host-conformance/     fixtures every platform layer replays
+      backends/
+        cpu/  metal/        R2
+        vulkan/ cuda/ d3d12/ webgpu/      outline: no directory yet
+      adapters/
+        ffi/                R2: the C ABI, the Apple layer's Rust side
+        native-messaging/ android-jni/ wasm/   outline: no directory yet
+  platforms/                host-language code that is neither Swift nor Rust
+    android/                outline: no directory yet
+```
 
 ![Engine crates and their dependencies](diagrams/crate-layout.svg)
 
@@ -98,16 +135,26 @@ manifests and the host message schema) live under `contract/engine/`,
 beside the R1 contract files, and the Swift adapter lives in
 `Sources/RustRuntime/` **[design choice]**.
 
-1. `profile`, `decision-contract` and `core` are pure:
+1. `profile`, `decision-contract`, `backend-contract` and `core` are pure:
    `#![forbid(unsafe_code)]`, and no file,
    network, clock, thread or randomness API. They compile for every target
    the engine names, including `wasm32-unknown-unknown` (PE-13). They are
    the functional core; everything that touches the OS is the shell.
-2. Backends implement the `Backend` trait of `core`. A backend never reads
-   a profile file; it receives a resolved plan.
-3. `ffi` is the only crate that exports a C ABI. Every binding from
-   another language sits on it; a host written in Rust uses the crates
-   directly (§8).
+2. **[user requirement, 2026-12-16 UTC]** Each compute backend (CPU,
+   Metal, later Vulkan, CUDA, Direct3D 12, WebGPU) is its own crate under
+   `engine/crates/backends/`, with its kernels beside its Rust code, and
+   implements the one contract of `backend-contract`. `core` never depends
+   on a backend, a backend depends on nothing else of the engine, and only
+   `backend-registry` names concrete backends. A backend never reads a
+   profile file; it receives a recorded plan and the limits that apply to
+   it. The contract, its rules and how to add a backend are in
+   [`backends.md`](backends.md).
+3. **[user requirement, 2026-12-16 UTC]** Each platform's thin layer is
+   its own module behind one host contract ([`platforms.md`](platforms.md)).
+   An adapter under `engine/crates/adapters/` depends only on `host`, and
+   no engine crate depends on an adapter. `ffi` is the only crate that
+   exports a C ABI, the Rust side of the Apple layer; a host written in
+   Rust uses `host` directly (§8).
 4. A new architecture family, quantization or backend is a reviewed engine
    change, never a configuration value (§7).
 5. **[user requirement, 2026-12-16 UTC, Q1]** The decision contract and
@@ -147,7 +194,7 @@ The workload changes three points of the owner's draft:
    Windows GPU backend reuses the same type axes.
 
 ```rust
-pub trait Backend {
+pub trait Ops {
     type Tensor<D: DType>;
     type Error;
     fn rms_norm(&mut self, x: &Self::Tensor<F32>, w: &Self::Tensor<F32>)
@@ -159,13 +206,19 @@ pub trait Backend {
 ```
 
 An architecture family's forward pass is written once, generic over
-`Backend`, and runs through three interpreters:
+`Ops`, and runs through three interpreters:
 
 | Interpreter | Tensor | Error | Purpose |
 |---|---|---|---|
 | `CpuRef` | owned `f32` buffers | `Infallible` | The oracle every backend is tested against |
 | `StaticPlanner` | symbolic slots with byte sizes | `BudgetExceeded` | Predicts a model's memory ledger on a profile before any weight is read (§7) |
-| Native (`cpu`, `metal`, later others) | backend buffers | the backend's error | Production |
+| `PlanBuilder` | slot handles | `Infallible` | Records the `Plan`: every operation with the type, shape and size of its buffers |
+
+The production backends (`cpu`, `metal`, later others) do not implement
+`Ops`. Each compiles the recorded plan once per model and runs it per item,
+so it can fuse operations, plan its memory and send one batch of GPU work
+per call ([backends §4](backends.md#4-how-the-engine-hands-work-to-a-backend);
+ED-19).
 
 ![One forward pass, three interpreters](diagrams/interpreters.svg)
 
@@ -287,9 +340,10 @@ is recorded in its profile, as the llama.cpp slices are today
 
 ### Why Metal is macOS-only
 
-Metal is Apple's GPU API; a *backend* is the part of the engine that runs
-its operations on one kind of hardware (`cpu` with NEON on the CPU cores,
-`metal` as GPU kernels). The owner's first draft ("iOS Inference Engine:
+Metal is Apple's GPU API, as CUDA is NVIDIA's; a *backend* is the part of
+the engine that runs its operations on one kind of hardware (`cpu` with
+NEON on the CPU cores, `metal` as GPU kernels;
+[backends §1](backends.md#1-words)). The owner's first draft ("iOS Inference Engine:
 Rust + Metal") ran the model on the iPhone and iPad GPU. PERF-08 forbids
 that: linking llama.cpp's Metal backend alone charged the iOS handler 74
 to 76 MB ([M-2026-11-24](https://github.com/bajor/unpolar-architecture/blob/main/docs/measurements/2026-11-24-decision-runtime-spike/index.md)).
@@ -364,18 +418,15 @@ manifest, and latency and determinism onto the device probe.
 
 **[design choice; the browser facts are assumptions until PE-01 checks
 them]** A host written in another language reaches the engine through
-the one C ABI of `engine/ffi`; a host written in Rust, such as a desktop
-native messaging host or the WebAssembly build, uses the crates directly.
-The ABI is coarse: open a model with a profile, prefill an
-item's state, read the option probabilities for one question, cancel,
-close, and report statistics. Each host adds a thin adapter:
-
-| Host | Who calls the engine | Adapter | When |
-|---|---|---|---|
-| Safari on iOS/iPadOS and macOS | The Swift extension handler, through DecisionKit | A Swift wrapper over the C ABI: a `DecisionEngine` named `RustRuntime` | R2 |
-| Chrome, Edge and Firefox on desktop | The browser starts a native messaging host process **[assumption]** | None: the host is a Rust executable that reads length-prefixed JSON on stdin; TypeScript types for its messages are generated from one schema | Outline |
-| Android | An Android app; Firefox for Android extensions have no native messaging **[assumption]** | Kotlin over JNI when an app hosts the engine; otherwise the WebAssembly build | Outline |
-| A browser without a native host | The extension's own script or worker | `wasm-bindgen` with generated TypeScript declarations | Outline |
+the one C ABI of `ffi`; a host written in Rust, such as a desktop native
+messaging host or the WebAssembly build, uses `host` directly. The ABI is
+coarse: open a model with a profile, prefill an item's state, read the
+option probabilities for one question, cancel, close, and report
+statistics. Each host adds a thin platform layer; which layer serves which
+host, where it lives and the rules that keep it thin are in
+[`platforms.md`](platforms.md). Firefox for Android extensions have no
+native messaging **[assumption]**, so an Android browser uses the
+WebAssembly layer and an Android app the Kotlin layer.
 
 ![Every WebExtensions host speaks one host message schema](diagrams/hosts.svg)
 
@@ -446,8 +497,8 @@ decided by the owner in PE-11.
 
 *DecisionKit stays the product's API; engines change behind it.*
 
-Kernel languages: Rust `std::arch` for CPU kernels, MSL for Metal; later
-WGSL for WebGPU, SPIR-V for Vulkan and HLSL for Direct3D 12 (§12).
+Kernel languages per backend: [backends §2](backends.md#2-backends-and-where-they-run)
+and §12.
 
 ## 9. Guardrails for AI agents
 
@@ -464,10 +515,18 @@ that holds each rule is named after it.
 1. **Nothing before approval.** No Rust crate, Cargo manifest or Rust
    toolchain file enters the inference repository before PE-01 and BYOM-01
    close **[guidance; POL-01 protects the files once PE-02 adds them]**.
-2. **Crate tiers.** `profile` and `core` are `#![forbid(unsafe_code)]` and
-   pure. `unsafe` appears only in `cpu`, `metal`, `host` and `ffi`, one
-   operation per block, each block with a `// SAFETY:` comment that states
-   its invariant (ENG-01, PURE-01).
+2. **Crate tiers and dependency directions.** `profile`,
+   `decision-contract`, `backend-contract` and `core` are
+   `#![forbid(unsafe_code)]` and pure. `unsafe` appears only in the
+   backend crates under `engine/crates/backends/`, the adapter crates under
+   `engine/crates/adapters/` and `host`, one operation per block, each
+   block with a `// SAFETY:` comment that states its invariant. `core`
+   never depends on a backend or an adapter, a backend depends only on
+   `backend-contract` and its compute API's binding, an adapter only on
+   `host` and its platform's binding, and only `backend-registry` names
+   concrete backends ([backends §3](backends.md#3-the-split-in-the-repository),
+   [platforms §4](platforms.md#4-the-rules-that-keep-the-layers-thin);
+   ENG-01, PURE-01).
 3. **Workspace lints, denied.** `unsafe_op_in_unsafe_fn`, and the Clippy
    lints `undocumented_unsafe_blocks`, `multiple_unsafe_ops_per_block`,
    `unwrap_used`, `expect_used`, `panic`, `indexing_slicing`,
@@ -486,7 +545,7 @@ that holds each rule is named after it.
    | Change | Required evidence |
    |---|---|
    | Parser or header math | A `cargo-fuzz` corpus, Kani proofs for overflow and bounds, Miri |
-   | Kernel or backend | Differential property tests against `CpuRef` over odd shapes; golden readouts within MODEL-05 of the reference build |
+   | Kernel or backend | The conformance kit ([backends §7](backends.md#7-the-conformance-kit)): differential property tests against `CpuRef` over odd shapes; golden readouts within MODEL-05 of the reference build |
    | Profile or layer | The narrowing properties; the R1 profiles resolve to their recorded values |
    | FFI | Layout assertions on every exported struct; Swift tests through DecisionKit |
    | Item path | Zero heap allocations per item after warm-up (a counting allocator) |
@@ -541,7 +600,7 @@ implementation (the cards live in the
 | Rule | Card | Gate |
 |---|---|---|
 | 1. Nothing before approval | The task graph (PE-01, BYOM-01) and PEG-01 | POL-01, POL-02 |
-| 2. Crate tiers | PEG-02 | ENG-01, PURE-01 |
+| 2. Crate tiers and dependency directions | PEG-02 | ENG-01, PURE-01 |
 | 3. Workspace lints | PEG-03 | LINT-01, ENG-01 |
 | 4. Closed vocabularies | PEG-04 | MODEL-08 |
 | 5. No number without a record | PEG-05 | BUDGET-03, ENG-01 |
@@ -566,9 +625,9 @@ every guardrail holds.
 | 1 | Owner | Decides to add the target and names its floor device | A scope decision | None |
 | 2 | Agent | Measures the host's limits on the floor device: kill limit, process lifetime, threads, file mapping, GPU | A measurement record | A limit cannot be measured |
 | 3 | Agent | Adds the OS, version, host and device layers, each value citing step 2 | A resolved profile | A layer widens a product cap, or a value has no record |
-| 4 | Agent | Adds the build target: triple, minimum OS, backends | A binary and its digest | The build links a forbidden backend |
+| 4 | Agent | Adds the build target: triple, minimum OS, backends; a new compute API is first a new backend ([backends §8](backends.md#8-adding-a-backend)) | A binary and its digest | The build links a forbidden backend |
 | 5 | Agent | Generates the capability manifest and runs `CpuRef` parity and the differential tests on the target | Passing tests on the target's runner or device | Any parity failure |
-| 6 | Agent | Adds the host adapter (§8) | The browser reaches the engine | The adapter needs a widened layer |
+| 6 | Agent | Adds the platform layer ([platforms §5](platforms.md#5-adding-a-platform-layer)) | The browser reaches the engine | The layer needs a widened layer or an engine change |
 | 7 | Agent, then owner | Qualifies a default model on the floor device: PERF-11, MODEL-05, DEC-03 | The owner's approval | Any gate fails |
 | 8 | Release | An inference repository release with an asset per build target (REL-02) | Consumers can pin it | REL-02 fails |
 
@@ -640,7 +699,9 @@ kernel set for every platform, at the cost of a translation layer, less
 access to Apple features and unmeasured speed **[assumption]**). Proposed:
 native MSL now, because only macOS needs a GPU in R2 and rule 12 requires
 matching llama.cpp's Metal speed; measure `wgpu` when a second GPU platform
-arrives.
+arrives (Q14). Either way the kernels sit inside a backend crate behind
+the one contract of [`backends.md`](backends.md), so the choice changes a
+backend, not the engine.
 
 ## 13. Risks
 
@@ -652,6 +713,8 @@ arrives.
 | Portability stays untested until a second platform ships | Apple assumptions leak into `core` | PE-13 builds and tests the pure crates on a non-Apple target in CI |
 | An agent widens a limit to pass a gate | An unqualified model is admitted | Narrow-only layers, protected `contract/**`, caps changed by the owner only, and the guardrail diff check (ENG-02) |
 | Owner approval of every engine PR and version slows delivery | Fewer merges per week | Small cards, gates green before the owner reads, one approval per pushed commit (ADR-0074) |
+| Every new GPU API needs every operation written again | Each platform costs a kernel set | One contract and one conformance kit per backend ([backends](backends.md)); Q14 weighs one portable kernel language |
+| A backend lacks an operation a model needs | The model silently runs elsewhere, slower | `compile` refuses with a typed error, the statistics name the backend that ran, and the capability manifest shows it before any weight is read ([backends §6](backends.md#6-which-backend-runs)) |
 
 
 ## 14. Keeping this document the single source of truth

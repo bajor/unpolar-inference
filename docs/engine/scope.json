@@ -9,12 +9,15 @@
     "rust-toolchain.toml",
     "rust-toolchain",
     "contract/engine/**",
-    "Sources/RustRuntime/**"
+    "Sources/RustRuntime/**",
+    "platforms/**"
   ],
   "required_files": [
     "docs/engine/README.md",
     "docs/engine/design.md",
     "docs/engine/decisions.md",
+    "docs/engine/backends.md",
+    "docs/engine/platforms.md",
     "docs/engine/scope.json",
     "docs/engine/diagrams/generate.py"
   ]

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 332" width="720" height="332" role="img" aria-label="The split: the engine depends on the contract, every backend implements it">
+<title>The split: the engine depends on the contract, every backend implements it</title>
+<rect fill="#ffffff" x="0" y="0" width="720" height="332"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="10" y="120" width="150" height="60" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="85.0" y="138.5" text-anchor="middle">core</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="85.0" y="154.5" text-anchor="middle">forward passes,</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="85.0" y="170.5" text-anchor="middle">PlanBuilder</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M160 150 H 234"/>
+<polygon fill="#1c1b19" points="234.0,150.0 226.0,154.0 226.0,146.0"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="197" y="142" text-anchor="middle">Plan</text>
+<rect fill="#f6f5f2" stroke="#e4e1da" stroke-width="1" x="240" y="70" width="190" height="160" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="335.0" y="122.5" text-anchor="middle">backend-contract</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="335.0" y="138.5" text-anchor="middle">compile(plan) once</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="335.0" y="154.5" text-anchor="middle">run(entry) per item</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="335.0" y="170.5" text-anchor="middle">ledger, typed errors</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="335.0" y="186.5" text-anchor="middle">tolerance table</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="470" y="20" width="240" height="32" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="590.0" y="40.5" text-anchor="middle">cpu: Rust std::arch</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M470 36 L 436 100"/>
+<polygon fill="#1c1b19" points="436.0,100.0 436.2,91.1 443.3,94.8"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="470" y="58" width="240" height="32" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="590.0" y="78.5" text-anchor="middle">metal: MSL to .metallib</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M470 74 L 436 120"/>
+<polygon fill="#1c1b19" points="436.0,120.0 437.5,111.2 444.0,115.9"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" x="470" y="96" width="240" height="32" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="590.0" y="116.5" text-anchor="middle">vulkan: GLSL to SPIR-V (outline)</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" d="M470 112 L 436 140"/>
+<polygon fill="#1c1b19" points="436.0,140.0 439.6,131.8 444.7,138.0"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" x="470" y="134" width="240" height="32" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="590.0" y="154.5" text-anchor="middle">cuda: CUDA C++ to PTX (outline)</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" d="M470 150 L 436 160"/>
+<polygon fill="#1c1b19" points="436.0,160.0 442.5,153.9 444.8,161.6"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" x="470" y="172" width="240" height="32" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="590.0" y="192.5" text-anchor="middle">d3d12: HLSL to DXIL (outline)</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" d="M470 188 L 436 180"/>
+<polygon fill="#1c1b19" points="436.0,180.0 444.7,177.9 442.9,185.7"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" x="470" y="210" width="240" height="32" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="590.0" y="230.5" text-anchor="middle">webgpu: WGSL (outline)</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" stroke-dasharray="4 3" d="M470 226 L 436 200"/>
+<polygon fill="#1c1b19" points="436.0,200.0 444.8,201.7 439.9,208.0"/>
+<rect fill="#f6f5f2" stroke="#e4e1da" stroke-width="1" x="240" y="256" width="470" height="44" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="475.0" y="274.5" text-anchor="middle">backend-conformance</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="475.0" y="290.5" text-anchor="middle">the same tests for every backend, against CpuRef</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="10" y="324" text-anchor="start">core -&gt; contract: hands over the plan; backend -&gt; contract: implements it; dashed: outline</text>
+</svg>

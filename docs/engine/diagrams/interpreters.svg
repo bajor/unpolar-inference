@@ -1,22 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 200" width="720" height="200" role="img" aria-label="One forward pass, three interpreters">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 230" width="720" height="230" role="img" aria-label="One forward pass, three interpreters">
 <title>One forward pass, three interpreters</title>
-<rect fill="#ffffff" x="0" y="0" width="720" height="200"/>
-<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="10" y="70" width="240" height="56" rx="6"/>
-<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="130.0" y="94.5" text-anchor="middle">forward pass of a family</text>
-<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="130.0" y="110.5" text-anchor="middle">written once, generic over Backend</text>
-<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="450" y="10" width="260" height="50" rx="6"/>
-<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="580.0" y="31.5" text-anchor="middle">CpuRef</text>
-<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="580.0" y="47.5" text-anchor="middle">f32, Infallible: the oracle</text>
-<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="450" y="74" width="260" height="50" rx="6"/>
-<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="580.0" y="95.5" text-anchor="middle">StaticPlanner</text>
-<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="580.0" y="111.5" text-anchor="middle">symbolic slots: predicted ledger</text>
-<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="450" y="138" width="260" height="50" rx="6"/>
-<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="580.0" y="159.5" text-anchor="middle">cpu, metal</text>
-<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="580.0" y="175.5" text-anchor="middle">backend buffers: production</text>
-<path fill="none" stroke="#1c1b19" stroke-width="1" d="M250 90 L 444 36"/>
-<polygon fill="#1c1b19" points="444.0,36.0 437.4,42.0 435.2,34.3"/>
-<path fill="none" stroke="#1c1b19" stroke-width="1" d="M250 98 H 444"/>
-<polygon fill="#1c1b19" points="444.0,98.0 436.0,102.0 436.0,94.0"/>
-<path fill="none" stroke="#1c1b19" stroke-width="1" d="M250 106 L 444 162"/>
-<polygon fill="#1c1b19" points="444.0,162.0 435.2,163.6 437.4,155.9"/>
+<rect fill="#ffffff" x="0" y="0" width="720" height="230"/>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="10" y="80" width="230" height="56" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="125.0" y="104.5" text-anchor="middle">forward pass of a family</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="125.0" y="120.5" text-anchor="middle">written once, generic over Ops</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="290" y="10" width="200" height="50" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="390.0" y="31.5" text-anchor="middle">CpuRef</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="390.0" y="47.5" text-anchor="middle">f32, Infallible: the oracle</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="290" y="80" width="200" height="50" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="390.0" y="101.5" text-anchor="middle">StaticPlanner</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="390.0" y="117.5" text-anchor="middle">symbolic: predicted ledger</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="290" y="150" width="200" height="50" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="390.0" y="171.5" text-anchor="middle">PlanBuilder</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="390.0" y="187.5" text-anchor="middle">records the Plan</text>
+<rect fill="#ffffff" stroke="#1c1b19" stroke-width="1" x="540" y="150" width="170" height="50" rx="6"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1c1b19" x="625.0" y="171.5" text-anchor="middle">backends compile it</text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="625.0" y="187.5" text-anchor="middle">cpu, metal, later others</text>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M240 100 L 284 36"/>
+<polygon fill="#1c1b19" points="284.0,36.0 282.8,44.9 276.2,40.3"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M240 108 H 284"/>
+<polygon fill="#1c1b19" points="284.0,108.0 276.0,112.0 276.0,104.0"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M240 116 L 284 172"/>
+<polygon fill="#1c1b19" points="284.0,172.0 275.9,168.2 282.2,163.2"/>
+<path fill="none" stroke="#1c1b19" stroke-width="1" d="M490 175 H 534"/>
+<polygon fill="#1c1b19" points="534.0,175.0 526.0,179.0 526.0,171.0"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6f6b64" x="10" y="222" text-anchor="start">backends do not implement Ops; they compile the recorded plan once and run it per item (ED-19)</text>
 </svg>
