@@ -137,12 +137,31 @@ def check_open_source(root: Path) -> list[str]:
     return errors
 
 
+# A git hook run from a worktree exports repository-scoped GIT_* variables; they
+# would redirect git calls on the pinned github-workflows clone back into this
+# repository, so those calls run without them.
+_REPO_SCOPED_GIT_ENV = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_PREFIX",
+)
+
+
+def _foreign_repo_env() -> dict[str, str]:
+    return {k: v for k, v in os.environ.items() if k not in _REPO_SCOPED_GIT_ENV}
+
+
 def _git_head_sha(repo_dir: Path) -> str | None:
     proc = subprocess.run(
         ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
         capture_output=True,
         text=True,
         check=False,
+        env=_foreign_repo_env(),
     )
     if proc.returncode != 0:
         return None
@@ -187,6 +206,7 @@ def _resolve_github_workflows_dir() -> Path:
                 ],
                 check=True,
                 capture_output=True,
+                env=_foreign_repo_env(),
             )
             sha = _git_head_sha(clone_dest)
             if sha != GITHUB_WORKFLOWS_SHA:
