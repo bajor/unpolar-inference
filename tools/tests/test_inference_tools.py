@@ -10,7 +10,7 @@ from pathlib import Path
 
 from lib.governance_checks import check_open_source
 from lib.policy_and_release import run_plan, run_policy_gate
-from lib.source_checks import check_purity, is_included_swift_path
+from lib.source_checks import check_swift_purity_source, is_included_swift_path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -135,32 +135,69 @@ class InferenceToolsUnitTests(unittest.TestCase):
         finally:
             shutil.rmtree(repo, ignore_errors=True)
 
-    def test_pure01_rejects_swift6_access_imports_llama_and_init_bypass(self) -> None:
-        """@task-066c B2/A2 PURE-01 rejects access-level/attributed imports, llama, Date.init(), and IO."""
+    def test_pure01_import_allowlist_enforces_pure_core_boundaries(self) -> None:
+        """@task-066c B2/A2 PURE-01 allowlist rejects all disallowed import forms in pure core."""
+        disallowed = (
+            ("Sources/DecisionContract/A.swift", "import Foundation\n", "Foundation"),
+            ("Sources/DecisionContract/A.swift", "import `Foundation`\n", "Foundation"),
+            ("Sources/DecisionContract/A.swift", "struct A {}; import Foundation\n", "Foundation"),
+            ("Sources/DecisionContract/A.swift", "import System\n", "System"),
+            ("Sources/DecisionContract/A.swift", "import CoreFoundation\n", "CoreFoundation"),
+            ("Sources/DecisionContract/A.swift", "internal import Foundation\n", "Foundation"),
+            ("Sources/DecisionContract/A.swift", "package import Network\n", "Network"),
+            ("Sources/DecisionContract/A.swift", "fileprivate import Darwin\n", "Darwin"),
+            ("Sources/DecisionContract/A.swift", "@preconcurrency import llama\n", "llama"),
+            ("Sources/DecisionContract/A.swift", "public import struct Foundation.Date\n", "Foundation"),
+            ("Sources/DecisionContract/A.swift", "import func Darwin.clock_gettime\n", "Darwin"),
+            ("Sources/DecisionContract/A.swift", "import DecisionContract\n", "DecisionContract"),
+            ("Sources/ModelAdmission/A.swift", "import `Foundation`\n", "Foundation"),
+        )
+        for rel_path, source, expected_mod in disallowed:
+            with self.subTest(rel_path=rel_path, source=source.strip()):
+                errors = check_swift_purity_source(rel_path, source)
+                self.assertTrue(
+                    any("PURE-01" in err and f"'{expected_mod}'" in err for err in errors),
+                    msg=f"Expected PURE-01 for {expected_mod!r}, got {errors}",
+                )
+
+        allowed = (
+            ("Sources/ModelAdmission/A.swift", "import DecisionContract\n"),
+            ("Sources/ModelAdmission/A.swift", "public import `DecisionContract`\n"),
+            ("Sources/DecisionContract/A.swift", 'let text = "import Foundation"\n'),
+        )
+        for rel_path, source in allowed:
+            with self.subTest(allowed=source.strip()):
+                self.assertEqual(check_swift_purity_source(rel_path, source), [])
+
+    def test_pure01_rejects_impure_stdlib_and_clock_apis(self) -> None:
+        """@task-066c B2/A2 PURE-01 rejects clock, randomness, and IO APIs including stdlib-only calls."""
         cases = (
-            ("internal import Foundation\n", "Foundation"),
-            ("@preconcurrency import llama\n", "llama"),
-            ("public import struct Foundation.Date\n", "Foundation"),
-            ("let t = Date.init().timeIntervalSince1970\n", "Date()"),
-            ("let u = ProcessInfo.processInfo.systemUptime\n", "ProcessInfo"),
+            ("let t = Date()\n", "Date()"),
+            ("let t = Date.init()\n", "Date()"),
+            ("let t = Date.now\n", "Date.now"),
+            ("let c = ContinuousClock()\n", "ContinuousClock"),
+            ("let c: any Clock = .continuous\n", ".continuous"),
+            ("let c: any Clock = .suspending\n", ".suspending"),
+            ("let p = ProcessInfo.processInfo\n", "ProcessInfo"),
+            ("let u = info.systemUptime\n", "systemUptime"),
+            ("let id = UUID.init()\n", "UUID()"),
             ("let x = [1, 2].randomElement()\n", ".randomElement()"),
             ("let y = [1, 2].shuffled()\n", ".shuffled()"),
-            ("let s = try? String(contentsOfFile: \"/tmp/a\")\n", "contentsOf:"),
+            ("var z = [1, 2]; z.shuffle()\n", ".shuffle()"),
+            ("let proc = Process.init()\n", "Process()"),
+            ("let args = CommandLine.arguments\n", "CommandLine"),
+            ('let s = try? String(contentsOfFile: "/tmp/a")\n', "contentsOf:"),
+            ("let s = try? String(contentsOfURL: url)\n", "contentsOf:"),
+            ("let line = readLine()\n", "readLine()"),
+            ("dump(value)\n", "dump()"),
         )
-        for snippet, expected in cases:
-            repo = _init_temp_repo()
-            try:
-                rel = "Sources/DecisionContract/BypassProbe.swift"
-                target = repo / rel
-                target.write_text(snippet, encoding="utf-8")
-                subprocess.run(["git", "add", rel], cwd=repo, check=True, capture_output=True)
-                errors = check_purity(repo, staged=True)
+        for source, expected_api in cases:
+            with self.subTest(api=expected_api, source=source.strip()):
+                errors = check_swift_purity_source("Sources/DecisionContract/A.swift", source)
                 self.assertTrue(
-                    any("PURE-01" in err and expected in err for err in errors),
-                    msg=f"Expected PURE-01 mentioning {expected!r} for {snippet!r}, got {errors}",
+                    any("PURE-01" in err and expected_api in err for err in errors),
+                    msg=f"Expected PURE-01 mentioning {expected_api!r}, got {errors}",
                 )
-            finally:
-                shutil.rmtree(repo, ignore_errors=True)
 
 
 if __name__ == "__main__":

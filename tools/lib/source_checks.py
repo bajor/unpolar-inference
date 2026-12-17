@@ -17,7 +17,10 @@ from .git_utils import (
 MAX_HANDWRITTEN_LINES = 1000
 SOURCE_EXTENSIONS = frozenset({".swift", ".py", ".sh", ".bash", ".ts", ".tsx", ".js", ".mjs"})
 SIZE_EXEMPT_NAMES = frozenset({"LICENSE", "NOTICE"})
-PURE_CORE_PREFIXES = ("Sources/DecisionContract/", "Sources/ModelAdmission/")
+PURE_CORE_ALLOWED_IMPORTS: dict[str, frozenset[str]] = {
+    "Sources/DecisionContract/": frozenset(),
+    "Sources/ModelAdmission/": frozenset({"DecisionContract"}),
+}
 
 SUPPRESSION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("swiftlint inline disable", re.compile(r"swiftlint\s*:\s*disable", re.IGNORECASE)),
@@ -28,14 +31,14 @@ SUPPRESSION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("swift-format inline ignore", re.compile(r"swift-format" + r"-ignore", re.IGNORECASE)),
 )
 
-IMPURE_IMPORT_RE = re.compile(
-    r"^\s*(?:@[A-Za-z_]\w*(?:\([^)]*\))?\s+)*"
+SWIFT_IMPORT_DECL_RE = re.compile(
+    r"(?:^|[;{}])[ \t]*"
+    r"(?:@[A-Za-z_]\w*(?:\([^)]*\))?\s+)*"
     r"(?:(?:public|package|internal|fileprivate|private)\s+)?"
     r"import\s+"
     r"(?:(?:typealias|struct|class|enum|protocol|let|var|func|actor)\s+)?"
-    r"(Foundation|Darwin|Glibc|Metal|MetalKit|CoreML|MLX|"
-    r"llama|Cllama|llama_cpp|LlamaRuntime|LlamaReference|"
-    r"OSLog|os|Combine|Dispatch|Security|AppKit|UIKit|SwiftUI)\b"
+    r"(`?[A-Za-z_]\w*`?)",
+    re.MULTILINE,
 )
 
 IMPURE_API_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -46,29 +49,35 @@ IMPURE_API_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("clock_gettime", re.compile(r"\bclock_gettime\b")),
     ("ContinuousClock", re.compile(r"\bContinuousClock\b")),
     ("SuspendingClock", re.compile(r"\bSuspendingClock\b")),
+    (".continuous", re.compile(r"(?<![A-Za-z0-9_])\.continuous\b")),
+    (".suspending", re.compile(r"(?<![A-Za-z0-9_])\.suspending\b")),
     ("ProcessInfo", re.compile(r"\bProcessInfo\b")),
     ("systemUptime", re.compile(r"\bsystemUptime\b")),
     ("UUID()", re.compile(r"\bUUID(?:\s*\(|\.init\s*\()")),
     (".random()", re.compile(r"\.random\s*\(")),
     (".randomElement()", re.compile(r"\.randomElement\s*\(")),
     (".shuffled()", re.compile(r"\.shuffled\s*\(")),
+    (".shuffle()", re.compile(r"\.shuffle\s*\(")),
     ("arc4random", re.compile(r"\barc4random\w*\b")),
     ("SystemRandomNumberGenerator", re.compile(r"\bSystemRandomNumberGenerator\b")),
     ("FileManager", re.compile(r"\bFileManager\b")),
     ("URLSession", re.compile(r"\bURLSession\b")),
     ("Process()", re.compile(r"\bProcess(?:\s*\(|\.init\s*\()")),
+    ("CommandLine", re.compile(r"\bCommandLine\b")),
     ("contentsOf:", re.compile(r"\bcontentsOf(?:File|URL)?\s*:")),
+    ("readLine()", re.compile(r"\breadLine\s*\(")),
+    ("dump()", re.compile(r"\bdump\s*\(")),
     ("print()", re.compile(r"\b(?:debugPrint|print)\s*\(")),
 )
 
 
-def _strip_swift_comments(text: str) -> list[str]:
-    """Strip Swift // and /* */ comments while preserving line count and indices."""
+def _strip_swift_comments_and_strings(text: str) -> str:
+    """Replace Swift comments and string-literal interiors with spaces, preserving newlines."""
     out: list[str] = []
     i = 0
     n = len(text)
     block_depth = 0
-    in_string = False
+    string_delim = ""
     while i < n:
         ch = text[i]
         nxt = text[i + 1] if i + 1 < n else ""
@@ -84,16 +93,16 @@ def _strip_swift_comments(text: str) -> list[str]:
             else:
                 out.append("\n" if ch == "\n" else " ")
                 i += 1
-        elif in_string:
+        elif string_delim:
             if ch == "\\" and i + 1 < n:
                 out.append("  ")
                 i += 2
-            elif ch == '"':
-                in_string = False
-                out.append(ch)
-                i += 1
+            elif text.startswith(string_delim, i):
+                out.append(string_delim)
+                i += len(string_delim)
+                string_delim = ""
             else:
-                out.append("\n" if ch == "\n" else ch)
+                out.append("\n" if ch == "\n" else " ")
                 i += 1
         elif ch == "/" and nxt == "/":
             while i < n and text[i] != "\n":
@@ -103,14 +112,18 @@ def _strip_swift_comments(text: str) -> list[str]:
             block_depth = 1
             out.append("  ")
             i += 2
+        elif text.startswith('"""', i):
+            string_delim = '"""'
+            out.append('"""')
+            i += 3
         elif ch == '"':
-            in_string = True
-            out.append(ch)
+            string_delim = '"'
+            out.append('"')
             i += 1
         else:
             out.append(ch)
             i += 1
-    return "".join(out).splitlines()
+    return "".join(out)
 
 
 SHEBANG_INTERPRETER_RE = re.compile(
@@ -174,6 +187,44 @@ def check_lint_and_size(
     return errors
 
 
+def _allowed_imports_for(rel_path: str) -> frozenset[str] | None:
+    """Return allowed module imports for a pure-core Swift path, or None if not in pure core."""
+    if not rel_path.endswith(".swift"):
+        return None
+    for prefix, allowed in PURE_CORE_ALLOWED_IMPORTS.items():
+        if rel_path.startswith(prefix):
+            return allowed
+    return None
+
+
+def check_swift_purity_source(rel_path: str, text: str) -> list[str]:
+    """Check one Swift source string against PURE-01 import allowlist and impure stdlib/clock APIs."""
+    allowed_imports = _allowed_imports_for(rel_path)
+    if allowed_imports is None:
+        return []
+
+    stripped = _strip_swift_comments_and_strings(text)
+    errors: list[str] = []
+
+    for match in SWIFT_IMPORT_DECL_RE.finditer(stripped):
+        module_name = match.group(1).strip("`")
+        if module_name not in allowed_imports:
+            line_no = stripped.count("\n", 0, match.start(1)) + 1
+            errors.append(
+                f"PURE-01: {rel_path}:{line_no}: "
+                f"forbidden impure import '{module_name}'"
+            )
+
+    for line_no, line in enumerate(stripped.splitlines(), start=1):
+        for label, pattern in IMPURE_API_PATTERNS:
+            if pattern.search(line):
+                errors.append(
+                    f"PURE-01: {rel_path}:{line_no}: "
+                    f"forbidden impure call '{label}'"
+                )
+    return errors
+
+
 def check_purity(
     root: Path,
     staged: bool = False,
@@ -182,24 +233,10 @@ def check_purity(
     """Run PURE-01 over DecisionContract and ModelAdmission Swift sources."""
     errors: list[str] = []
     for snapshot in read_file_snapshots(root, staged=staged, base=base):
-        if not snapshot.rel_path.endswith(".swift"):
-            continue
-        if not snapshot.rel_path.startswith(PURE_CORE_PREFIXES):
+        if _allowed_imports_for(snapshot.rel_path) is None:
             continue
         text = snapshot.content.decode("utf-8", errors="replace")
-        for line_no, line in enumerate(_strip_swift_comments(text), start=1):
-            import_match = IMPURE_IMPORT_RE.search(line)
-            if import_match:
-                errors.append(
-                    f"PURE-01: {snapshot.rel_path}:{line_no}: "
-                    f"forbidden impure import '{import_match.group(1)}'"
-                )
-            for label, pattern in IMPURE_API_PATTERNS:
-                if pattern.search(line):
-                    errors.append(
-                        f"PURE-01: {snapshot.rel_path}:{line_no}: "
-                        f"forbidden impure call '{label}'"
-                    )
+        errors.extend(check_swift_purity_source(snapshot.rel_path, text))
     return errors
 
 
