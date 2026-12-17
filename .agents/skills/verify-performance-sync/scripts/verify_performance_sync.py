@@ -851,8 +851,9 @@ def write_evidence(
         if perf_root.exists()
         else "missing"
     )
+    utc_tz = getattr(dt, "UTC", dt.timezone(dt.timedelta(0)))
     payload: dict[str, Any] = {
-        "generated_at_utc": dt.datetime.now(dt.UTC).isoformat(),
+        "generated_at_utc": dt.datetime.now(utc_tz).isoformat(),
         "repo_root": str(repo_root),
         "repo_head": head,
         "perf_root": str(perf_root),

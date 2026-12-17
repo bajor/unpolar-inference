@@ -126,8 +126,12 @@ def _create_perf_fixture(
     *,
     inference_commit: str | None = None,
     ios_artifact_mib: int = 572,
+    mac_artifact_mib: int = 858,
     runtime_version: str = "b12110",
     progress_record: str | None = "arch:docs/measurements/2026-11-27-floor-iphone/index.md",
+    make_check_exit: int = 0,
+    html_ios_mib: int | None = None,
+    html_runtime_version: str | None = None,
 ) -> Path:
     """Create a self-contained disposable github.com/bajor/unpolar-performance fixture."""
     perf = tmp_dir / "unpolar-performance"
@@ -151,7 +155,7 @@ def _create_perf_fixture(
         "model-file": {
             "rows": [
                 {"title": "iOS: plik pico-t (MiB)", "limit": {"value": ios_artifact_mib}},
-                {"title": "Mac: plik stock pico (MiB)", "limit": {"value": 858}},
+                {"title": "Mac: plik stock pico (MiB)", "limit": {"value": mac_artifact_mib}},
             ]
         },
         "context-split": {
@@ -174,14 +178,17 @@ def _create_perf_fixture(
     (perf / "data/progress.json").write_text(json.dumps(progress, indent=2) + "\n", encoding="utf-8")
     (perf / "scripts/build.py").write_text("#!/usr/bin/env python3\n", encoding="utf-8")
     (perf / "scripts/check_site.py").write_text("#!/usr/bin/env python3\n", encoding="utf-8")
-    (perf / "Makefile").write_text(".PHONY: check\ncheck:\n\t@echo ok\n", encoding="utf-8")
+    check_cmd = "@echo ok" if make_check_exit == 0 else f"@exit {make_check_exit}"
+    (perf / "Makefile").write_text(f".PHONY: check\ncheck:\n\t{check_cmd}\n", encoding="utf-8")
+    shown_ios = ios_artifact_mib if html_ios_mib is None else html_ios_mib
+    shown_ver = runtime_version if html_runtime_version is None else html_runtime_version
     (perf / "src/model.html").write_text(
-        f'<p>iOS {ios_artifact_mib}&#8239;MiB, Mac 858&#8239;MiB, {runtime_version}, '
+        f'<p>iOS {shown_ios}&#8239;MiB, Mac {mac_artifact_mib}&#8239;MiB, {shown_ver}, '
         '<a href="https://github.com/bajor/unpolar-inference/blob/main/docs/r2-model-requirements.md">R2</a>.</p>\n',
         encoding="utf-8",
     )
     (perf / "src/mapa.html").write_text(
-        f"<p>Plik iOS {ios_artifact_mib} MiB, Mac 858 MiB.</p>\n", encoding="utf-8"
+        f"<p>Plik iOS {shown_ios} MiB, Mac {mac_artifact_mib} MiB.</p>\n", encoding="utf-8"
     )
     _commit_all(perf, "chore: init perf fixture")
     return perf
@@ -378,6 +385,28 @@ class Task066iPerformanceSyncSkillTests(unittest.TestCase):
             self.assertIn("charts.json", res.stdout)
             self.assertIn("refresh-limits", res.stdout)
 
+    def test_parity_fails_on_stale_macos_artifact_cap(self) -> None:
+        """@task-066i Deliver #1: Drifted macOS model_artifact_mib cap fails parity."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=True)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None, mac_artifact_mib=700)
+
+            res = _run_verifier("parity", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("macOS model artifact cap", res.stdout)
+
+    def test_parity_fails_when_artifact_cap_missing_from_html(self) -> None:
+        """@task-066i Deliver #1: Missing model_artifact_mib in src/model.html and src/mapa.html fails parity."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=True)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None, html_ios_mib=500)
+
+            res = _run_verifier("parity", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("/src: missing iOS model artifact cap", res.stdout)
+
     def test_parity_fails_on_stale_runtime_version_in_progress(self) -> None:
         """@task-066i Deliver #1: Drifted runtime_version fails parity naming data/progress.json and refresh-limits."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -390,8 +419,19 @@ class Task066iPerformanceSyncSkillTests(unittest.TestCase):
             self.assertIn("data/progress.json", res.stdout)
             self.assertIn("refresh-limits", res.stdout)
 
+    def test_parity_fails_when_runtime_version_missing_from_html(self) -> None:
+        """@task-066i Deliver #1: Missing runtime_version in perf src/*.html fails parity."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=True)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None, html_runtime_version="b99999")
+
+            res = _run_verifier("parity", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("/src: missing runtime_version", res.stdout)
+
     def test_parity_fails_when_engine_bound_exceeds_mem_budget_cap(self) -> None:
-        """@task-066i Deliver #1: Engine peak bound exceeding published mem-budgets cap fails parity."""
+        """@task-066i Deliver #1: Engine ledger_sum_mib exceeding published mem-budgets cap fails parity."""
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             repo = _create_inference_fixture(tmp_path, with_profiles=True)
@@ -406,8 +446,27 @@ class Task066iPerformanceSyncSkillTests(unittest.TestCase):
             self.assertNotEqual(res.returncode, 0, res.stdout)
             self.assertIn("exceeds published floor cap", res.stdout)
 
+    def test_parity_fails_when_explicit_engine_peak_value_exceeds_cap(self) -> None:
+        """@task-066i Deliver #1: Non-null engine_peak_mib.value exceeding published cap fails parity."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=True)
+            profiles = repo / "contract/profiles.yaml"
+            profiles.write_text(
+                profiles.read_text(encoding="utf-8").replace(
+                    "engine_peak_mib: {value: null, cites: null, ledger_sum_mib: 113.66}",
+                    "engine_peak_mib: {value: 130.5, cites: null, ledger_sum_mib: 113.66}",
+                ),
+                encoding="utf-8",
+            )
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+
+            res = _run_verifier("parity", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("130.5", res.stdout)
+
     def test_parity_fails_when_n_ctx_missing_from_context_split(self) -> None:
-        """@task-066i Deliver #1: ios-decision n_ctx absent from context-split marks fails parity."""
+        """@task-066i Deliver #1: ios-decision feasibility n_ctx absent from context-split fails parity."""
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             repo = _create_inference_fixture(tmp_path, with_profiles=True)
@@ -422,6 +481,25 @@ class Task066iPerformanceSyncSkillTests(unittest.TestCase):
             self.assertNotEqual(res.returncode, 0, res.stdout)
             self.assertIn("context-split missing ios-decision n_ctx", res.stdout)
 
+    def test_parity_fails_when_explicit_n_ctx_value_missing_from_context_split(self) -> None:
+        """@task-066i Deliver #1: Non-null envelope.n_ctx.value absent from context-split fails parity."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=True)
+            profiles = repo / "contract/profiles.yaml"
+            profiles.write_text(
+                profiles.read_text(encoding="utf-8").replace(
+                    "n_ctx: {value: null, cites: null}",
+                    "n_ctx: {value: 2048, cites: null}",
+                ),
+                encoding="utf-8",
+            )
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+
+            res = _run_verifier("parity", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("2048", res.stdout)
+
     def test_parity_fails_on_broken_profile_citation(self) -> None:
         """@task-066i Deliver #1: Missing relative cites path in contract/profiles.yaml fails parity."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -434,17 +512,26 @@ class Task066iPerformanceSyncSkillTests(unittest.TestCase):
             self.assertNotEqual(res.returncode, 0, res.stdout)
             self.assertIn("broken measurement citation", res.stdout)
 
-    def test_detect_excludes_general_sources_and_package_swift(self) -> None:
-        """@task-066i Deliver #1: Edits in Sources/**, Tests/**, and Package.swift stay excluded even for llama-named files."""
+    def test_detect_excludes_each_excluded_prefix(self) -> None:
+        """@task-066i Deliver #1: Every EXCLUDED_PREFIXES directory suppresses llama-flag detection."""
+        for prefix in ("Sources", "Tests", "tools/tests", ".agents", ".claude"):
+            with self.subTest(prefix=prefix), tempfile.TemporaryDirectory() as tmp:
+                tmp_path = Path(tmp)
+                repo = _create_inference_fixture(tmp_path, with_profiles=False)
+                perf = _create_perf_fixture(tmp_path, inference_commit=None)
+                target = repo / prefix / "llama-flags.cmake"
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text("# excluded\n", encoding="utf-8")
+
+                res = _run_verifier("detect", repo_root=repo, perf_root=perf)
+                self.assertEqual(res.returncode, 0, f"{prefix}: {res.stdout}\n{res.stderr}")
+
+    def test_detect_ignores_package_swift_edit(self) -> None:
+        """@task-066i Deliver #1: Routine Package.swift edits do not trigger detect."""
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             repo = _create_inference_fixture(tmp_path, with_profiles=False)
             perf = _create_perf_fixture(tmp_path, inference_commit=None)
-
-            (repo / "Sources/BasalRuntime").mkdir(parents=True, exist_ok=True)
-            (repo / "Sources/BasalRuntime/llama-build-flags.json").write_text("{}\n", encoding="utf-8")
-            (repo / "Tests/DecisionKitTests").mkdir(parents=True, exist_ok=True)
-            (repo / "Tests/DecisionKitTests/llama-flags.cmake").write_text("# test\n", encoding="utf-8")
             pkg = repo / "Package.swift"
             pkg.write_text(pkg.read_text(encoding="utf-8") + "// comment\n", encoding="utf-8")
 
@@ -560,6 +647,45 @@ class Task066iPerformanceSyncSkillTests(unittest.TestCase):
             res = _run_verifier("all", repo_root=repo, perf_root=perf, branch_safe=True)
             self.assertNotEqual(res.returncode, 0, res.stdout)
             self.assertIn("contract/profiles.yaml", res.stdout)
+
+    def test_branch_safe_defers_links_on_feature_branch(self) -> None:
+        """@task-066i Deliver #1: --branch-safe defers broken-link checks on non-main branches."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            self.assertEqual(_git(repo, "checkout", "-b", "r1/feature-perf").returncode, 0)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+            (perf / "src/model.html").write_text(
+                '<a href="https://github.com/bajor/unpolar-inference/blob/main/docs/missing.md">bad</a>\n',
+                encoding="utf-8",
+            )
+
+            res = _run_verifier("links", repo_root=repo, perf_root=perf, branch_safe=True)
+            self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")
+            self.assertIn("deferring link check", res.stdout)
+
+    def test_branch_safe_defers_parity_on_feature_branch(self) -> None:
+        """@task-066i Deliver #1: --branch-safe defers parity checks on non-main branches."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=True)
+            self.assertEqual(_git(repo, "checkout", "-b", "r1/feature-perf").returncode, 0)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None, ios_artifact_mib=500)
+
+            res = _run_verifier("parity", repo_root=repo, perf_root=perf, branch_safe=True)
+            self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")
+            self.assertIn("deferring unmerged-branch parity check", res.stdout)
+
+    def test_site_fails_when_perf_make_check_fails(self) -> None:
+        """@task-066i Deliver #1: site fails when make check in unpolar-performance returns non-zero."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None, make_check_exit=2)
+
+            res = _run_verifier("site", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("`make check`", res.stdout)
 
     def test_site_strict_fails_on_dirty_perf_repo(self) -> None:
         """@task-066i Deliver #1: Strict site check on main fails when unpolar-performance is dirty."""
@@ -748,6 +874,21 @@ class Task066iPerformanceSyncSkillTests(unittest.TestCase):
             res = _run_verifier("detect", repo_root=repo, perf_root=perf, branch_safe=True)
             self.assertNotEqual(res.returncode, 0, res.stdout)
             self.assertIn("does not resolve", res.stdout)
+
+    def test_branch_safe_rejects_non_ancestor_source_commit(self) -> None:
+        """@task-066i Deliver #1: --branch-safe rejects a valid SHA that is not an ancestor of HEAD."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            self.assertEqual(_git(repo, "checkout", "-b", "r1/side-branch").returncode, 0)
+            (repo / "README.md").write_text("# Side\n", encoding="utf-8")
+            side_sha = _commit_all(repo, "chore: side commit")
+            self.assertEqual(_git(repo, "checkout", "-b", "r1/feature-perf", "main").returncode, 0)
+            perf = _create_perf_fixture(tmp_path, inference_commit=side_sha)
+
+            res = _run_verifier("detect", repo_root=repo, perf_root=perf, branch_safe=True)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("is not an ancestor", res.stdout)
 
     def test_verifier_script_is_executable(self) -> None:
         """@task-066i Deliver #1: verify_performance_sync.py has the user execute bit set."""
