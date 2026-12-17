@@ -26,7 +26,8 @@ twin below the engine is [`backends.md`](backends.md); the decision is
   message schema under `contract/engine/`, design §8) and the six calls of
   the crate `host` that serve them: open a model with a profile, prefill an
   item's state, read the option probabilities for one question, cancel,
-  close, report statistics.
+  close, report statistics. None of them generates text: the engine runs
+  decision models only (ED-03).
 
 ## 2. The whole engine in three layers
 

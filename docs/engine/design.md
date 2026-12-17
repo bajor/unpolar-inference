@@ -15,18 +15,23 @@ browsers are designed for, not built.
 This document and the rest of [`docs/engine/`](README.md) are the single
 source of truth for the engine's design (§14). The decisions and the open
 questions are in [`decisions.md`](decisions.md). Nothing here changes R1:
-until the June 2027 talk the engine is llama.cpp `b12110` behind
-`BasalRuntime`, and no Rust enters this repository before card PE-02
+R1's engine is llama.cpp `b12110` behind `BasalRuntime`, and no Rust
+enters this repository before card PE-02
 ([ADR-0055](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0055-inference-only-until-dss-2027.md)).
+**[user requirement, 2026-12-17 UTC]** R2 ships after R1 and before the
+June 2027 talk, whose subject is this engine; the engine replaces
+llama.cpp in one step and is the one engine core (ED-21), and it runs
+decision models only (ED-03)
+([ADR-0075](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0075-r2-before-the-talk-and-one-rust-engine.md)).
 
 ## 1. Scope
 
-| Topic | R1 (until the June 2027 talk) | R2 |
+| Topic | R1 | R2 (before the June 2027 talk) |
 |---|---|---|
-| Engine | `BasalRuntime` in Swift over llama.cpp `b12110` ([section 30.2](https://github.com/bajor/unpolar-architecture/blob/main/docs/30-inference-placement.md#302-shared-design)) | A Rust engine behind the same `DecisionEngine` protocol; llama.cpp stays as the reference build until the owner retires it |
+| Engine | `BasalRuntime` in Swift over llama.cpp `b12110` ([section 30.2](https://github.com/bajor/unpolar-architecture/blob/main/docs/30-inference-placement.md#302-shared-design)) | The Rust engine behind the same `DecisionEngine` protocol, the only engine; PE-11 removes llama.cpp in one step, and fixtures recorded from it stay as MODEL-05's reference (ED-21) |
 | The library | DecisionKit, Swift, Apple only | The Rust engine with one C ABI; DecisionKit becomes its Swift facade |
 | Shipped targets | Safari on macOS and iOS/iPadOS | The same; no new platform ships in R2 |
-| Optimization | The [section 34](https://github.com/bajor/unpolar-architecture/blob/main/docs/34-inference-optimization.md) program on llama.cpp, Gate G1 | Rust kernels per build target, chosen by profile and by CPU features at run time |
+| Optimization | B0 and the profile of llama.cpp (section 34, O01 to O04) | The [section 34](https://github.com/bajor/unpolar-architecture/blob/main/docs/34-inference-optimization.md) program on the Rust engine, the talk's subject; kernels per build target, chosen by profile and by CPU features at run time; whole plans per backend (ED-23) |
 
 **[design choice]** Every limit of
 [section 34.1](https://github.com/bajor/unpolar-architecture/blob/main/docs/34-inference-optimization.md#341-the-workload-and-the-limits)
@@ -102,7 +107,7 @@ unpolar-inference/
   Package.swift             DecisionKit: the Apple platform layer (SwiftPM needs the root)
   Sources/
     DecisionContract/ ...   R1 Swift targets; facades over decision-contract (PE-15)
-    BasalRuntime/           R1: the llama.cpp engine
+    BasalRuntime/           R1: the llama.cpp engine; PE-11 removes it
     RustRuntime/            R2: the Apple layer's Swift side, over the C ABI
   contract/engine/          target layers, capability manifests, host message schema,
                             host conformance fixtures
@@ -486,16 +491,16 @@ visible in review. Proposed: `cbindgen` ([decisions](decisions.md#open-questions
 DecisionKit is the Swift package of this repository that the app and the
 Safari handler import ([ADR-0037](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0037-inference-repository.md)):
 `DecisionContract`, `ModelAdmission`, the `DecisionEngine` protocol and
-`BasalRuntime`, the llama.cpp adapter. In R2 a second `DecisionEngine`,
-`RustRuntime`, calls the Rust engine through the C ABI, and
-`DecisionContract` and `ModelAdmission` become facades over the
-`decision-contract` crate (PE-15). Product code does not change; a profile
-switches engine through the contract's `runtime` field and a pin move,
-decided by the owner in PE-11.
+`BasalRuntime`, the llama.cpp adapter. In R2 `RustRuntime` calls the Rust
+engine through the C ABI, and `DecisionContract` and `ModelAdmission`
+become facades over the `decision-contract` crate (PE-15). PE-11 then
+removes `BasalRuntime` and llama.cpp in one change, after the owner adopts
+the Rust engine on both profiles, and `RustRuntime` is DecisionKit's only
+runtime (ED-21). Product code does not change; the product moves its pin.
 
-![DecisionKit stays the product's API; engines change behind it](diagrams/decisionkit.svg)
+![DecisionKit stays the product's API; one engine replaces the other behind it](diagrams/decisionkit.svg)
 
-*DecisionKit stays the product's API; engines change behind it.*
+*DecisionKit stays the product's API; one engine replaces the other behind it.*
 
 Kernel languages per backend: [backends §2](backends.md#2-backends-and-where-they-run)
 and §12.
@@ -584,6 +589,16 @@ that holds each rule is named after it.
     every published version
     ([ADR-0074](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0074-owner-approval-of-decisions-engine-changes-and-releases.md)).
     An agent opens the PR, reports its checks and stops.
+14. **The code stays on the architecture [user requirement, 2026-12-17
+    UTC] (ENG-01).** `docs/engine/architecture.json` maps every crate,
+    its tier, its allowed dependencies and the contract it implements; the
+    drawing of the whole architecture is generated from it. The skill
+    `verify-engine-architecture` fails when the crates, their dependency
+    edges, the directories or the drawing differ from the map, and
+    compile-fail tests hold the type-level rules: a `Plan` only from
+    `PlanBuilder`, an `Executable` only from `Backend::compile`, backend
+    traits sealed to the crates `backend-registry` names, profiles changed
+    only by `meet`, adapters naming only `host`'s types (card PE-17).
 
 ![ENG-03 compares with the merge base; PERF-11 checks the cap](diagrams/regression-gate.svg)
 
@@ -642,19 +657,24 @@ passes on the floor device, and the owner approved the target.
 
 *Delivery phases of track PE.*
 
-1. **Replace step by step, not in one rewrite.** Both runtimes sit behind
-   `DecisionEngine`
-   ([ADR-0037](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0037-inference-repository.md) decision 4). The
-   contract's `runtime` field chooses one per profile, and the product
-   switches by moving its pin.
-2. **Section 34 and Gate G1 are unchanged.** G1's profile, its adopted
-   patches and any Branch B prototype are inputs to track PE and its
-   baseline
-   ([section 34.6](https://github.com/bajor/unpolar-architecture/blob/main/docs/34-inference-optimization.md#346-gate-g1-patch-llamacpp-or-write-an-engine)).
+1. **Replace in one step, with one engine core [user requirement,
+   2026-12-17 UTC].** The Rust engine is built in `engine/` while R1's
+   product keeps llama.cpp; no release ships both. Before the switch,
+   MODEL-05 fixtures are recorded from llama.cpp `b12110` on
+   `floor-mobile` and `floor-mac`, with their build digests, and frozen in
+   `contract/engine/fixtures/`. When the Rust engine qualifies on both
+   profiles and the owner adopts it, one change (PE-11) removes llama.cpp,
+   `BasalRuntime`, their XCFrameworks and the profile's engine choice, and
+   the product moves its pin (ED-21).
+2. **Gate G1 is decided for this engine.** B0 and the profile of
+   llama.cpp are the start of the talk's trajectory and the first target
+   of ED-23; there is no patch series and no C prototype
+   ([section 34.6](https://github.com/bajor/unpolar-architecture/blob/main/docs/34-inference-optimization.md#346-gate-g1-patch-llamacpp-or-write-an-engine),
+   [ADR-0075](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0075-r2-before-the-talk-and-one-rust-engine.md)).
 3. **Determinism.** If
    [DTI-02](https://github.com/bajor/unpolar-architecture/blob/main/docs/r2-delivery/tasks/DTI-02-deterministic-engine.md) lands on
-   llama.cpp first, the Rust engine still passes DEC-03 before it becomes
-   a default (PE-11).
+   llama.cpp first, the Rust engine still passes DEC-03 before it replaces
+   llama.cpp (PE-11).
 4. **Section 36.** The capability manifest and `admit` (PE-07) are the
    engine half of
    [BYOM-02](https://github.com/bajor/unpolar-architecture/blob/main/docs/r2-delivery/tasks/BYOM-02-generalized-decision-contract-and-cli.md)'s
@@ -692,14 +712,12 @@ Consequences:
    the llama.cpp slices today. Projects that compile Rust to GPU code
    (rust-gpu to SPIR-V) do not produce MSL for Metal **[assumption]**.
 
-The open choice (Q3): native MSL kernels (full control and Apple-specific
-operations such as simdgroup matrices, Apple only) or `wgpu` with WGSL
-kernels that its `naga` translator turns into MSL, SPIR-V or HLSL (one
-kernel set for every platform, at the cost of a translation layer, less
-access to Apple features and unmeasured speed **[assumption]**). Proposed:
-native MSL now, because only macOS needs a GPU in R2 and rule 12 requires
-matching llama.cpp's Metal speed; measure `wgpu` when a second GPU platform
-arrives (Q14). Either way the kernels sit inside a backend crate behind
+Q3 was native MSL kernels (full control and Apple-specific operations
+such as simdgroup matrices, Apple only) or `wgpu` with WGSL kernels that
+its `naga` translator turns into MSL, SPIR-V or HLSL. **Answered
+2026-12-17:** native MSL, starting from existing open-source kernels
+(ED-22, [backends §10](backends.md#10-where-the-metal-kernels-start));
+`wgpu` is measured when a second GPU platform arrives (Q14). Either way the kernels sit inside a backend crate behind
 the one contract of [`backends.md`](backends.md), so the choice changes a
 backend, not the engine.
 
@@ -707,9 +725,10 @@ backend, not the engine.
 
 | Risk | Effect | Mitigation |
 |---|---|---|
-| Two engines are maintained while both ship | R2 work is slower | Phased replacement; the owner retires llama.cpp once the Rust engine is the default on both profiles |
+| R1 and all of R2 before the talk at 5 to 6 owner hours a week | Not everything fits | The owner's plan to the talk (Q-D on PE-01) orders the tracks and cuts what does not fit ([ADR-0075](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0075-r2-before-the-talk-and-one-rust-engine.md)) |
+| The one-step replacement fails qualification on one profile | R2 cannot ship | PE-11 qualifies both profiles before it removes anything; until then R1's product keeps llama.cpp |
 | Hand-written kernels are slower than llama.cpp's | No speed gain | The adoption rule of 34.4: a default switches only when M1 or M2 improves and nothing regresses |
-| Parity drifts where llama.cpp treats an architecture specially (Gated DeltaNet) | MODEL-05 failures | `CpuRef` first, golden readouts against the reference build, one layer at a time |
+| Parity drifts where llama.cpp treats an architecture specially (Gated DeltaNet) | MODEL-05 failures | `CpuRef` first, golden readouts frozen from llama.cpp before its removal, one layer at a time |
 | Portability stays untested until a second platform ships | Apple assumptions leak into `core` | PE-13 builds and tests the pure crates on a non-Apple target in CI |
 | An agent widens a limit to pass a gate | An unqualified model is admitted | Narrow-only layers, protected `contract/**`, caps changed by the owner only, and the guardrail diff check (ENG-02) |
 | Owner approval of every engine PR and version slows delivery | Fewer merges per week | Small cards, gates green before the owner reads, one approval per pushed commit (ADR-0074) |

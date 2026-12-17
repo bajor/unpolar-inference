@@ -54,10 +54,44 @@ assumptions until design §10 step 2 measures them on a floor device]**
 | `d3d12` | Direct3D 12 | Windows | HLSL | DXIL embedded in the binary | Outline |
 | `webgpu` | WebGPU | Browsers that expose it | WGSL | Text in the `.wasm` package | Outline |
 
-An NPU (Apple's Neural Engine through Core ML, Qualcomm's Hexagon) is not
-a backend of this contract: it runs a whole model compiled by its vendor's
-toolchain, not this engine's kernels, so it would need its own design
-**[design choice]**.
+### NPU: the Neural Engine
+
+**[user requirement, 2026-12-17 UTC: the owner asked for more on this]**
+An NPU (neural processing unit) is a third kind of processor beside the
+CPU and the GPU, built only for the multiply-and-add of neural networks:
+Apple's Neural Engine (ANE) in every iPhone, iPad and Mac with Apple
+silicon, Qualcomm's Hexagon in Android phones.
+
+1. **How a program reaches it.** Apple offers no public API for writing
+   ANE kernels; an app reaches the ANE only through Core ML, which takes
+   a whole model converted ahead of time (an `.mlpackage`, compiled to
+   `.mlmodelc`) and decides itself which layers run on the ANE, the GPU or
+   the CPU (`MLComputeUnits`). Stateful models, such as one that keeps a
+   recurrent state between calls, use `MLState` (iOS 18 and macOS 15)
+   **[assumption; verify against Apple's documentation in ANE-01]**.
+   Qualcomm's Hexagon is reached through the vendor's SDK in the same
+   shape: a whole graph compiled by the vendor's tools
+   **[assumption]**.
+2. **Why it is not a backend of this contract.** The contract hands a
+   backend this engine's plan and lets it compile its own kernels (§4).
+   An NPU runs no kernel of ours: it runs the vendor's compiled graph.
+   And Core ML chooses per layer where each part runs, which is the
+   silent split that rule 1 of §5 forbids.
+3. **What it would cost.** A second model artifact per model (the Core ML
+   package beside the GGUF), its own MODEL-05 parity and DEC-03
+   repeatability, its own memory ledger, and no way to share the
+   reference interpreter's operations.
+4. **Where it stands.** ADR-0072's card ANE-01 puts a Core ML / ANE
+   fallback behind `DecisionEngine`: a whole second engine, which one
+   engine core (ED-21) rules out. The owner decides in Q17 whether ANE-01
+   stays a measurement only, becomes a separate admission route, or is
+   withdrawn ([open questions](decisions.md#open-questions)).
+5. **A route that keeps one core [design choice; unmeasured].** If an
+   NPU is wanted later, the least drift comes from translating this
+   engine's recorded `Plan` into a Core ML program at build time, so the
+   forward pass is still written once; Core ML's own placement and its
+   speed on `pico-t` would then have to be measured. Nothing in R2 builds
+   this.
 
 ## 3. The split in the repository
 
@@ -275,3 +309,80 @@ then its own reviewed contract change first.
   devices) must copy them into its own memory once, which the engine
   layer's "no weight copy" does not allow today
   ([Q15](decisions.md#open-questions)).
+
+## 10. Where the Metal kernels start
+
+**[user requirement, 2026-12-17 UTC; sources read 2026-12-17, nothing
+compiled or measured]** The owner asked whether the `metal` backend can
+take llama.cpp's Metal kernels as its starting point, whether a better
+open-source kernel set exists, and, if one does, what it offers over
+llama.cpp (ED-22). Every file taken keeps its upstream path, version and
+licence notice in the backend's `kernels/`.
+
+| Source | Licence | What it has for `pico-t` | Taken for |
+|---|---|---|---|
+| [llama.cpp `b12110`](https://github.com/ggml-org/llama.cpp/tree/b12110/ggml/src/ggml-metal/kernels), `ggml/src/ggml-metal/kernels/` (41 `.metal` files) | MIT ([LICENSE](https://github.com/ggml-org/llama.cpp/blob/b12110/LICENSE)) | Q8_0 matrix-vector (`kernel_mul_mv_q8_0_f32`), matrix-matrix (`kernel_mul_mm_q8_0_f32`) and matrix-unit (`kernel_mul_mv_mma_q8_0_f32_*`) kernels that read GGUF's `block_q8_0` directly; a Gated DeltaNet kernel (`gated_delta_net.metal`) | The Q8_0 matrix products, with ggml's argument structs (`ggml_metal_kargs_*`) replaced by the plan's |
+| [MLX v0.32.5](https://github.com/ml-explore/mlx/tree/v0.32.5/mlx/backend/metal/kernels) (Apple, 2026-11-25) | MIT ([LICENSE](https://github.com/ml-explore/mlx/blob/main/LICENSE)) | A chunked Gated DeltaNet kernel (`gated_delta_update.metal`, `gated_delta_fused_chunk`) and a matrix-unit variant (`gated_delta_update_nax.metal`); GEMM (`steel_gemm_fused`) and attention (`steel_attention`) | The Gated DeltaNet prefill, re-instantiated for `pico-t`'s head sizes (MLX instantiates only head size 128) |
+| [Crane](https://github.com/lucasjinreal/Crane/tree/main/crane-core/kernels/metal), `crane-core/kernels/metal/gdn_fused.metal` | MIT ([LICENSE](https://github.com/lucasjinreal/Crane/blob/main/LICENSE)) | A fused Gated DeltaNet path: chunked recurrence, the steps before it (`gdn_prep`, `gdn_conv_silu`) and after it (`gdn_post_norm`) | A reference for fusing the steps around the recurrence |
+| [candle-metal-kernels 0.11.1](https://crates.io/crates/candle-metal-kernels) (2026-10-31) | MIT OR Apache-2.0 | A Rust host over `objc2-metal` with ggml's quantized kernels ported (older than `b12110`) and MLX's GEMM | The shape of the Rust host side: loading `.metallib`, pipelines, argument encoding |
+
+Not taken: [attention.rs](https://github.com/guoqingbao/attention.rs),
+which has no licence file; and
+[metal-flash-attention](https://github.com/philipturner/metal-flash-attention)
+(MIT), which compiles its kernels at run time and has no quantized or
+Gated DeltaNet kernels.
+
+What this start offers over taking llama.cpp's kernels alone:
+
+1. **Chunked Gated DeltaNet prefill.** llama.cpp's Gated DeltaNet kernel
+   walks the tokens one at a time, and its prefill builds the chunked form
+   from generic operations instead; MLX and Crane run the recurrence per
+   chunk in one kernel. Eighteen of `pico-t`'s 24 layers are Gated
+   DeltaNet. The speedup is not measured; card PE-10 measures it on
+   `floor-mac`.
+2. **A matrix-unit path for Gated DeltaNet.** MLX has one; llama.cpp's
+   Gated DeltaNet kernel has none.
+3. **A Rust host exists.** `candle-metal-kernels` shows the launch code in
+   Rust, while llama.cpp's shaders are tied to ggml's C structs and
+   `ggml-common.h`.
+4. **The licences combine.** MIT and MIT OR Apache-2.0 sources can be
+   used together in this Apache-2.0 repository with their notices kept.
+
+**What it does not change.** Metal runs only on macOS (ED-08); on iPhone
+and iPad, where the talk's `floor-mobile` numbers are measured, the `cpu`
+backend runs, unless Q6 measures a small Metal path and the owner changes
+PERF-08.
+
+## 11. Optimizing for whole plans
+
+**[user requirement, 2026-12-17 UTC]** A GPU is fast only when many
+kernels go in one batch of work and pipelines are built once; the owner
+asked to optimize for exactly that and to write it down (ED-23). The plan
+gives the backend everything it needs at compile time:
+
+| Technique | What the backend does at `compile` | What it removes per item |
+|---|---|---|
+| One batch per entry | Encodes the whole prefill, and each question read, as one command buffer (Metal) or one parallel region (CPU) | A submission and a wait per operation |
+| Pipelines built once | Creates every compute pipeline the plan needs and keeps it | Shader compilation and pipeline creation on the item path |
+| Fusion | Joins neighbouring operations the plan marks fusable: dequantization inside the matrix product, the gating and normalisation around the Gated DeltaNet recurrence, and the convolution with SiLU before it | Round trips of intermediate tensors through memory |
+| One memory plan | Places every intermediate buffer once, reusing a buffer whose lifetime has ended | Allocation on the item path and part of the peak |
+| Arguments written once | Writes the argument structs of every dispatch at compile; per item only the input changes | Re-encoding per item |
+
+What each run of the conformance kit measures and every merge publishes
+(PE-12): command batches per item, dispatches per item, pipelines created
+after warm-up (must be 0) and heap allocations after warm-up (must be 0,
+ENG-01). These are the same overheads that condition 1 of architecture
+section 34.6 measures on llama.cpp, so the talk can show both.
+
+Trade-offs:
+
+- **A more complex contract.** A backend is a small compiler, not a set of
+  functions; PE-16's conformance kit is what keeps that safe.
+- **Compile cost.** Pipelines and the memory plan are built per model and
+  profile, once; their time counts in the first item after the handler
+  starts (card O13 measures it).
+- **Coarser parity checks.** A fused kernel cannot be compared operation
+  by operation; the kit compares it with the unfused sequence of `CpuRef`
+  on the same inputs, within the tolerance table.
+- **Harder debugging.** A failure inside one batch names the batch, not
+  the operation; the kit's per-operation tests run unfused first.

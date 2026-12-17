@@ -5,8 +5,10 @@ status: Draft — R2; the owner approves it in card PE-01 of unpolar-architectur
 # Portable Rust decision engine: documentation
 
 **[user requirement, 2026-12-16 UTC]** This directory is the single source
-of truth for the design of the portable Rust decision engine, the R2
-successor of the llama.cpp `BasalRuntime`. Its design, its decisions and
+of truth for the design of the portable Rust decision engine, which
+replaces the llama.cpp `BasalRuntime` in R2, before the June 2027 talk,
+and is the talk's subject
+([ADR-0075](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0075-r2-before-the-talk-and-one-rust-engine.md)). Its design, its decisions and
 its diagrams live here and nowhere else.
 
 | File | What it holds |
@@ -20,9 +22,10 @@ its diagrams live here and nowhere else.
 
 ## Status
 
-A draft for R2. Nothing here changes R1: until the June 2027 talk the
-engine is llama.cpp `b12110` behind `BasalRuntime`, and no Rust enters this
-repository before card PE-02. The owner approves this design in card PE-01.
+A draft for R2, which ships after R1 and before the June 2027 talk.
+Nothing here changes R1: R1's engine is llama.cpp `b12110` behind
+`BasalRuntime`, and no Rust enters this repository before card PE-02. The
+owner approves this design in card PE-01.
 
 ## Where the rest lives
 
@@ -35,7 +38,7 @@ In `github.com/bajor/unpolar-architecture`:
 - [Section 20](https://github.com/bajor/unpolar-architecture/blob/main/docs/20-enforcement.md#203-gate-catalog):
   gates ENG-01 to ENG-04, POL-02 and REL-03.
 - [Track PE](https://github.com/bajor/unpolar-architecture/blob/main/docs/r2-delivery/README.md#pe-portable-rust-decision-engine-r2-free):
-  the delivery cards PE-01 to PE-16 and PEG-01 to PEG-10.
+  the delivery cards PE-01 to PE-17 and PEG-01 to PEG-10.
 - [Section 37](https://github.com/bajor/unpolar-architecture/blob/main/docs/37-portable-inference-engine.md):
   a pointer to this directory.
 

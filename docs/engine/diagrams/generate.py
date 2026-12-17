@@ -351,19 +351,19 @@ def metal_on_ios() -> Svg:
 def delivery_phases() -> Svg:
     s = Svg(720, 330, "Delivery phases of track PE")
     rows = [
-        ("R1 until June 2027: llama.cpp b12110, section 34, Gate G1", False),
+        ("R1: llama.cpp b12110; its B0 and profile start section 34", False),
         ("PE-01, PE-02: design approval, empty workspace, rulebook", False),
-        ("PEG-01..PEG-10, PE-12: one card per guardrail; no engine code", False),
-        ("PE-03..PE-08, PE-13, PE-15: engine in bench/, parity with llama.cpp", False),
-        ("PE-09..PE-11, PE-14: second runtime; owner switches profiles", False),
-        ("later (outline): retire llama.cpp from shipped slices", True),
+        ("PEG-01..PEG-10, PE-12, PE-17: one card per guardrail; no engine code", False),
+        ("PE-03..PE-08, PE-13, PE-15, PE-16: engine; parity with frozen fixtures", False),
+        ("PE-09, PE-10, PE-14: Swift binding, Metal; R1 still ships llama.cpp", False),
+        ("PE-11: both profiles qualify; llama.cpp removed in one step", False),
     ]
     for i, (text, dashed) in enumerate(rows):
         y = 10 + i * 52
         s.box(80, y, 560, 36, [text], dashed=dashed)
         if i:
             s.arrow(f"M360 {y - 16} V {y - 2}")
-    s.text(360, 322, "each phase closes before the next; dashed: outline without a card", "note", "middle")
+    s.text(360, 322, "each phase closes before the next; R2 ships before the June 2027 talk", "note", "middle")
     return s
 
 
@@ -388,7 +388,7 @@ def coarse_abi() -> Svg:
 
 
 def decisionkit() -> Svg:
-    s = Svg(720, 240, "DecisionKit stays the product's API; engines change behind it")
+    s = Svg(720, 240, "DecisionKit stays the product's API; one engine replaces the other behind it")
     s.box(120, 10, 200, 36, ["unpolar app"])
     s.box(400, 10, 200, 36, ["Safari handler"])
     s.raw('<rect class="wash" x="20" y="70" width="680" height="76" rx="8"/>')
@@ -398,11 +398,11 @@ def decisionkit() -> Svg:
     s.box(460, 98, 220, 36, ["DecisionEngine protocol"])
     s.arrow("M220 46 V 64")
     s.arrow("M500 46 V 64")
-    s.box(330, 176, 170, 52, ["BasalRuntime"], note_lines=["llama.cpp b12110 (R1)"])
-    s.box(520, 176, 180, 52, ["RustRuntime"], note_lines=["Rust engine (R2)"], dashed=True)
-    s.arrow("M540 134 L 430 170")
-    s.arrow("M590 134 L 610 170", dashed=True)
-    s.text(20, 206, "dashed: R2")
+    s.box(290, 176, 210, 52, ["BasalRuntime: llama.cpp"], note_lines=["R1 only; PE-11 removes it"], dashed=True)
+    s.box(520, 176, 180, 52, ["RustRuntime"], note_lines=["R2: the only engine"])
+    s.arrow("M540 134 L 420 170", dashed=True)
+    s.arrow("M590 134 L 610 170")
+    s.text(20, 206, "dashed: R1 only")
     s.text(20, 222, "facades over decision-contract (PE-15)")
     return s
 

@@ -8,9 +8,11 @@ Every design decision of the portable Rust engine, in one place. The design
 that follows from them is in [`design.md`](design.md). The project-level
 decision that the engine exists is
 [ADR-0073](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0073-r2-portable-rust-decision-engine.md),
-and owner approval of engine changes is
+owner approval of engine changes is
 [ADR-0074](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0074-owner-approval-of-decisions-engine-changes-and-releases.md),
-both in `unpolar-architecture`.
+and the decision that R2 ships before the June 2027 talk with this engine
+as the only one is
+[ADR-0075](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0075-r2-before-the-talk-and-one-rust-engine.md), all in `unpolar-architecture`.
 
 Each entry states its source: **[user requirement]** with its date, or
 **[design choice]**, which the owner confirms or changes in PE-01. A new
@@ -21,12 +23,13 @@ with a link to the entry that replaces it.
 
 ### ED-01. R1 is unchanged
 
-**[user requirement, 2026-12-16 UTC]** Until the June 2027 talk the engine
-is llama.cpp `b12110` behind `BasalRuntime`, with the optimization program
-of architecture section 34 and its Gate G1. No Rust crate, Cargo manifest or
-Rust toolchain file enters this repository before card PE-02.
-*Rejected:* Rust before the talk, which would break ADR-0055's single goal
-and move the baseline that section 34 measures on llama.cpp.
+**[user requirement, 2026-12-16 UTC; amended 2026-12-17 by ED-21]** R1's
+engine is llama.cpp `b12110` behind `BasalRuntime`. No Rust crate, Cargo
+manifest or Rust toolchain file enters this repository before card PE-02.
+R2, with this engine, ships after R1 and before the June 2027 talk, and the
+talk shows this engine ([ADR-0075](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0075-r2-before-the-talk-and-one-rust-engine.md)).
+*Rejected on 2026-12-16, adopted on 2026-12-17:* Rust before the talk. B0,
+measured on llama.cpp, stays the start of section 34's trajectory.
 
 ### ED-02. A portable Rust engine in this repository from R2
 
@@ -39,12 +42,17 @@ a second release chain for a contract and an engine that release together;
 making only llama.cpp's build portable, because the owner chose an engine
 whose types, limits and readout the project owns.
 
-### ED-03. No sampler and no generation
+### ED-03. A decision-model engine only: no sampler and no generation
 
-**[design choice]** The workload is one prefill of an item's state, a copy
-per question and a read of the option codes' logits. The engine has no
-sampler, no chat loop and no generation API, which keeps it small enough to
-verify ([design §1](design.md#1-scope)).
+**[design choice, 2026-12-16; made a requirement by the owner, 2026-12-17
+UTC]** The engine runs decision models and nothing else. Its workload is
+one prefill of an item's state, a copy per question and a read of the
+option codes' probabilities. It has no sampler, no generation loop, no
+chat API and no embedding service, and it never will: a request to
+generate text is outside the engine, not a missing feature. Two contracts
+hold this: the closed operation vocabulary has no sampling operation, and
+the host contract has no call that generates (PEG-04). This keeps the
+engine small enough to verify ([design §1](design.md#1-scope)).
 
 ### ED-04. Crate tiers: a pure core and an imperative shell
 
@@ -161,6 +169,8 @@ protected paths, and every publishing job waits on Environment
 
 ### ED-17. Replace llama.cpp step by step
 
+**Superseded on 2026-12-17 by
+[ED-21](#ed-21-one-engine-core-llamacpp-removed-in-one-step).**
 **[design choice]** Both runtimes sit behind `DecisionEngine`; the
 contract's `runtime` field chooses one per profile, and the owner switches
 each default after qualification (PE-11). Gate G1 is unchanged and its
@@ -212,20 +222,65 @@ decision logic in each platform's language; placeholder crates for
 outline platforms; moving DecisionKit out of the repository root, which
 would break its URL pin.
 
+### ED-21. One engine core; llama.cpp removed in one step
+
+**[user requirement, 2026-12-17 UTC]** One engine core sits under the
+kernels: the Rust engine. No second engine runs beside llama.cpp, and no
+profile chooses between them. One change, card PE-11, removes llama.cpp,
+`BasalRuntime`, their XCFrameworks and the profile's engine choice once the
+Rust engine qualifies on `floor-mobile` and `floor-mac`; DecisionKit is
+then a facade over `RustRuntime` alone. Before that change, fixtures
+recorded from llama.cpp `b12110` on each floor device, with their build
+digests, are frozen in `contract/engine/fixtures/` as MODEL-05's reference;
+after it, the engine is compared with those fixtures and with `CpuRef`
+([design §11](design.md#11-migration-from-llamacpp),
+[ADR-0075](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0075-r2-before-the-talk-and-one-rust-engine.md)).
+*Rejected:* ED-17's step-by-step switch, which keeps two engines to build,
+test and ship; its reason, a reference for MODEL-05, survives as frozen
+fixtures.
+
+### ED-22. Metal kernels start from existing open-source kernels
+
+**[user requirement, 2026-12-17 UTC; the sources: design choice]** The
+owner asked whether the `metal` backend can start from llama.cpp's Metal
+kernels and, if it can, to keep that. It can: the backend's kernels are
+native MSL that start from the sources of
+[backends §10](backends.md#10-where-the-metal-kernels-start), each file
+keeping its upstream path, version and licence notice. *Rejected:* writing
+every kernel from nothing, which costs weeks for kernels that already
+exist under MIT; `wgpu` with WGSL for macOS (Q3), which loses Apple's
+matrix instructions; any source without a licence file.
+
+### ED-23. Optimize for whole plans
+
+**[user requirement, 2026-12-17 UTC]** A GPU is fast only when many
+kernels go in one batch of work and pipelines are built once; the owner
+asked to optimize for exactly that. Every backend compiles the plan into
+as few command batches as its API allows, fuses neighbouring operations
+the plan marks as fusable, plans all intermediate memory once at compile
+and builds every pipeline at compile. The counts that show it are
+measured on every run of the conformance kit and published with each
+merge: command batches per item, dispatches per item, and pipelines
+created after warm-up, which must be zero
+([backends §11](backends.md#11-optimizing-for-whole-plans)).
+
 ## Open questions
 
 PE-01 records the owner's answer to each in this table. A proposed default
 is a **[design choice]**, not a decision.
+**[user requirement, 2026-12-17 UTC]** A question still open after the
+owner's review is parked on the card it blocks in `unpolar-architecture`;
+card PE-01 lists them all, and that card's step waits for the answer here.
 
 | # | Question | Proposed default or answer |
 |---|---|---|
 | Q1 | Do `DecisionContract` and `ModelAdmission` move to Rust, or stay in Swift? | **Answered 2026-12-16:** apart from the engine, in one versioned module (ED-12) |
 | Q2 | Binding generator: uniffi, or `cbindgen` with a hand-written Swift wrapper? | `cbindgen` ([design §8](design.md#binding-generator)) |
-| Q3 | macOS GPU: native MSL kernels, or `wgpu` with WGSL? | Native MSL; measure `wgpu` when a second GPU platform arrives ([design §12](design.md#12-gpu-kernels-are-not-rust)) |
+| Q3 | macOS GPU: native MSL kernels, or `wgpu` with WGSL? | **Answered 2026-12-17:** native MSL, starting from existing open-source kernels (ED-22) |
 | Q4 | Weight formats: GGUF only, or also safetensors? | GGUF only, as in R1 |
 | Q5 | Is the product layer of a profile a pinned copy here, or composed in the product? | Composed in the product; this repository holds engine-owned layers only |
 | Q6 | May a minimal Metal path on iOS be measured? The 74 to 76 MB charge was measured with llama.cpp's Metal backend ([M-2026-11-24](https://github.com/bajor/unpolar-architecture/blob/main/docs/measurements/2026-11-24-decision-runtime-spike/index.md)) | No; PERF-08 stays until a measurement and the owner change it |
-| Q7 | If G1 chooses Branch B, is its prototype in C or in Rust? | C, as architecture section 34.6 states |
+| Q7 | If G1 chooses Branch B, is its prototype in C or in Rust? | **Answered 2026-12-17:** G1 is decided for this Rust engine; there is no C prototype ([ADR-0075](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0075-r2-before-the-talk-and-one-rust-engine.md)) |
 | Q8 | Is `core` `no_std` with `alloc`? | `std`; `no_std` only if a target needs it |
 | Q9 | Which non-Apple target comes first after R2? | None scheduled |
 | Q12 | How wide is each required configuration's noise band for ENG-03? | The run-to-run spread PE-12 measures on each floor device; no number until measured |
@@ -233,3 +288,5 @@ is a **[design choice]**, not a decision.
 | Q14 | When a second GPU platform arrives, are its kernels written natively for its API, or in one portable kernel language (WGSL through `wgpu`, or Slang) that also covers later APIs? | Decide then, by measuring both against the native backend on that platform's floor device; until then only `metal` exists (Q3) |
 | Q15 | On a discrete GPU, may the weights be copied once into the GPU's own memory? The engine layer forbids a weight copy today | Yes, counted in a separate device-memory ledger, with host memory still holding no copy; the owner decides when such a target is chosen |
 | Q16 | ED-12 says `decision-contract` depends on no engine crate, but the crate layout draws it depending on `profile`, and `admit` (design §7) runs `StaticPlanner` from `core`. Where do the admission rules and `admit` live? | `decision-contract` holds the rules and depends only on `profile`; `admit` lives in `core` and applies them |
+| Q17 | ADR-0072's card ANE-01 puts a Core ML / Apple Neural Engine fallback behind `DecisionEngine`. Core ML runs a whole compiled model, so it cannot be a backend of this contract and would be a second engine core, which ED-21 rules out. Keep ANE-01 as a measurement only, add it as a separate admission route, or withdraw it? | A measurement only, shipped by nothing, until the owner decides ([backends §2](backends.md#npu-the-neural-engine)) |
+| Q18 | Split MODEL-05 into two measured budgets: the backend against the reference on the same device, and one device against another? One bound of 0.01 serves both today, and the Mac-to-iPad difference uses 97% of it (9.675e-03, M-2026-11-26) | Yes, each budget from its own measurement, decided before the first GPU backend's tolerances (PE-16) |
