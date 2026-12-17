@@ -1,0 +1,492 @@
+"""Native behavioral and architecture tests for 066i (B1-B2, A1, @task-066i)."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+
+from lib.git_utils import match_glob
+from lib.policy_and_release import load_protected_paths
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SKILL_REL_DIR = ".agents/skills/verify-performance-sync"
+SKILL_MD_REL = f"{SKILL_REL_DIR}/SKILL.md"
+SCRIPT_PATH = REPO_ROOT / SKILL_REL_DIR / "scripts/verify_performance_sync.py"
+
+SCRUBBED_GIT_ENV_VARS: tuple[str, ...] = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_PREFIX",
+)
+
+PROFILES_FIXTURE_YAML = """\
+schema: 1
+contract_version: 1
+memory_unit: MiB
+profiles:
+  ios-decision:
+    model_artifact_mib: 572
+    engine_peak_mib: {value: null, cites: null, ledger_sum_mib: 113.66}
+    envelope:
+      runtime: llama.cpp
+      runtime_version: b12110
+      build:
+        ggml_metal: false
+        ggml_blas: apple
+        cites: docs/measurements/2026-12-09-fixture/index.md
+      n_ctx: {value: null, cites: null}
+      feasibility:
+        cites: docs/measurements/2026-12-09-fixture/index.md
+        n_ctx: 1024
+  macos-decision:
+    model_artifact_mib: 858
+    engine_peak_mib: {value: null, cites: null, ledger_sum_mib: 308.63}
+    envelope:
+      runtime: llama.cpp
+      runtime_version: b12110
+      build:
+        ggml_metal: true
+        ggml_blas: apple
+        cites: docs/measurements/2026-12-09-fixture/index.md
+"""
+
+
+def _clean_env() -> dict[str, str]:
+    env = dict(os.environ)
+    for var in SCRUBBED_GIT_ENV_VARS:
+        env.pop(var, None)
+    return env
+
+
+def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args],
+        cwd=repo,
+        env=_clean_env(),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _init_git_repo(path: Path) -> None:
+    path.mkdir(parents=True, exist_ok=True)
+    for args in (
+        ("init", "-b", "main"),
+        ("config", "user.name", "Fixture User"),
+        ("config", "user.email", "fixture@unpolar.invalid"),
+    ):
+        proc = _git(path, *args)
+        assert proc.returncode == 0, proc.stderr
+
+
+def _commit_all(repo: Path, message: str) -> str:
+    add = _git(repo, "add", "-A")
+    assert add.returncode == 0, add.stderr
+    commit = _git(repo, "commit", "-m", message)
+    assert commit.returncode == 0, commit.stderr
+    return _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+
+def _create_inference_fixture(tmp_dir: Path, *, with_profiles: bool = False) -> Path:
+    """Create a minimal disposable github.com/bajor/unpolar-inference fixture repo."""
+    repo = tmp_dir / "unpolar-inference-fixture"
+    _init_git_repo(repo)
+    (repo / "docs").mkdir(parents=True, exist_ok=True)
+    (repo / "docs/r2-model-requirements.md").write_text("# R2 fixture\n", encoding="utf-8")
+    shutil.copy2(REPO_ROOT / "licenses.yaml", repo / "licenses.yaml")
+    shutil.copy2(REPO_ROOT / "Package.swift", repo / "Package.swift")
+    (repo / "Sources/DecisionContract").mkdir(parents=True, exist_ok=True)
+    (repo / "Sources/DecisionContract/Stub.swift").write_text("public enum Stub {}\n", encoding="utf-8")
+    if with_profiles:
+        (repo / "contract").mkdir(parents=True, exist_ok=True)
+        (repo / "contract/VERSION").write_text("1\n", encoding="utf-8")
+        (repo / "contract/profiles.yaml").write_text(PROFILES_FIXTURE_YAML, encoding="utf-8")
+        meas = repo / "docs/measurements/2026-12-09-fixture/index.md"
+        meas.parent.mkdir(parents=True, exist_ok=True)
+        meas.write_text("# Measurement fixture\n", encoding="utf-8")
+    _commit_all(repo, "chore: init inference fixture")
+    return repo
+
+
+def _create_perf_fixture(
+    tmp_dir: Path,
+    *,
+    inference_commit: str | None = None,
+    ios_artifact_mib: int = 572,
+    runtime_version: str = "b12110",
+    progress_record: str | None = "arch:docs/measurements/2026-11-27-floor-iphone/index.md",
+) -> Path:
+    """Create a self-contained disposable github.com/bajor/unpolar-performance fixture."""
+    perf = tmp_dir / "unpolar-performance"
+    _init_git_repo(perf)
+    for sub in ("data", "scripts", "src"):
+        (perf / sub).mkdir()
+    meta: dict[str, Any] = {
+        "as_of": "2026-12-17",
+        "source_commit": "deadbeef1234",
+        "source_commits": (
+            {"unpolar-inference": inference_commit} if inference_commit is not None else {}
+        ),
+    }
+    charts: dict[str, Any] = {
+        "mem-budgets": {
+            "rows": [
+                {"title": "iPad Air M3, handler Safari", "limit": {"value": 124}},
+                {"title": "Mac M4, stock pico", "limit": {"value": 730}},
+            ]
+        },
+        "model-file": {
+            "rows": [
+                {"title": "iOS: plik pico-t (MiB)", "limit": {"value": ios_artifact_mib}},
+                {"title": "Mac: plik stock pico (MiB)", "limit": {"value": 858}},
+            ]
+        },
+        "context-split": {
+            "marks": [{"value": 1024, "label": "n_ctx 1 024", "limit": True}],
+        },
+    }
+    progress: dict[str, Any] = {
+        "shape": "iPad Air M3, pico-t",
+        "reference": "F0",
+        "steps": [
+            {
+                "id": "F0",
+                "label": f"llama.cpp <code>{runtime_version}</code>",
+                "record": progress_record,
+            }
+        ],
+    }
+    (perf / "data/meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    (perf / "data/charts.json").write_text(json.dumps(charts, indent=2) + "\n", encoding="utf-8")
+    (perf / "data/progress.json").write_text(json.dumps(progress, indent=2) + "\n", encoding="utf-8")
+    (perf / "scripts/build.py").write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+    (perf / "scripts/check_site.py").write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+    (perf / "Makefile").write_text(".PHONY: check\ncheck:\n\t@echo ok\n", encoding="utf-8")
+    (perf / "src/model.html").write_text(
+        f'<p>iOS {ios_artifact_mib}&#8239;MiB, Mac 858&#8239;MiB, {runtime_version}, '
+        '<a href="https://github.com/bajor/unpolar-inference/blob/main/docs/r2-model-requirements.md">R2</a>.</p>\n',
+        encoding="utf-8",
+    )
+    (perf / "src/mapa.html").write_text(
+        f"<p>Plik iOS {ios_artifact_mib} MiB, Mac 858 MiB.</p>\n", encoding="utf-8"
+    )
+    _commit_all(perf, "chore: init perf fixture")
+    return perf
+
+
+def _run_verifier(
+    command: str,
+    *,
+    repo_root: Path,
+    perf_root: Path,
+    branch_safe: bool = False,
+    evidence_dir: Path | None = None,
+) -> subprocess.CompletedProcess[str]:
+    cmd = [
+        sys.executable,
+        str(SCRIPT_PATH),
+        command,
+        "--repo-root",
+        str(repo_root),
+        "--perf-root",
+        str(perf_root),
+    ]
+    if branch_safe:
+        cmd.append("--branch-safe")
+    if evidence_dir is not None:
+        cmd.extend(["--evidence-dir", str(evidence_dir)])
+    return subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True, env=_clean_env(), check=False)
+
+
+class Task066iPerformanceSyncSkillTests(unittest.TestCase):
+    """@task-066i behavioral (B1-B2), architecture (A1), and CLI contract tests."""
+
+    def test_b1_not_yet_initialized_repo_passes_with_evidence(self) -> None:
+        """@task-066i B1: Pre-066a/069a clean repo exits 0 with not-yet-initialized and evidence."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+            evidence_dir = tmp_path / "proof"
+
+            res = _run_verifier("all", repo_root=repo, perf_root=perf, evidence_dir=evidence_dir)
+            self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")
+            self.assertIn("not-yet-initialized", res.stdout)
+            self.assertIn("Overall: PASS (total_errors=0)", res.stdout)
+            report = json.loads((evidence_dir / "report.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["total_errors"], 0)
+            self.assertTrue((evidence_dir / "summary.md").is_file())
+
+    def test_b1_synced_source_commits_inference_passes(self) -> None:
+        """@task-066i B1: Initialized repo synced via source_commits['unpolar-inference'] passes."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=True)
+            head_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+            perf = _create_perf_fixture(tmp_path, inference_commit=head_sha)
+
+            res = _run_verifier("all", repo_root=repo, perf_root=perf)
+            self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")
+            self.assertIn("Overall: PASS (total_errors=0)", res.stdout)
+
+    def test_b2_uncommitted_profiles_edit_fails(self) -> None:
+        """@task-066i B2: Uncommitted contract/profiles.yaml edit fails naming drift and remediation."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+            (repo / "contract").mkdir(exist_ok=True)
+            (repo / "contract/profiles.yaml").write_text(PROFILES_FIXTURE_YAML, encoding="utf-8")
+
+            res = _run_verifier("all", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("Overall: FAIL", res.stdout)
+            self.assertIn("contract/profiles.yaml", res.stdout)
+            self.assertIn("refresh-limits", res.stdout)
+            self.assertIn("data/progress.json", res.stdout)
+
+    def test_b2_uncommitted_measurements_edit_fails(self) -> None:
+        """@task-066i B2: Uncommitted docs/measurements/ edit fails naming drift and remediation."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+            meas = repo / "docs/measurements/2026-12-17-run/index.md"
+            meas.parent.mkdir(parents=True, exist_ok=True)
+            meas.write_text("# Synthetic measurement\n", encoding="utf-8")
+
+            res = _run_verifier("all", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("Overall: FAIL", res.stdout)
+            self.assertIn("docs/measurements/2026-12-17-run/index.md", res.stdout)
+            self.assertIn("refresh-limits", res.stdout)
+            self.assertIn("data/progress.json", res.stdout)
+
+    def test_a1_stale_source_commit_fails_strict_until_resynced(self) -> None:
+        """@task-066i A1: Passing perf make check with stale source_commits['unpolar-inference'] fails strict all."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=True)
+            base_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+            perf = _create_perf_fixture(tmp_path, inference_commit=base_sha)
+
+            profiles_file = repo / "contract/profiles.yaml"
+            profiles_file.write_text(
+                profiles_file.read_text(encoding="utf-8") + "\n# drift\n",
+                encoding="utf-8",
+            )
+            new_sha = _commit_all(repo, "perf: update profiles without syncing perf repo")
+
+            stale = _run_verifier("all", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(stale.returncode, 0, stale.stdout)
+            self.assertIn("Overall: FAIL", stale.stdout)
+            self.assertIn("contract/profiles.yaml", stale.stdout)
+            self.assertIn("refresh-limits", stale.stdout)
+
+            meta_path = perf / "data/meta.json"
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta["source_commits"]["unpolar-inference"] = new_sha
+            meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+            _commit_all(perf, "chore: sync unpolar-inference commit")
+
+            synced = _run_verifier("all", repo_root=repo, perf_root=perf)
+            self.assertEqual(synced.returncode, 0, f"{synced.stdout}\n{synced.stderr}")
+            self.assertIn("Overall: PASS (total_errors=0)", synced.stdout)
+
+    def test_unseeded_main_falls_back_to_parity_without_deadlock(self) -> None:
+        """@task-066i Deliver #1: Unseeded source_commits on main with aligned parity passes without deadlocking."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=True)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+
+            res = _run_verifier("all", repo_root=repo, perf_root=perf)
+            self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")
+            self.assertIn("Overall: PASS (total_errors=0)", res.stdout)
+
+    def test_unseeded_non_ancestor_origin_main_skips_diff_without_deadlock(self) -> None:
+        """@task-066i Deliver #1: Unseeded source_commits with non-ancestor origin/main exits 0 without deadlocking."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=True)
+            self.assertEqual(_git(repo, "checkout", "--orphan", "unrelated-remote").returncode, 0)
+            self.assertEqual(_git(repo, "rm", "-rf", ".").returncode, 0)
+            (repo / "README.md").write_text("# Orphan\n", encoding="utf-8")
+            orphan_sha = _commit_all(repo, "chore: orphan remote base")
+            self.assertEqual(_git(repo, "checkout", "main").returncode, 0)
+            self.assertEqual(_git(repo, "update-ref", "refs/remotes/origin/main", orphan_sha).returncode, 0)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+
+            res = _run_verifier("detect", repo_root=repo, perf_root=perf)
+            self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")
+            self.assertIn("Overall: PASS (total_errors=0)", res.stdout)
+
+    def test_unseeded_unpushed_commit_ahead_of_origin_main_fails(self) -> None:
+        """@task-066i B2: Unseeded source_commits with reachable origin/main fails on unpushed watched commit."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            base_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+            self.assertEqual(_git(repo, "update-ref", "refs/remotes/origin/main", base_sha).returncode, 0)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+
+            (repo / "contract").mkdir(exist_ok=True)
+            (repo / "contract/VERSION").write_text("1\n", encoding="utf-8")
+            _commit_all(repo, "feat: add contract VERSION ahead of origin/main")
+
+            res = _run_verifier("detect", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("contract/VERSION", res.stdout)
+
+    def test_parity_fails_on_stale_artifact_cap(self) -> None:
+        """@task-066i Deliver #1: Drifted iOS model_artifact_mib cap fails parity naming charts.json and refresh-limits."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=True)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None, ios_artifact_mib=500)
+
+            res = _run_verifier("parity", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("charts.json", res.stdout)
+            self.assertIn("refresh-limits", res.stdout)
+
+    def test_parity_fails_on_stale_runtime_version_in_progress(self) -> None:
+        """@task-066i Deliver #1: Drifted runtime_version fails parity naming data/progress.json and refresh-limits."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=True)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None, runtime_version="b99999")
+
+            res = _run_verifier("parity", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("data/progress.json", res.stdout)
+            self.assertIn("refresh-limits", res.stdout)
+
+    def test_detect_excludes_general_sources_and_package_swift(self) -> None:
+        """@task-066i Deliver #1: Routine edits in Sources/**, Tests/**, and Package.swift do not trigger detect."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+
+            (repo / "Sources/DecisionContract/Stub.swift").write_text("public enum Stub { static let x = 1 }\n", encoding="utf-8")
+            (repo / "Tests/DecisionKitTests").mkdir(parents=True, exist_ok=True)
+            (repo / "Tests/DecisionKitTests/LlamaUnitTests.swift").write_text("struct T {}\n", encoding="utf-8")
+            pkg = repo / "Package.swift"
+            pkg.write_text(pkg.read_text(encoding="utf-8") + "// comment\n", encoding="utf-8")
+
+            res = _run_verifier("detect", repo_root=repo, perf_root=perf)
+            self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")
+
+    def test_detect_watches_llama_build_flag_file(self) -> None:
+        """@task-066i Deliver #1: llama.cpp build flag files outside excluded directories trigger detect."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+
+            (repo / "tools").mkdir(exist_ok=True)
+            (repo / "tools/llama-flags.cmake").write_text("set(GGML_METAL OFF)\n", encoding="utf-8")
+            flag_res = _run_verifier("detect", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(flag_res.returncode, 0, flag_res.stdout)
+            self.assertIn("tools/llama-flags.cmake", flag_res.stdout)
+
+    def test_detect_filters_licenses_yaml_to_llama_cpp_entry(self) -> None:
+        """@task-066i Deliver #1: licenses.yaml triggers detect only when the llama-cpp entry changes."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+            lic = repo / "licenses.yaml"
+            original = lic.read_text(encoding="utf-8")
+
+            lic.write_text(original.replace("tag: v2.8.1", "tag: v2.8.2"), encoding="utf-8")
+            unrelated = _run_verifier("detect", repo_root=repo, perf_root=perf)
+            self.assertEqual(unrelated.returncode, 0, f"{unrelated.stdout}\n{unrelated.stderr}")
+
+            lic.write_text(original.replace("tag: b12110", "tag: b12200"), encoding="utf-8")
+            pin_res = _run_verifier("detect", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(pin_res.returncode, 0, pin_res.stdout)
+            self.assertIn("licenses.yaml", pin_res.stdout)
+
+    def test_branch_safe_defers_watched_sync_on_feature_branch(self) -> None:
+        """@task-066i Deliver #1: --branch-safe defers watched sync and warns on dirty perf repo on feature branches."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            base_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+            perf = _create_perf_fixture(tmp_path, inference_commit=base_sha)
+
+            self.assertEqual(_git(repo, "checkout", "-b", "r1/feature-perf").returncode, 0)
+            (repo / "contract").mkdir(exist_ok=True)
+            (repo / "contract/profiles.yaml").write_text(PROFILES_FIXTURE_YAML, encoding="utf-8")
+            (perf / "src/dirty.tmp").write_text("wip\n", encoding="utf-8")
+
+            safe = _run_verifier("all", repo_root=repo, perf_root=perf, branch_safe=True)
+            self.assertEqual(safe.returncode, 0, f"{safe.stdout}\n{safe.stderr}")
+            self.assertIn("[site] WARN:", safe.stdout)
+            self.assertIn("Overall: PASS (total_errors=0)", safe.stdout)
+
+    def test_branch_safe_still_enforces_source_commit_ancestry(self) -> None:
+        """@task-066i Deliver #1: --branch-safe still rejects unresolvable source_commits['unpolar-inference']."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            perf = _create_perf_fixture(tmp_path, inference_commit="f" * 40)
+            self.assertEqual(_git(repo, "checkout", "-b", "r1/feature-perf").returncode, 0)
+
+            res = _run_verifier("detect", repo_root=repo, perf_root=perf, branch_safe=True)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("does not resolve", res.stdout)
+
+    def test_skill_follows_create_verification_skill_layout(self) -> None:
+        """@task-066i Deliver #1: Skill ships executable script, 6 SKILL.md sections, and 4-H2 features/*.md."""
+        mode = SCRIPT_PATH.stat().st_mode
+        self.assertTrue(bool(mode & stat.S_IXUSR), f"{SCRIPT_PATH} must be executable")
+        skill_text = (REPO_ROOT / SKILL_MD_REL).read_text(encoding="utf-8")
+        for section in ("## Launch", "## Doctor", "## Drive", "## Evidence", "## Cleanup", "## Helpers"):
+            self.assertIn(section, skill_text)
+
+        features_dir = REPO_ROOT / SKILL_REL_DIR / "features"
+        feature_docs = [p for p in sorted(features_dir.glob("*.md")) if p.name != "README.md"]
+        self.assertGreaterEqual(len(feature_docs), 3)
+        for doc_path in feature_docs:
+            text = doc_path.read_text(encoding="utf-8")
+            for heading in ("## Sub-features", "## How to get to it (user POV)", "## Driving it with", "## Gotchas"):
+                self.assertIn(heading, text, f"{doc_path.name} missing {heading}")
+
+    def test_skill_is_protected_by_policy_gate(self) -> None:
+        """@task-066i SKL-02/POL-01: verify-performance-sync skill matches tools/protected-paths.yaml."""
+        patterns, errors = load_protected_paths(REPO_ROOT)
+        self.assertEqual(errors, [])
+        self.assertTrue(any(match_glob(SKILL_MD_REL, pat) for pat in patterns))
+
+    def test_agents_md_mandates_verify_performance_sync(self) -> None:
+        """@task-066i Deliver #2: Root AGENTS.md mandates running verify-performance-sync before pushing."""
+        agents_text = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn(".agents/skills/verify-performance-sync/SKILL.md", agents_text)
+        self.assertIn("--branch-safe", agents_text)
+        self.assertNotIn("once added by task `066i`", agents_text)
+
+    def test_pre_push_hook_invokes_verify_performance_sync(self) -> None:
+        """@task-066i Deliver #1: .githooks/pre-push runs verify_performance_sync.py with --branch-safe."""
+        pre_push_text = (REPO_ROOT / ".githooks/pre-push").read_text(encoding="utf-8")
+        self.assertIn("verify_performance_sync.py", pre_push_text)
+        self.assertIn("--branch-safe", pre_push_text)
+
+
+if __name__ == "__main__":
+    unittest.main()

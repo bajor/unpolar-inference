@@ -10,8 +10,21 @@ fi
 cd "$REPO_ROOT"
 make check
 
+GIT_DIR_PATH="$(git rev-parse --git-dir)"
+GIT_COMMON_PATH="$(git rev-parse --git-common-dir)"
+if [ -n "${UNPOLAR_PROOF_DIR:-}" ]; then
+  PROOF_BASE="$UNPOLAR_PROOF_DIR"
+elif [ "$GIT_DIR_PATH" != "$GIT_COMMON_PATH" ]; then
+  WORKTREE_TAG="$(basename "$REPO_ROOT" | tr -cs 'A-Za-z0-9._-' '-')"
+  PROOF_BASE="/tmp/unpolar-proof-$WORKTREE_TAG"
+else
+  PROOF_BASE="/tmp"
+fi
+
+python3 "$REPO_ROOT/.agents/skills/verify-performance-sync/scripts/verify_performance_sync.py" all \
+  --branch-safe --evidence-dir "$PROOF_BASE/verify-performance-sync-proof" </dev/null
+
 if [ "${UNPOLAR_HOOK_NO_CHAIN:-0}" != "1" ]; then
-  GIT_COMMON_PATH="$(git rev-parse --git-common-dir)"
   COMMON_HOOK="$GIT_COMMON_PATH/hooks/pre-push"
   if [ -x "$COMMON_HOOK" ] && grep -q '^# Entire CLI hooks' "$COMMON_HOOK" 2>/dev/null; then
     exec "$COMMON_HOOK" "$@"

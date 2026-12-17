@@ -108,16 +108,21 @@ same device (MODEL-05), each with its measurement record.
     `PreparationStamp` / runtime envelope rules, zero consumer coupling, and
     `HYG-01` / no-HF-upload hygiene.
   - `.agents/skills/verify-performance-sync/SKILL.md`
-    (`verify_performance_sync.py all --branch-safe` on feature branches; strict
-    `verify_performance_sync.py all` on `main`, once added by task `066i`):
-    **mandatory before every push** whenever any performance-related file
+    (`python3 .agents/skills/verify-performance-sync/scripts/verify_performance_sync.py all --branch-safe`
+    on feature branches; strict
+    `python3 .agents/skills/verify-performance-sync/scripts/verify_performance_sync.py all`
+    on `main`):
+    **mandatory before every push** (and enforced automatically by
+    `.githooks/pre-push` via `--branch-safe`, which runs strictly on `main`)
+    whenever any performance-related file
     (`contract/VERSION`, `contract/profiles.yaml`, `bench/**`, `docs/measurements/**`,
-    or llama.cpp pin/build flags; excluding general `Sources/**` and `Package.swift`
-    so routine code PRs are not blocked on public `unpolar-performance` updates)
-    changed — never pin unmerged feature-branch SHAs into
-    `github.com/bajor/unpolar-performance`; update `unpolar-performance` via
-    `refresh-limits` / `data/progress.json` immediately after merging to `main`
-    and verify with strict `verify_performance_sync.py all` before pushing `main`.
+    or llama.cpp pin/build flags; excluding general `Sources/**`, `Tests/**`, and
+    `Package.swift` so routine code PRs are not blocked on public
+    `unpolar-performance` updates) changed — never pin unmerged feature-branch
+    SHAs into `github.com/bajor/unpolar-performance`; update `unpolar-performance`
+    via `refresh-limits` / `data/progress.json` immediately after merging to
+    `main` and verify with strict `verify_performance_sync.py all` before pushing
+    `main`.
   - `simplicity-and-reuse` (locked after `P00`) before opening a trail, and
     `test-unit-review` (`066c`) whenever adding or editing `@Test` suites.
   - `architecture-diagram` (once added by task `066d`, advisory/nightly)
