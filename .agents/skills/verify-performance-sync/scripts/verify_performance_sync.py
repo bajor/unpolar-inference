@@ -564,6 +564,21 @@ def _check_progress_records(repo_root: Path, perf_root: Path, progress: dict[str
     return errors
 
 
+def _chart_dict_list(
+    charts_data: dict[str, Any],
+    perf_name: str,
+    section: str,
+    field: str,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    sec = charts_data.get(section)
+    if not isinstance(sec, dict):
+        return [], [f"{perf_name}/data/charts.json: `{section}` must be a JSON object"]
+    items = sec.get(field)
+    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+        return [], [f"{perf_name}/data/charts.json: `{section}.{field}` must be an array of objects"]
+    return items, []
+
+
 def _find_chart_row_limit(rows: list[dict[str, Any]], token: str) -> Any:
     for row in rows:
         if token in str(row.get("title", "")):
@@ -578,8 +593,9 @@ def _check_model_artifact_caps(
     charts_data: dict[str, Any],
     model_corpus: str,
 ) -> list[str]:
-    errors: list[str] = []
-    model_rows = charts_data.get("model-file", {}).get("rows", [])
+    model_rows, errors = _chart_dict_list(charts_data, perf_name, "model-file", "rows")
+    if errors:
+        return errors
     checks = (
         ("ios-decision", "iOS", "iOS model artifact cap"),
         ("macos-decision", "Mac", "macOS model artifact cap"),
@@ -652,8 +668,9 @@ def _check_engine_peak_bounds(
     perf_name: str,
     charts_data: dict[str, Any],
 ) -> list[str]:
-    errors: list[str] = []
-    mem_rows = charts_data.get("mem-budgets", {}).get("rows", [])
+    mem_rows, errors = _chart_dict_list(charts_data, perf_name, "mem-budgets", "rows")
+    if errors:
+        return errors
     bound_checks = (
         ("ios-decision", "iPad Air M3", "iOS engine peak bound"),
         ("macos-decision", "Mac M4", "macOS engine peak bound"),
@@ -663,8 +680,16 @@ def _check_engine_peak_bounds(
         if not isinstance(prof, dict):
             continue
         bound = _extract_engine_bound_mib(prof)
+        if bound is None:
+            continue
         published_cap = _find_chart_row_limit(rows=mem_rows, token=row_token)
-        if bound is not None and _is_number(published_cap) and bound > float(published_cap):
+        if not _is_number(published_cap):
+            errors.append(
+                f"{perf_name}/data/charts.json: mem-budgets row `{row_token}` missing or non-numeric cap "
+                "(run refresh-limits)"
+            )
+            continue
+        if bound > float(published_cap):
             errors.append(
                 f"{perf_name}/data/charts.json: {label} `{bound}` MiB in contract/profiles.yaml "
                 f"exceeds published floor cap `{published_cap}` MiB (run refresh-limits / update data/progress.json)"
@@ -694,8 +719,10 @@ def _check_ios_n_ctx_parity(
     n_ctx = _extract_ios_n_ctx(profiles)
     if n_ctx is None:
         return []
-    marks = charts_data.get("context-split", {}).get("marks", [])
-    mark_vals = {m.get("value") for m in marks if isinstance(m, dict)}
+    marks, errors = _chart_dict_list(charts_data, perf_name, "context-split", "marks")
+    if errors:
+        return errors
+    mark_vals = {m.get("value") for m in marks}
     if n_ctx in mark_vals:
         return []
     return [
