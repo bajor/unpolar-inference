@@ -187,7 +187,12 @@ class InferenceToolsUnitTests(unittest.TestCase):
             ("let r = /a\\//; import Foundation\n", "'Foundation'"),
             ('func f() -> Any { return /"/ }\nimport Foundation\n', "'Foundation'"),
             ('let t = (unsafe /"/, print(1), /"/)\n', "print"),
+            ('let a = ~/"/; print(1); let b = ~/"/\n', "print"),
+            ('let t = (!/"/, Int.random(in: 1...6), !/"/)\n', ".random"),
             ("let pair = (1+/, Int.random(in: 1...6), 2+/)\n", ".random"),
+            ("let avg = xs.reduce(0) { $0 + $1 }/xs.count + Int.random(in: 0...1)/2\n", ".random"),
+            ('let s = "ab"/Int.random(in: 1...6)/1\n', ".random"),
+            ("let y = a! / Int.random(in: 1...6) / 2\n", ".random"),
         )
         for source, expected in cases:
             with self.subTest(source=source.strip()):
