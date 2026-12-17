@@ -119,6 +119,7 @@ SWIFT_REGEX_PREFIX_KEYWORDS = frozenset(
         "throw",
         "try",
         "await",
+        "unsafe",
         "in",
         "case",
         "where",
@@ -134,12 +135,15 @@ SWIFT_REGEX_PREFIX_KEYWORDS = frozenset(
         "as",
     }
 )
+SWIFT_OPERATOR_CHARS = frozenset("+-=!%&|^~<>.*?/")
 
 
 def _consume_bare_regex(text: str, pos: int) -> tuple[str, int] | None:
     """Blank a single-line Swift bare regex literal (/.../) at pos, or return None."""
     n = len(text)
     if pos + 1 >= n or text[pos] != "/" or text[pos + 1] in ("/", "*", " ", "\t", "\n", "\r"):
+        return None
+    if pos > 0 and text[pos - 1] in SWIFT_OPERATOR_CHARS:
         return None
     j = pos - 1
     while j >= 0 and text[j] in (" ", "\t"):
