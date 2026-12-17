@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 from .git_utils import (
@@ -51,6 +52,7 @@ IMPURE_API_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("SuspendingClock", re.compile(r"\bSuspendingClock\b")),
     (".continuous", re.compile(r"(?<![A-Za-z0-9_])\.continuous\b")),
     (".suspending", re.compile(r"(?<![A-Za-z0-9_])\.suspending\b")),
+    ("Task.sleep", re.compile(r"\bTask\.sleep\b")),
     ("ProcessInfo", re.compile(r"\bProcessInfo\b")),
     ("systemUptime", re.compile(r"\bsystemUptime\b")),
     ("UUID()", re.compile(r"\bUUID(?:\s*\(|\.init\s*\()")),
@@ -68,19 +70,44 @@ IMPURE_API_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("readLine()", re.compile(r"\breadLine\s*\(")),
     ("dump()", re.compile(r"\bdump\s*\(")),
     ("print()", re.compile(r"\b(?:debugPrint|print)\s*\(")),
+    ("@_silgen_name", re.compile(r"@_silgen_name\b")),
+    ("@_extern", re.compile(r"@_extern\b")),
 )
 
 
+def _match_swift_string_open(text: str, pos: int) -> tuple[int, str, int] | None:
+    """Return (consumed_len, quote_delim, raw_hashes) if a Swift string opens at pos."""
+    n = len(text)
+    hashes = 0
+    while pos + hashes < n and text[pos + hashes] == "#":
+        hashes += 1
+    quote_pos = pos + hashes
+    if text.startswith('"""', quote_pos):
+        return hashes + 3, '"""', hashes
+    if quote_pos < n and text[quote_pos] == '"':
+        return hashes + 1, '"', hashes
+    return None
+
+
+@dataclass
+class _SwiftStringFrame:
+    quote_delim: str
+    raw_hashes: int
+    interp_paren_depth: int = 0
+
+
 def _strip_swift_comments_and_strings(text: str) -> str:
-    """Replace Swift comments and string-literal interiors with spaces, preserving newlines."""
+    """Blank Swift comments and non-interpolated string text while preserving code and newlines."""
     out: list[str] = []
     i = 0
     n = len(text)
     block_depth = 0
-    string_delim = ""
+    string_stack: list[_SwiftStringFrame] = []
+
     while i < n:
         ch = text[i]
         nxt = text[i + 1] if i + 1 < n else ""
+
         if block_depth > 0:
             if ch == "/" and nxt == "*":
                 block_depth += 1
@@ -93,18 +120,33 @@ def _strip_swift_comments_and_strings(text: str) -> str:
             else:
                 out.append("\n" if ch == "\n" else " ")
                 i += 1
-        elif string_delim:
-            if ch == "\\" and i + 1 < n:
-                out.append("  ")
-                i += 2
-            elif text.startswith(string_delim, i):
-                out.append(string_delim)
-                i += len(string_delim)
-                string_delim = ""
+            continue
+
+        if string_stack and string_stack[-1].interp_paren_depth == 0:
+            frame = string_stack[-1]
+            interp_open = "\\" + ("#" * frame.raw_hashes) + "("
+            escape_prefix = "\\" + ("#" * frame.raw_hashes)
+            close_token = frame.quote_delim + ("#" * frame.raw_hashes)
+
+            if text.startswith(interp_open, i):
+                out.append(" " * len(interp_open))
+                frame.interp_paren_depth = 1
+                i += len(interp_open)
+            elif text.startswith(escape_prefix, i) and i + len(escape_prefix) < n:
+                step = len(escape_prefix) + 1
+                for idx in range(i, i + step):
+                    out.append("\n" if text[idx] == "\n" else " ")
+                i += step
+            elif text.startswith(close_token, i):
+                out.append(close_token)
+                string_stack.pop()
+                i += len(close_token)
             else:
                 out.append("\n" if ch == "\n" else " ")
                 i += 1
-        elif ch == "/" and nxt == "/":
+            continue
+
+        if ch == "/" and nxt == "/":
             while i < n and text[i] != "\n":
                 out.append(" ")
                 i += 1
@@ -112,13 +154,18 @@ def _strip_swift_comments_and_strings(text: str) -> str:
             block_depth = 1
             out.append("  ")
             i += 2
-        elif text.startswith('"""', i):
-            string_delim = '"""'
-            out.append('"""')
-            i += 3
-        elif ch == '"':
-            string_delim = '"'
-            out.append('"')
+        elif (opened := _match_swift_string_open(text, i)) is not None:
+            consumed, quote_delim, raw_hashes = opened
+            out.append(text[i : i + consumed])
+            string_stack.append(_SwiftStringFrame(quote_delim=quote_delim, raw_hashes=raw_hashes))
+            i += consumed
+        elif string_stack and ch == "(":
+            string_stack[-1].interp_paren_depth += 1
+            out.append(ch)
+            i += 1
+        elif string_stack and ch == ")":
+            string_stack[-1].interp_paren_depth -= 1
+            out.append(" " if string_stack[-1].interp_paren_depth == 0 else ch)
             i += 1
         else:
             out.append(ch)

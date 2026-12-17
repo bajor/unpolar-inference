@@ -135,12 +135,13 @@ class InferenceToolsUnitTests(unittest.TestCase):
         finally:
             shutil.rmtree(repo, ignore_errors=True)
 
-    def test_pure01_import_allowlist_enforces_pure_core_boundaries(self) -> None:
+    def test_pure01_import_allowlist_rejects_disallowed_imports(self) -> None:
         """@task-066c B2/A2 PURE-01 allowlist rejects all disallowed import forms in pure core."""
         disallowed = (
             ("Sources/DecisionContract/A.swift", "import Foundation\n", "Foundation"),
             ("Sources/DecisionContract/A.swift", "import `Foundation`\n", "Foundation"),
             ("Sources/DecisionContract/A.swift", "struct A {}; import Foundation\n", "Foundation"),
+            ("Sources/DecisionContract/A.swift", 'let s = #"a"b"#\nimport Foundation\n', "Foundation"),
             ("Sources/DecisionContract/A.swift", "import System\n", "System"),
             ("Sources/DecisionContract/A.swift", "import CoreFoundation\n", "CoreFoundation"),
             ("Sources/DecisionContract/A.swift", "internal import Foundation\n", "Foundation"),
@@ -160,17 +161,20 @@ class InferenceToolsUnitTests(unittest.TestCase):
                     msg=f"Expected PURE-01 for {expected_mod!r}, got {errors}",
                 )
 
+    def test_pure01_import_allowlist_allows_pure_imports_and_string_literals(self) -> None:
+        """@task-066c B2/A2 PURE-01 allows DecisionContract in ModelAdmission and inert literals."""
         allowed = (
             ("Sources/ModelAdmission/A.swift", "import DecisionContract\n"),
             ("Sources/ModelAdmission/A.swift", "public import `DecisionContract`\n"),
             ("Sources/DecisionContract/A.swift", 'let text = "import Foundation"\n'),
+            ("Sources/DecisionContract/A.swift", 'let raw = #"a "import Foundation" b"#\n'),
         )
         for rel_path, source in allowed:
-            with self.subTest(allowed=source.strip()):
+            with self.subTest(rel_path=rel_path, source=source.strip()):
                 self.assertEqual(check_swift_purity_source(rel_path, source), [])
 
     def test_pure01_rejects_impure_stdlib_and_clock_apis(self) -> None:
-        """@task-066c B2/A2 PURE-01 rejects clock, randomness, and IO APIs including stdlib-only calls."""
+        """@task-066c B2/A2 PURE-01 rejects clock, randomness, IO, and interpolated stdlib APIs."""
         cases = (
             ("let t = Date()\n", "Date()"),
             ("let t = Date.init()\n", "Date()"),
@@ -178,6 +182,7 @@ class InferenceToolsUnitTests(unittest.TestCase):
             ("let c = ContinuousClock()\n", "ContinuousClock"),
             ("let c: any Clock = .continuous\n", ".continuous"),
             ("let c: any Clock = .suspending\n", ".suspending"),
+            ("try await Task.sleep(for: .seconds(1))\n", "Task.sleep"),
             ("let p = ProcessInfo.processInfo\n", "ProcessInfo"),
             ("let u = info.systemUptime\n", "systemUptime"),
             ("let id = UUID.init()\n", "UUID()"),
@@ -190,6 +195,12 @@ class InferenceToolsUnitTests(unittest.TestCase):
             ("let s = try? String(contentsOfURL: url)\n", "contentsOf:"),
             ("let line = readLine()\n", "readLine()"),
             ("dump(value)\n", "dump()"),
+            ('@_silgen_name("clock_gettime") func cg() -> Int\n', "@_silgen_name"),
+            ('@_extern(c, "clock_gettime") func cg() -> Int\n', "@_extern"),
+            ('let s = "\\(Int.random(in: 0...9))"\n', ".random()"),
+            ('let s = "\\(ContinuousClock.now)"\n', "ContinuousClock"),
+            ('let s = """\n\\(CommandLine.arguments)\n"""\n', "CommandLine"),
+            ('let s = #"raw \\#(print(1))"#\n', "print()"),
         )
         for source, expected_api in cases:
             with self.subTest(api=expected_api, source=source.strip()):

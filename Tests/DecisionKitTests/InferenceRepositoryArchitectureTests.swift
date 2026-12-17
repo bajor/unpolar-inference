@@ -31,25 +31,16 @@ struct InferenceRepositoryArchitectureTests {
         }
     }
 
-    @Test("@task-066c A2 PURE-01 pure core targets declare zero impure dependencies or settings")
+    @Test("@task-066c A2 PURE-01 pure core targets declare zero impure dependencies")
     func pureCoreTargetsKeepPureDependenciesOnly() throws {
-        let json = try RepositoryFixture.dumpPackageJSON()
-        let targets = try #require(json["targets"] as? [[String: Any]])
-        var targetByName: [String: [String: Any]] = [:]
-        for target in targets {
-            guard let name = target["name"] as? String else { continue }
-            targetByName[name] = target
-        }
+        let targetByName = try packageTargetsByName()
 
         let contractTarget = try #require(targetByName["DecisionContract"])
         let contractDeps = try #require(contractTarget["dependencies"] as? [[String: Any]])
-        let contractSettings = try #require(contractTarget["settings"] as? [Any])
         #expect(contractDeps.isEmpty)
-        #expect(contractSettings.isEmpty)
 
         let admissionTarget = try #require(targetByName["ModelAdmission"])
         let admissionDeps = try #require(admissionTarget["dependencies"] as? [[String: Any]])
-        let admissionSettings = try #require(admissionTarget["settings"] as? [Any])
         let admissionTargetNames = admissionDeps.compactMap { dep -> String? in
             guard let byName = dep["byName"] as? [Any], let name = byName.first as? String else {
                 return nil
@@ -58,7 +49,30 @@ struct InferenceRepositoryArchitectureTests {
         }
         #expect(admissionDeps.count == 1)
         #expect(admissionTargetNames == ["DecisionContract"])
+    }
+
+    @Test("@task-066c A2 PURE-01 pure core targets declare empty compiler settings")
+    func pureCoreTargetsDeclareEmptySettings() throws {
+        let targetByName = try packageTargetsByName()
+
+        let contractTarget = try #require(targetByName["DecisionContract"])
+        let contractSettings = try #require(contractTarget["settings"] as? [Any])
+        #expect(contractSettings.isEmpty)
+
+        let admissionTarget = try #require(targetByName["ModelAdmission"])
+        let admissionSettings = try #require(admissionTarget["settings"] as? [Any])
         #expect(admissionSettings.isEmpty)
+    }
+
+    private func packageTargetsByName() throws -> [String: [String: Any]] {
+        let json = try RepositoryFixture.dumpPackageJSON()
+        let targets = try #require(json["targets"] as? [[String: Any]])
+        var targetByName: [String: [String: Any]] = [:]
+        for target in targets {
+            guard let name = target["name"] as? String else { continue }
+            targetByName[name] = target
+        }
+        return targetByName
     }
 
     @Test(
