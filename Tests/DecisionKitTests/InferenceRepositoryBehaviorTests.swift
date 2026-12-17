@@ -199,16 +199,54 @@ struct ContractTaggingBehaviorTests {
 
     @Test("@task-066c B5 tagging workflow job depends only on local inference jobs")
     func pipelineTaggingStepHasNoAppReleaseDependency() throws {
+        let parsed = try parseWorkflowJobs()
+        let tagLines = try #require(parsed.jobs["tag-contract-version"])
+        var tagNeeds: [String] = []
+        var tagHasContentsWrite = false
+
+        for line in tagLines {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("needs: [") && trimmed.hasSuffix("]") {
+                let inner = trimmed.dropFirst("needs: [".count).dropLast()
+                tagNeeds = inner.split(separator: ",").map {
+                    $0.trimmingCharacters(in: .whitespaces)
+                }
+            } else if trimmed == "contents: write" {
+                tagHasContentsWrite = true
+            }
+        }
+
+        #expect(!tagNeeds.isEmpty)
+        #expect(Set(tagNeeds).isSubset(of: parsed.jobKeys))
+        #expect(tagHasContentsWrite)
+    }
+
+    @Test("@task-066c B5 tagging job runs on green main push when policy-approval skips")
+    func taggingJobConditionRunsOnGreenMainPush() throws {
+        let parsed = try parseWorkflowJobs()
+        let tagLines = try #require(parsed.jobs["tag-contract-version"])
+        let conditionLine = try #require(
+            tagLines
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .first { $0.hasPrefix("if:") }
+        )
+
+        #expect(conditionLine.contains("always()"))
+        #expect(conditionLine.contains("needs.ci-gate.result == 'success'"))
+        #expect(conditionLine.contains("github.event_name == 'push'"))
+        #expect(conditionLine.contains("github.ref == 'refs/heads/main'"))
+    }
+
+    private func parseWorkflowJobs() throws -> (jobKeys: Set<String>, jobs: [String: [String]]) {
         let workflowURL = RepositoryFixture.repoRoot.appendingPathComponent(
             ".github/workflows/ci.yml")
         let workflowText = try String(contentsOf: workflowURL, encoding: .utf8)
         let lines = workflowText.components(separatedBy: .newlines)
 
         var jobKeys: Set<String> = []
-        var tagNeeds: [String] = []
+        var jobs: [String: [String]] = [:]
         var inJobs = false
-        var inTagJob = false
-        var tagHasContentsWrite = false
+        var currentJob: String?
 
         for line in lines {
             if line == "jobs:" {
@@ -221,28 +259,17 @@ struct ContractTaggingBehaviorTests {
                 let key = String(line.dropFirst(2).dropLast())
                 if !key.hasPrefix("#") {
                     jobKeys.insert(key)
-                    inTagJob = (key == "tag-contract-version")
+                    currentJob = key
+                    jobs[key] = []
                 }
                 continue
             }
 
-            if inTagJob {
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                if trimmed.hasPrefix("needs: [") && trimmed.hasSuffix("]") {
-                    let inner = trimmed.dropFirst("needs: [".count).dropLast()
-                    tagNeeds = inner.split(separator: ",").map {
-                        $0.trimmingCharacters(in: .whitespaces)
-                    }
-                } else if trimmed == "contents: write" {
-                    tagHasContentsWrite = true
-                }
+            if let job = currentJob {
+                jobs[job, default: []].append(line)
             }
         }
-
-        #expect(jobKeys.contains("tag-contract-version"))
-        #expect(!tagNeeds.isEmpty)
-        #expect(Set(tagNeeds).isSubset(of: jobKeys))
-        #expect(tagHasContentsWrite)
+        return (jobKeys, jobs)
     }
 
     @Test("@task-066c B5 multi-commit rebase merge raising contract/VERSION still tags MAJOR")
