@@ -101,16 +101,64 @@ def _match_extended_regex_open(text: str, pos: int) -> int | None:
 
 
 def _consume_extended_regex(text: str, pos: int, hashes: int) -> tuple[str, int, bool]:
-    """Blank a Swift #+.../#+ regex literal, returning (blanked, next_pos, closed)."""
+    """Blank a Swift #+.../#+ regex literal respecting backslash escapes."""
+    n = len(text)
     open_len = hashes + 1
     close_token = "/" + ("#" * hashes)
-    end = text.find(close_token, pos + open_len)
-    if end == -1:
-        rest = text[pos:]
-        return "".join("\n" if ch == "\n" else " " for ch in rest), len(text), False
-    close_end = end + len(close_token)
-    interior = "".join("\n" if ch == "\n" else " " for ch in text[pos + open_len : end])
-    return text[pos : pos + open_len] + interior + close_token, close_end, True
+    i = pos + open_len
+    interior: list[str] = []
+    while i < n:
+        if text[i] == "\\" and i + 1 < n:
+            interior.append("\n" if text[i] == "\n" else " ")
+            interior.append("\n" if text[i + 1] == "\n" else " ")
+            i += 2
+            continue
+        if text.startswith(close_token, i):
+            close_end = i + len(close_token)
+            return text[pos : pos + open_len] + "".join(interior) + close_token, close_end, True
+        interior.append("\n" if text[i] == "\n" else " ")
+        i += 1
+    return text[pos : pos + open_len] + "".join(interior), n, False
+
+
+def _has_same_line_bare_regex_close(text: str, pos: int) -> bool:
+    """Return True if a non-comment, non-space-preceded closing '/' exists on the same line."""
+    n = len(text)
+    i = pos + 1
+    last_escaped = False
+    while i < n and text[i] != "\n":
+        ch = text[i]
+        if ch == "\\" and i + 1 < n and text[i + 1] != "\n":
+            i += 2
+            last_escaped = True
+            continue
+        if ch == "/":
+            nxt = text[i + 1] if i + 1 < n else ""
+            if nxt in ("/", "*"):
+                return False
+            if not (text[i - 1] in (" ", "\t") and not last_escaped):
+                return True
+        last_escaped = False
+        i += 1
+    return False
+
+
+def _consume_backtick_identifier(text: str, pos: int) -> tuple[str, int, str | None]:
+    """Scan a Swift backticked identifier; fail closed on unclosed or SE-0451 raw special chars."""
+    n = len(text)
+    i = pos + 1
+    while i < n and text[i] != "\n":
+        if text[i] == "`":
+            ident = text[pos + 1 : i]
+            if not ident or not all(ch.isalnum() or ch == "_" for ch in ident):
+                return (
+                    text[pos : i + 1],
+                    i + 1,
+                    "raw backticked identifier with special characters is forbidden in pure core",
+                )
+            return text[pos : i + 1], i + 1, None
+        i += 1
+    return text[pos:i], i, "unclosed backticked identifier"
 
 
 SWIFT_REGEX_PREFIX_KEYWORDS = frozenset(
@@ -138,7 +186,8 @@ SWIFT_REGEX_PREFIX_KEYWORDS = frozenset(
 SWIFT_OPERATOR_CHARS = frozenset("+-=!%&|^~<>.*?/")
 SWIFT_REGEX_OPEN_PRECEDERS = frozenset(" \t\n\r([{,;:")
 SWIFT_NON_REGEX_PRECEDERS = frozenset(')]}"`')
-SWIFT_NON_BARE_REGEX_NEXT = frozenset("/* \t\n\r)]},;")
+SWIFT_NON_BARE_REGEX_NEXT = frozenset("/* \t\n\r")
+SWIFT_TENTATIVE_BARE_REGEX_NEXT = frozenset(")]},;")
 
 
 def _can_start_bare_regex(text: str, pos: int) -> bool:
@@ -267,11 +316,20 @@ def _strip_swift_comments_and_strings(text: str) -> tuple[str, str | None]:
             out.append(text[i : i + consumed])
             string_stack.append(_SwiftStringFrame(quote_delim=quote_delim, raw_hashes=raw_hashes))
             i += consumed
+        elif ch == "`":
+            token, i, bt_err = _consume_backtick_identifier(text, i)
+            out.append(token)
+            if bt_err is not None:
+                return "".join(out), bt_err
         elif (
             ch == "/"
             and i + 1 < n
             and text[i + 1] not in SWIFT_NON_BARE_REGEX_NEXT
             and _can_start_bare_regex(text, i)
+            and (
+                text[i + 1] not in SWIFT_TENTATIVE_BARE_REGEX_NEXT
+                or _has_same_line_bare_regex_close(text, i)
+            )
         ):
             return (
                 "".join(out),
