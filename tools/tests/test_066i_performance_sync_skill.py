@@ -446,6 +446,22 @@ class Task066iPerformanceSyncSkillTests(unittest.TestCase):
             self.assertNotEqual(res.returncode, 0, res.stdout)
             self.assertIn("exceeds published floor cap", res.stdout)
 
+    def test_parity_fails_when_mem_budget_row_is_missing(self) -> None:
+        """@task-066i Deliver #1: Renamed or missing mem-budgets row fails parity closed."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=True)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+            charts_path = perf / "data/charts.json"
+            charts_path.write_text(
+                charts_path.read_text(encoding="utf-8").replace("iPad Air M3", "iPad Air (M3)"),
+                encoding="utf-8",
+            )
+
+            res = _run_verifier("parity", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("mem-budgets row `iPad Air M3` missing", res.stdout)
+
     def test_parity_fails_when_explicit_engine_peak_value_exceeds_cap(self) -> None:
         """@task-066i Deliver #1: Non-null engine_peak_mib.value exceeding published cap fails parity."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -804,6 +820,21 @@ class Task066iPerformanceSyncSkillTests(unittest.TestCase):
             self.assertNotEqual(res.returncode, 0, res.stdout)
             self.assertIn("Overall: FAIL", res.stdout)
             self.assertIn("charts.json", res.stdout)
+
+    def test_parity_reports_malformed_charts_schema_without_traceback(self) -> None:
+        """@task-066i Deliver #1: Malformed data/charts.json section shapes produce FAIL and evidence."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=True)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+            evidence_dir = tmp_path / "proof"
+            (perf / "data/charts.json").write_text('{"model-file": [], "mem-budgets": [], "context-split": []}\n', encoding="utf-8")
+
+            res = _run_verifier("all", repo_root=repo, perf_root=perf, evidence_dir=evidence_dir)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("Overall: FAIL", res.stdout)
+            self.assertIn("must be a JSON object", res.stdout)
+            self.assertTrue((evidence_dir / "report.json").is_file())
 
     def test_evidence_dir_written_on_check_failure(self) -> None:
         """@task-066i Deliver #1: --evidence-dir still writes report.json when a check fails."""
