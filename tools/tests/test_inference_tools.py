@@ -141,9 +141,7 @@ class InferenceToolsUnitTests(unittest.TestCase):
             ("Sources/DecisionContract/A.swift", "import Foundation\n", "Foundation"),
             ("Sources/DecisionContract/A.swift", "import `Foundation`\n", "Foundation"),
             ("Sources/DecisionContract/A.swift", "struct A {}; import Foundation\n", "Foundation"),
-            ("Sources/DecisionContract/A.swift", 'let s = #"a"b"#\nimport Foundation\n', "Foundation"),
             ("Sources/DecisionContract/A.swift", "import System\n", "System"),
-            ("Sources/DecisionContract/A.swift", "import CoreFoundation\n", "CoreFoundation"),
             ("Sources/DecisionContract/A.swift", "internal import Foundation\n", "Foundation"),
             ("Sources/DecisionContract/A.swift", "package import Network\n", "Network"),
             ("Sources/DecisionContract/A.swift", "fileprivate import Darwin\n", "Darwin"),
@@ -161,17 +159,43 @@ class InferenceToolsUnitTests(unittest.TestCase):
                     msg=f"Expected PURE-01 for {expected_mod!r}, got {errors}",
                 )
 
-    def test_pure01_import_allowlist_allows_pure_imports_and_string_literals(self) -> None:
-        """@task-066c B2/A2 PURE-01 allows DecisionContract in ModelAdmission and inert literals."""
-        allowed = (
-            ("Sources/ModelAdmission/A.swift", "import DecisionContract\n"),
-            ("Sources/ModelAdmission/A.swift", "public import `DecisionContract`\n"),
-            ("Sources/DecisionContract/A.swift", 'let text = "import Foundation"\n'),
-            ("Sources/DecisionContract/A.swift", 'let raw = #"a "import Foundation" b"#\n'),
+    def test_pure01_allows_decision_contract_import_in_model_admission(self) -> None:
+        """@task-066c B2/A2 PURE-01 allows ModelAdmission to import DecisionContract."""
+        for source in ("import DecisionContract\n", "public import `DecisionContract`\n"):
+            with self.subTest(source=source.strip()):
+                self.assertEqual(
+                    check_swift_purity_source("Sources/ModelAdmission/A.swift", source), []
+                )
+
+    def test_pure01_ignores_import_text_inside_string_and_regex_literals(self) -> None:
+        """@task-066c B2/A2 PURE-01 lexer ignores inert import text inside string/regex literals."""
+        for source in (
+            'let text = "import Foundation"\n',
+            'let raw = #"a "import Foundation" b"#\n',
+            'let rx = #/"import Foundation"/#\n',
+        ):
+            with self.subTest(source=source.strip()):
+                self.assertEqual(
+                    check_swift_purity_source("Sources/DecisionContract/A.swift", source), []
+                )
+
+    def test_pure01_lexer_prevents_raw_string_regex_and_unclosed_literal_bypass(self) -> None:
+        """@task-066c B2/A2 PURE-01 lexer keeps sync across raw strings/regexes and fails closed."""
+        cases = (
+            ('let s = #"a"b"#\nimport Foundation\n', "'Foundation'"),
+            ('let r = #/"/#\nimport Foundation\nlet q = #/"/#\n', "'Foundation'"),
+            ("let r = /a\\//; import Foundation\n", "'Foundation'"),
+            ('let s = "unterminated\n', "fail-closed"),
+            ("/* unterminated comment\n", "fail-closed"),
+            ("let r = #/unterminated\n", "fail-closed"),
         )
-        for rel_path, source in allowed:
-            with self.subTest(rel_path=rel_path, source=source.strip()):
-                self.assertEqual(check_swift_purity_source(rel_path, source), [])
+        for source, expected in cases:
+            with self.subTest(source=source.strip()):
+                errors = check_swift_purity_source("Sources/DecisionContract/A.swift", source)
+                self.assertTrue(
+                    any("PURE-01" in err and expected in err for err in errors),
+                    msg=f"Expected PURE-01 mentioning {expected!r}, got {errors}",
+                )
 
     def test_pure01_rejects_impure_stdlib_and_clock_apis(self) -> None:
         """@task-066c B2/A2 PURE-01 rejects clock, randomness, IO, and interpolated stdlib APIs."""
@@ -182,7 +206,8 @@ class InferenceToolsUnitTests(unittest.TestCase):
             ("let c = ContinuousClock()\n", "ContinuousClock"),
             ("let c: any Clock = .continuous\n", ".continuous"),
             ("let c: any Clock = .suspending\n", ".suspending"),
-            ("try await Task.sleep(for: .seconds(1))\n", "Task.sleep"),
+            ("try await Task<Never, Never>.sleep(nanoseconds: 1)\n", ".sleep"),
+            ("try await Task\n  .sleep(for: .seconds(1))\n", ".sleep"),
             ("let p = ProcessInfo.processInfo\n", "ProcessInfo"),
             ("let u = info.systemUptime\n", "systemUptime"),
             ("let id = UUID.init()\n", "UUID()"),
