@@ -8,8 +8,9 @@ description: Verify before pushing github.com/bajor/unpolar-inference that githu
 Mandatory pre-push verification skill for `github.com/bajor/unpolar-inference` (`066i`).
 Ensures that whenever a commit or working-tree edit touches `contract/profiles.yaml`,
 `contract/VERSION`, `bench/**`, `docs/measurements/**`, or llama.cpp pin / build
-flag definitions (excluding general `Sources/**`, `Tests/**`, and `Package.swift`
-so routine code PRs are not blocked on public `unpolar-performance` updates), the
+flag definitions (excluding general `Sources/**`, `Tests/**`, `tools/tests/**`,
+`.agents/**`, `.claude/**`, and `Package.swift` so routine code PRs are not
+blocked on public `unpolar-performance` updates), the
 sibling repository `github.com/bajor/unpolar-performance` is kept in sync via its
 [`refresh-limits`](https://github.com/bajor/unpolar-performance/blob/main/.agents/skills/refresh-limits/SKILL.md)
 skill / `data/progress.json` and passes `make check` before pushing `main`.
@@ -105,8 +106,10 @@ Before `066a`/`069a` create `contract/profiles.yaml`, `contract/VERSION`, and
 
 ## Evidence
 
-Pass `--evidence-dir /tmp/verify-performance-sync-inference-proof` to `all` after your
-final edit. Recorded output and `<dir>/report.json` must show:
+Pass `--evidence-dir /tmp/verify-performance-sync-inference-proof` to `all` after
+your final edit (`.githooks/pre-push` honors `UNPOLAR_PROOF_DIR`, or isolates
+git worktrees under `/tmp/unpolar-proof-<worktree>/verify-performance-sync-inference-proof`).
+Recorded output and `<dir>/report.json` must show:
 
 - `[doctor] OK (errors=0)`
 - `[detect] OK (errors=0)`
