@@ -108,6 +108,33 @@ enum RepositoryFixture {
         )
     }
 
+    static func parseWorkflowJobBlocks() throws -> [String: [String]] {
+        let workflowURL = repoRoot.appendingPathComponent(".github/workflows/ci.yml")
+        let workflowText = try String(contentsOf: workflowURL, encoding: .utf8)
+        var blocks: [String: [String]] = [:]
+        var inJobs = false
+        var currentJob: String?
+        for line in workflowText.components(separatedBy: .newlines) {
+            if line == "jobs:" {
+                inJobs = true
+                continue
+            }
+            guard inJobs else { continue }
+            if line.hasPrefix("  ") && !line.hasPrefix("   ") && line.hasSuffix(":") {
+                let key = String(line.dropFirst(2).dropLast())
+                if !key.hasPrefix("#") {
+                    currentJob = key
+                    blocks[key] = []
+                }
+                continue
+            }
+            if let job = currentJob {
+                blocks[job, default: []].append(line)
+            }
+        }
+        return blocks
+    }
+
     static func runInference(_ arguments: [String], in directory: URL) throws -> CommandResult {
         try run("/usr/bin/python3", arguments: ["tools/inference"] + arguments, in: directory)
     }

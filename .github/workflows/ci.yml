@@ -227,7 +227,7 @@ jobs:
   tag-contract-version:
     name: "tag contract version on main (MODEL-08)"
     needs: [ci-gate]
-    if: ${{ always() && needs.ci-gate.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.ci-gate.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -29,7 +29,7 @@ custom_rules:
     included:
       - "Sources/DecisionContract/.*\\.swift"
       - "Sources/ModelAdmission/.*\\.swift"
-    regex: "\\bDate\\s*\\(|\\bDate\\.now\\b"
+    regex: "\\bDate(?:\\s*\\(|\\.init\\s*\\(|\\.now\\b)"
     message: "PURE-01: DecisionContract and ModelAdmission must not read clocks (Date)."
     severity: error
   pure_core_no_impure_imports:
@@ -37,7 +37,7 @@ custom_rules:
     included:
       - "Sources/DecisionContract/.*\\.swift"
       - "Sources/ModelAdmission/.*\\.swift"
-    regex: "^\\s*import\\s+(Foundation|Metal|MetalKit|Darwin|Glibc|Dispatch|OSLog|os|LlamaRuntime|LlamaReference)\\b"
+    regex: "^\\s*(?:@[A-Za-z_]\\w*(?:\\([^)]*\\))?\\s+)*(?:(?:public|package|internal|fileprivate|private)\\s+)?import\\s+(?:(?:typealias|struct|class|enum|protocol|let|var|func|actor)\\s+)?(Foundation|Metal|MetalKit|CoreML|MLX|Darwin|Glibc|Dispatch|OSLog|os|Combine|Security|AppKit|UIKit|SwiftUI|llama|Cllama|llama_cpp|LlamaRuntime|LlamaReference)\\b"
     message: "PURE-01: DecisionContract and ModelAdmission must not import impure or platform frameworks."
     severity: error
   pure_core_no_impure_apis:
@@ -45,6 +45,6 @@ custom_rules:
     included:
       - "Sources/DecisionContract/.*\\.swift"
       - "Sources/ModelAdmission/.*\\.swift"
-    regex: "\\b(UUID\\s*\\(|arc4random|SystemRandomNumberGenerator|FileManager|URLSession|ContinuousClock|SuspendingClock|Process\\s*\\()"
+    regex: "\\b(UUID(?:\\s*\\(|\\.init\\s*\\()|arc4random|SystemRandomNumberGenerator|FileManager|URLSession|ContinuousClock|SuspendingClock|ProcessInfo|systemUptime|contentsOf(?:File|URL)?\\s*:|Process(?:\\s*\\(|\\.init\\s*\\())|\\.(?:random|randomElement|shuffled)\\s*\\("
     message: "PURE-01: DecisionContract and ModelAdmission must not perform IO or nondeterministic calls."
     severity: error
