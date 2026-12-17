@@ -180,7 +180,7 @@ class InferenceToolsUnitTests(unittest.TestCase):
                 )
 
     def test_pure01_lexer_preserves_sync_after_raw_string_and_regex_literals(self) -> None:
-        """@task-066c B2/A2 PURE-01 lexer keeps sync across raw strings, regexes, and operators."""
+        """@task-066c B2/A2 PURE-01 lexer keeps sync across raw strings and Swift regex literals."""
         cases = (
             ('let s = #"a"b"#\nimport Foundation\n', "'Foundation'"),
             ('let r = #/"/#\nimport Foundation\nlet q = #/"/#\n', "'Foundation'"),
@@ -189,10 +189,8 @@ class InferenceToolsUnitTests(unittest.TestCase):
             ('let t = (unsafe /"/, print(1), /"/)\n', "print"),
             ('let a = ~/"/; print(1); let b = ~/"/\n', "print"),
             ('let t = (!/"/, Int.random(in: 1...6), !/"/)\n', ".random"),
-            ("let pair = (1+/, Int.random(in: 1...6), 2+/)\n", ".random"),
-            ("let avg = xs.reduce(0) { $0 + $1 }/xs.count + Int.random(in: 0...1)/2\n", ".random"),
-            ('let s = "ab"/Int.random(in: 1...6)/1\n', ".random"),
-            ("let y = a! / Int.random(in: 1...6) / 2\n", ".random"),
+            ('let m = try? /"/.firstMatch(in: String(Int.random(in: 1...6))) // "\n', ".random"),
+            ('let m = try! /"/.firstMatch(in: String(Int.random(in: 1...6))) // "\n', ".random"),
         )
         for source, expected in cases:
             with self.subTest(source=source.strip()):
@@ -200,6 +198,23 @@ class InferenceToolsUnitTests(unittest.TestCase):
                 self.assertTrue(
                     any("PURE-01" in err and expected in err for err in errors),
                     msg=f"Expected PURE-01 mentioning {expected!r}, got {errors}",
+                )
+
+    def test_pure01_lexer_does_not_misclassify_division_or_operators_as_bare_regex(self) -> None:
+        """@task-066c B2/A2 PURE-01 lexer treats division and operator '/' as code, not regex."""
+        cases = (
+            "let pair = (1+/, Int.random(in: 1...6), 2+/)\n",
+            "let avg = xs.reduce(0) { $0 + $1 }/xs.count + Int.random(in: 0...1)/2\n",
+            'let s = "ab"/Int.random(in: 1...6)/1\n',
+            "let y = a! / Int.random(in: 1...6) / 2\n",
+            "let r = xs.reduce(1.0, /) * Double(Int.random(in: 1...6)) // ratio\n",
+        )
+        for source in cases:
+            with self.subTest(source=source.strip()):
+                errors = check_swift_purity_source("Sources/DecisionContract/A.swift", source)
+                self.assertTrue(
+                    any("PURE-01" in err and ".random" in err for err in errors),
+                    msg=f"Expected PURE-01 mentioning '.random', got {errors}",
                 )
 
     def test_pure01_lexer_fails_closed_on_unclosed_literals_and_comments(self) -> None:
