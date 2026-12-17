@@ -200,11 +200,9 @@ struct ContractTaggingBehaviorTests {
     @Test("@task-066c B5 tagging workflow job depends only on local inference jobs")
     func pipelineTaggingStepHasNoAppReleaseDependency() throws {
         let jobs = try RepositoryFixture.parseWorkflowJobBlocks()
-        let tagLines = try #require(jobs["tag-contract-version"])
+        let tagLines = try tagJobLines(in: jobs)
         let needsLine = try #require(
-            tagLines
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-                .first { $0.hasPrefix("needs: [") && $0.hasSuffix("]") }
+            tagLines.first { $0.hasPrefix("needs: [") && $0.hasSuffix("]") }
         )
         let inner = needsLine.dropFirst("needs: [".count).dropLast()
         let tagNeeds = inner.split(separator: ",").map {
@@ -217,29 +215,24 @@ struct ContractTaggingBehaviorTests {
 
     @Test("@task-066c B5 tagging workflow job grants contents write permission")
     func taggingJobGrantsContentsWritePermission() throws {
-        let jobs = try RepositoryFixture.parseWorkflowJobBlocks()
-        let tagLines = try #require(jobs["tag-contract-version"])
-        let hasContentsWrite =
-            tagLines
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .contains("contents: write")
-        #expect(hasContentsWrite)
+        let tagLines = try tagJobLines()
+        #expect(tagLines.contains("contents: write"))
     }
 
-    @Test("@task-066c B5 tagging job runs on green main push when policy-approval skips")
-    func taggingJobConditionRunsOnGreenMainPush() throws {
-        let jobs = try RepositoryFixture.parseWorkflowJobBlocks()
-        let tagLines = try #require(jobs["tag-contract-version"])
-        let conditionLine = try #require(
-            tagLines
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-                .first { $0.hasPrefix("if:") }
-        )
-
+    @Test("@task-066c B5 tagging job workflow condition matches non-cancelled main push")
+    func taggingJobConditionMatchesMainPushGuard() throws {
+        let tagLines = try tagJobLines()
+        let conditionLine = try #require(tagLines.first { $0.hasPrefix("if:") })
         let expectedCondition =
             "if: ${{ !cancelled() && needs.ci-gate.result == 'success' "
             + "&& github.event_name == 'push' && github.ref == 'refs/heads/main' }}"
         #expect(conditionLine == expectedCondition)
+    }
+
+    private func tagJobLines(in jobs: [String: [String]]? = nil) throws -> [String] {
+        let resolvedJobs = try jobs ?? RepositoryFixture.parseWorkflowJobBlocks()
+        let lines = try #require(resolvedJobs["tag-contract-version"])
+        return lines.map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
     @Test("@task-066c B5 multi-commit rebase merge raising contract/VERSION still tags MAJOR")
