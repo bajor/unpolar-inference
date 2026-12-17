@@ -179,25 +179,41 @@ class InferenceToolsUnitTests(unittest.TestCase):
                     check_swift_purity_source("Sources/DecisionContract/A.swift", source), []
                 )
 
-    def test_pure01_lexer_preserves_sync_after_raw_string_and_regex_literals(self) -> None:
-        """@task-066c B2/A2 PURE-01 lexer keeps sync across raw strings and Swift regex literals."""
+    def test_pure01_lexer_preserves_sync_after_raw_string_and_extended_regex_literals(
+        self,
+    ) -> None:
+        """@task-066c B2/A2 PURE-01 lexer keeps sync across raw strings and extended regexes."""
         cases = (
-            ('let s = #"a"b"#\nimport Foundation\n', "'Foundation'"),
-            ('let r = #/"/#\nimport Foundation\nlet q = #/"/#\n', "'Foundation'"),
-            ("let r = /a\\//; import Foundation\n", "'Foundation'"),
-            ('func f() -> Any { return /"/ }\nimport Foundation\n', "'Foundation'"),
-            ('let t = (unsafe /"/, print(1), /"/)\n', "print"),
-            ('let a = ~/"/; print(1); let b = ~/"/\n', "print"),
-            ('let t = (!/"/, Int.random(in: 1...6), !/"/)\n', ".random"),
-            ('let m = try? /"/.firstMatch(in: String(Int.random(in: 1...6))) // "\n', ".random"),
-            ('let m = try! /"/.firstMatch(in: String(Int.random(in: 1...6))) // "\n', ".random"),
+            'let s = #"a"b"#\nimport Foundation\n',
+            'let r = #/"/#\nimport Foundation\nlet q = #/"/#\n',
         )
-        for source, expected in cases:
+        for source in cases:
             with self.subTest(source=source.strip()):
                 errors = check_swift_purity_source("Sources/DecisionContract/A.swift", source)
                 self.assertTrue(
-                    any("PURE-01" in err and expected in err for err in errors),
-                    msg=f"Expected PURE-01 mentioning {expected!r}, got {errors}",
+                    any("PURE-01" in err and "'Foundation'" in err for err in errors),
+                    msg=f"Expected PURE-01 mentioning 'Foundation', got {errors}",
+                )
+
+    def test_pure01_lexer_fails_closed_on_bare_regex_literals(self) -> None:
+        """@task-066c B2/A2 PURE-01 forbids bare /.../ regex literals in pure core fail-closed."""
+        cases = (
+            "let r = /a\\//; import Foundation\n",
+            'func f() -> Any { return /"/ }\nimport Foundation\n',
+            'let t = (unsafe /"/, print(1), /"/)\n',
+            'let a = ~/"/; print(1); let b = ~/"/\n',
+            'let m = try? /"/.firstMatch(in: String(Int.random(in: 1...6))) // "\n',
+            'let m = try! /"/.firstMatch(in: String(Int.random(in: 1...6))) // "\n',
+            'let a = /\\Q[\\E"""/\nimport Foundation\nlet b = /\\Q[\\E"""/\n',
+            'let a = /[a[b])"""]/\nimport Foundation\nlet b = /[a[b])"""]/\n',
+            'let a = /\\Q(\\E"""/\nimport Foundation\nlet b = /\\Q(\\E"""/\n',
+        )
+        for source in cases:
+            with self.subTest(source=source.strip()):
+                errors = check_swift_purity_source("Sources/DecisionContract/A.swift", source)
+                self.assertTrue(
+                    any("PURE-01" in err and "fail-closed" in err for err in errors),
+                    msg=f"Expected PURE-01 fail-closed bare-regex error, got {errors}",
                 )
 
     def test_pure01_lexer_does_not_misclassify_division_or_operators_as_bare_regex(self) -> None:
@@ -215,6 +231,10 @@ class InferenceToolsUnitTests(unittest.TestCase):
                 self.assertTrue(
                     any("PURE-01" in err and ".random" in err for err in errors),
                     msg=f"Expected PURE-01 mentioning '.random', got {errors}",
+                )
+                self.assertFalse(
+                    any("bare '/.../'" in err for err in errors),
+                    msg=f"Unexpected bare-regex false positive on division/operator: {errors}",
                 )
 
     def test_pure01_lexer_fails_closed_on_unclosed_literals_and_comments(self) -> None:

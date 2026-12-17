@@ -138,6 +138,7 @@ SWIFT_REGEX_PREFIX_KEYWORDS = frozenset(
 SWIFT_OPERATOR_CHARS = frozenset("+-=!%&|^~<>.*?/")
 SWIFT_REGEX_OPEN_PRECEDERS = frozenset(" \t\n\r([{,;:")
 SWIFT_NON_REGEX_PRECEDERS = frozenset(')]}"`')
+SWIFT_NON_BARE_REGEX_NEXT = frozenset("/* \t\n\r)]},;")
 
 
 def _can_start_bare_regex(text: str, pos: int) -> bool:
@@ -180,45 +181,6 @@ def _can_start_bare_regex(text: str, pos: int) -> bool:
             k -= 1
         return text[k + 1 : j + 1] in SWIFT_REGEX_PREFIX_KEYWORDS
     return True
-
-
-def _consume_bare_regex(text: str, pos: int) -> tuple[str, int] | None:
-    """Blank a single-line Swift bare regex literal (/.../) at pos, or return None."""
-    n = len(text)
-    if pos + 1 >= n or text[pos] != "/" or text[pos + 1] in ("/", "*", " ", "\t", "\n", "\r"):
-        return None
-    if not _can_start_bare_regex(text, pos):
-        return None
-    i = pos + 1
-    paren_depth = 0
-    in_char_class = False
-    last_escaped = False
-    while i < n and text[i] != "\n":
-        ch = text[i]
-        if ch == "\\" and i + 1 < n and text[i + 1] != "\n":
-            i += 2
-            last_escaped = True
-            continue
-        if in_char_class:
-            if ch == "]":
-                in_char_class = False
-        elif ch == "[":
-            in_char_class = True
-        elif ch == "(":
-            paren_depth += 1
-        elif ch == ")":
-            if paren_depth == 0:
-                return None
-            paren_depth -= 1
-        elif ch == "/":
-            if paren_depth != 0:
-                return None
-            if i > pos + 1 and text[i - 1] in (" ", "\t") and not last_escaped:
-                return None
-            return "/" + (" " * (i - pos - 1)) + "/", i + 1
-        last_escaped = False
-        i += 1
-    return None
 
 
 @dataclass
@@ -305,9 +267,16 @@ def _strip_swift_comments_and_strings(text: str) -> tuple[str, str | None]:
             out.append(text[i : i + consumed])
             string_stack.append(_SwiftStringFrame(quote_delim=quote_delim, raw_hashes=raw_hashes))
             i += consumed
-        elif ch == "/" and (bare := _consume_bare_regex(text, i)) is not None:
-            out.append(bare[0])
-            i = bare[1]
+        elif (
+            ch == "/"
+            and i + 1 < n
+            and text[i + 1] not in SWIFT_NON_BARE_REGEX_NEXT
+            and _can_start_bare_regex(text, i)
+        ):
+            return (
+                "".join(out),
+                "bare '/.../' regex literal is forbidden in pure core; use '#/.../#'",
+            )
         elif string_stack and ch == "(":
             string_stack[-1].interp_paren_depth += 1
             out.append(ch)
