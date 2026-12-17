@@ -31,13 +31,12 @@ INITIALIZED_PERF_MARKERS: tuple[str, ...] = (
     "docs/measurements",
 )
 EXCLUDED_PREFIXES: tuple[str, ...] = ("Sources/", "Tests/", "tools/tests/", ".agents/", ".claude/")
-EXCLUDED_FILES: frozenset[str] = frozenset({"Package.swift"})
 LLAMA_ALWAYS_FLAG_SUFFIXES: frozenset[str] = frozenset({".cmake", ".xcconfig", ".pin"})
 LLAMA_CONFIG_SCRIPT_SUFFIXES: frozenset[str] = frozenset({".sh", ".json", ".yaml", ".yml", ".lock"})
 LLAMA_PIN_NAME_TOKENS: tuple[str, ...] = ("pin", "flag", "build", "xcframework", "version")
 
 INFERENCE_FILE_LINK_RE = re.compile(
-    r"https://github\.com/bajor/unpolar-inference/blob/main/([^\"#?\s<>]+)"
+    r"https://github\.com/bajor/unpolar-inference/(?:blob|tree)/main/([^\"#?\s<>]+)"
 )
 LEGACY_FORGE_PREFIX = "https://entire.com/" + "et/" + "unpolar/"
 LEGACY_LINK_RE = re.compile(re.escape(LEGACY_FORGE_PREFIX), re.IGNORECASE)
@@ -264,7 +263,7 @@ def _pattern_matches(norm: str, pattern: str) -> bool:
 
 
 def _is_excluded_path(norm: str) -> bool:
-    return norm in EXCLUDED_FILES or norm.startswith(EXCLUDED_PREFIXES)
+    return norm.startswith(EXCLUDED_PREFIXES)
 
 
 def _is_llama_pin_or_flags_path(norm: str) -> bool:
@@ -552,7 +551,8 @@ def _check_progress_records(repo_root: Path, perf_root: Path, progress: dict[str
         if not isinstance(raw_rec, str) or not raw_rec.strip():
             errors.append(f"{perf_root.name}/data/progress.json: step `{step.get('id', idx)}` has invalid `record`")
             continue
-        match = INFERENCE_FILE_LINK_RE.fullmatch(raw_rec.strip().split("#", 1)[0])
+        clean_rec = raw_rec.strip().split("#", 1)[0].split("?", 1)[0]
+        match = INFERENCE_FILE_LINK_RE.fullmatch(clean_rec)
         if match is None:
             continue
         rel_part = match.group(1)
@@ -647,7 +647,7 @@ def _extract_engine_bound_mib(prof: dict[str, Any]) -> float | None:
     return None
 
 
-def _check_engine_bounds_and_ctx(
+def _check_engine_peak_bounds(
     profiles: dict[str, Any],
     perf_name: str,
     charts_data: dict[str, Any],
@@ -669,25 +669,41 @@ def _check_engine_bounds_and_ctx(
                 f"{perf_name}/data/charts.json: {label} `{bound}` MiB in contract/profiles.yaml "
                 f"exceeds published floor cap `{published_cap}` MiB (run refresh-limits / update data/progress.json)"
             )
-
-    ios_prof = profiles.get("ios-decision")
-    if isinstance(ios_prof, dict):
-        env = ios_prof.get("envelope", {})
-        if isinstance(env, dict):
-            n_ctx_node = env.get("n_ctx")
-            n_ctx = n_ctx_node.get("value") if isinstance(n_ctx_node, dict) else n_ctx_node
-            if not _is_int(n_ctx):
-                feas = env.get("feasibility")
-                n_ctx = feas.get("n_ctx") if isinstance(feas, dict) else None
-            if _is_int(n_ctx):
-                marks = charts_data.get("context-split", {}).get("marks", [])
-                mark_vals = {m.get("value") for m in marks if isinstance(m, dict)}
-                if n_ctx not in mark_vals:
-                    errors.append(
-                        f"{perf_name}/data/charts.json: context-split missing ios-decision n_ctx `{n_ctx}` "
-                        "from contract/profiles.yaml (run refresh-limits)"
-                    )
     return errors
+
+
+def _extract_ios_n_ctx(profiles: dict[str, Any]) -> int | None:
+    ios_prof = profiles.get("ios-decision")
+    env = ios_prof.get("envelope") if isinstance(ios_prof, dict) else None
+    if not isinstance(env, dict):
+        return None
+    n_ctx_node = env.get("n_ctx")
+    n_ctx = n_ctx_node.get("value") if isinstance(n_ctx_node, dict) else n_ctx_node
+    if _is_int(n_ctx):
+        return int(n_ctx)
+    feas = env.get("feasibility")
+    feas_ctx = feas.get("n_ctx") if isinstance(feas, dict) else None
+    return int(feas_ctx) if _is_int(feas_ctx) else None
+
+
+def _check_ios_n_ctx_parity(
+    profiles: dict[str, Any],
+    perf_name: str,
+    charts_data: dict[str, Any],
+) -> list[str]:
+    n_ctx = _extract_ios_n_ctx(profiles)
+    if n_ctx is None:
+        return []
+    marks = charts_data.get("context-split", {}).get("marks", [])
+    mark_vals = {m.get("value") for m in marks if isinstance(m, dict)}
+    if n_ctx in mark_vals:
+        return []
+    return [
+        (
+            f"{perf_name}/data/charts.json: context-split missing ios-decision n_ctx `{n_ctx}` "
+            "from contract/profiles.yaml (run refresh-limits)"
+        )
+    ]
 
 
 def _load_perf_parity_inputs(perf_root: Path) -> tuple[dict[str, str], dict[str, Any], list[str]]:
@@ -742,9 +758,20 @@ def check_parity(
     return [
         *errors,
         *_check_profile_citations(repo_root=repo_root, profiles_doc=profiles_doc),
-        *_check_model_artifact_caps(profiles, perf_root.name, charts_data, model_corpus),
-        *_check_runtime_version_parity(profiles, perf_root.name, texts["data/progress.json"], texts["all_src"]),
-        *_check_engine_bounds_and_ctx(profiles, perf_root.name, charts_data),
+        *_check_model_artifact_caps(
+            profiles=profiles,
+            perf_name=perf_root.name,
+            charts_data=charts_data,
+            model_corpus=model_corpus,
+        ),
+        *_check_runtime_version_parity(
+            profiles=profiles,
+            perf_name=perf_root.name,
+            progress_text=texts["data/progress.json"],
+            src_corpus=texts["all_src"],
+        ),
+        *_check_engine_peak_bounds(profiles=profiles, perf_name=perf_root.name, charts_data=charts_data),
+        *_check_ios_n_ctx_parity(profiles=profiles, perf_name=perf_root.name, charts_data=charts_data),
     ]
 
 
@@ -753,6 +780,7 @@ def _check_perf_ahead(perf_root: Path, feature_branch: bool) -> list[str]:
     if ahead.returncode != 0:
         ahead = run_cmd(cmd=["git", "rev-list", "--count", "@{u}..HEAD"], cwd=perf_root)
     if ahead.returncode != 0:
+        print(f"[site] WARN: `{perf_root}` has no `origin/main` or upstream tracking ref; skipping unpushed commit check")
         return []
     try:
         count = int(ahead.stdout.strip())

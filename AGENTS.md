@@ -116,9 +116,9 @@ same device (MODEL-05), each with its measurement record.
     `.githooks/pre-push` via `--branch-safe`, which runs strictly on `main`)
     whenever any performance-related file
     (`contract/VERSION`, `contract/profiles.yaml`, `bench/**`, `docs/measurements/**`,
-    or llama.cpp pin/build flags; excluding general `Sources/**`, `Tests/**`, and
-    `Package.swift` so routine code PRs are not blocked on public
-    `unpolar-performance` updates) changed — never pin unmerged feature-branch
+    or llama.cpp pin/build flags; excluding general `Sources/**`, `Tests/**`,
+    `tools/tests/**`, `.agents/**`, `.claude/**`, and `Package.swift` so routine
+    code PRs are not blocked on public `unpolar-performance` updates) changed — never pin unmerged feature-branch
     SHAs into `github.com/bajor/unpolar-performance`; update `unpolar-performance`
     via `refresh-limits` / `data/progress.json` immediately after merging to
     `main` and verify with strict `verify_performance_sync.py all` before pushing

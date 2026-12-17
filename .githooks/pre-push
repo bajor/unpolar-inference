@@ -15,7 +15,7 @@ GIT_COMMON_PATH="$(git rev-parse --git-common-dir)"
 if [ -n "${UNPOLAR_PROOF_DIR:-}" ]; then
   PROOF_BASE="$UNPOLAR_PROOF_DIR"
 elif [ "$GIT_DIR_PATH" != "$GIT_COMMON_PATH" ]; then
-  WORKTREE_TAG="$(basename "$REPO_ROOT" | tr -cs 'A-Za-z0-9._-' '-')"
+  WORKTREE_TAG="$(printf '%s' "$(basename "$REPO_ROOT")" | tr -cs 'A-Za-z0-9._-' '-' | sed 's/^-*//; s/-*$//')"
   PROOF_BASE="/tmp/unpolar-proof-$WORKTREE_TAG"
 else
   PROOF_BASE="/tmp"

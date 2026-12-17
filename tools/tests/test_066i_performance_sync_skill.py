@@ -390,16 +390,61 @@ class Task066iPerformanceSyncSkillTests(unittest.TestCase):
             self.assertIn("data/progress.json", res.stdout)
             self.assertIn("refresh-limits", res.stdout)
 
+    def test_parity_fails_when_engine_bound_exceeds_mem_budget_cap(self) -> None:
+        """@task-066i Deliver #1: Engine peak bound exceeding published mem-budgets cap fails parity."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=True)
+            profiles = repo / "contract/profiles.yaml"
+            profiles.write_text(
+                profiles.read_text(encoding="utf-8").replace("ledger_sum_mib: 113.66", "ledger_sum_mib: 140.0"),
+                encoding="utf-8",
+            )
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+
+            res = _run_verifier("parity", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("exceeds published floor cap", res.stdout)
+
+    def test_parity_fails_when_n_ctx_missing_from_context_split(self) -> None:
+        """@task-066i Deliver #1: ios-decision n_ctx absent from context-split marks fails parity."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=True)
+            profiles = repo / "contract/profiles.yaml"
+            profiles.write_text(
+                profiles.read_text(encoding="utf-8").replace("n_ctx: 1024", "n_ctx: 2048"),
+                encoding="utf-8",
+            )
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+
+            res = _run_verifier("parity", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("context-split missing ios-decision n_ctx", res.stdout)
+
+    def test_parity_fails_on_broken_profile_citation(self) -> None:
+        """@task-066i Deliver #1: Missing relative cites path in contract/profiles.yaml fails parity."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=True)
+            (repo / "docs/measurements/2026-12-09-fixture/index.md").unlink()
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+
+            res = _run_verifier("parity", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("broken measurement citation", res.stdout)
+
     def test_detect_excludes_general_sources_and_package_swift(self) -> None:
-        """@task-066i Deliver #1: Routine edits in Sources/**, Tests/**, and Package.swift do not trigger detect."""
+        """@task-066i Deliver #1: Edits in Sources/**, Tests/**, and Package.swift stay excluded even for llama-named files."""
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             repo = _create_inference_fixture(tmp_path, with_profiles=False)
             perf = _create_perf_fixture(tmp_path, inference_commit=None)
 
-            (repo / "Sources/DecisionContract/Stub.swift").write_text("public enum Stub { static let x = 1 }\n", encoding="utf-8")
+            (repo / "Sources/BasalRuntime").mkdir(parents=True, exist_ok=True)
+            (repo / "Sources/BasalRuntime/llama-build-flags.json").write_text("{}\n", encoding="utf-8")
             (repo / "Tests/DecisionKitTests").mkdir(parents=True, exist_ok=True)
-            (repo / "Tests/DecisionKitTests/LlamaUnitTests.swift").write_text("struct T {}\n", encoding="utf-8")
+            (repo / "Tests/DecisionKitTests/llama-flags.cmake").write_text("# test\n", encoding="utf-8")
             pkg = repo / "Package.swift"
             pkg.write_text(pkg.read_text(encoding="utf-8") + "// comment\n", encoding="utf-8")
 
@@ -420,13 +465,13 @@ class Task066iPerformanceSyncSkillTests(unittest.TestCase):
             self.assertIn("tools/llama-flags.cmake", flag_res.stdout)
 
     def test_detect_ignores_non_flag_llama_docs(self) -> None:
-        """@task-066i Deliver #1: Unrelated docs mentioning llama in filename do not trigger detect."""
+        """@task-066i Deliver #1: Docs files outside docs/measurements/ do not trigger detect even with llama-build names."""
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             repo = _create_inference_fixture(tmp_path, with_profiles=False)
             perf = _create_perf_fixture(tmp_path, inference_commit=None)
 
-            (repo / "docs/llama-notes.md").write_text("# Notes\n", encoding="utf-8")
+            (repo / "docs/llama-build.yaml").write_text("note: doc\n", encoding="utf-8")
             res = _run_verifier("detect", repo_root=repo, perf_root=perf)
             self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")
 
@@ -528,6 +573,41 @@ class Task066iPerformanceSyncSkillTests(unittest.TestCase):
             self.assertNotEqual(res.returncode, 0, res.stdout)
             self.assertIn("working tree is dirty", res.stdout)
 
+    def test_site_strict_fails_on_unpushed_perf_commit(self) -> None:
+        """@task-066i Deliver #1: Strict site check on main fails when unpolar-performance is ahead of origin/main."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+            bare_origin = tmp_path / "perf-origin.git"
+            self.assertEqual(_git(tmp_path, "init", "--bare", str(bare_origin)).returncode, 0)
+            self.assertEqual(_git(perf, "remote", "add", "origin", str(bare_origin)).returncode, 0)
+            self.assertEqual(_git(perf, "push", "-u", "origin", "main").returncode, 0)
+            (perf / "src/note.html").write_text("<p>ahead</p>\n", encoding="utf-8")
+            _commit_all(perf, "chore: unpushed perf commit")
+
+            res = _run_verifier("site", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("unpushed commit(s)", res.stdout)
+
+    def test_site_branch_safe_logs_info_on_unpushed_perf_commit(self) -> None:
+        """@task-066i Deliver #1: --branch-safe logs INFO instead of failing on unpushed perf commits on feature branches."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            self.assertEqual(_git(repo, "checkout", "-b", "r1/feature-perf").returncode, 0)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+            bare_origin = tmp_path / "perf-origin.git"
+            self.assertEqual(_git(tmp_path, "init", "--bare", str(bare_origin)).returncode, 0)
+            self.assertEqual(_git(perf, "remote", "add", "origin", str(bare_origin)).returncode, 0)
+            self.assertEqual(_git(perf, "push", "-u", "origin", "main").returncode, 0)
+            (perf / "src/note.html").write_text("<p>ahead</p>\n", encoding="utf-8")
+            _commit_all(perf, "chore: unpushed perf commit")
+
+            res = _run_verifier("site", repo_root=repo, perf_root=perf, branch_safe=True)
+            self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")
+            self.assertIn("[site] INFO:", res.stdout)
+
     def test_links_fails_on_broken_inference_file_link(self) -> None:
         """@task-066i Deliver #1: links fails when perf HTML cites a missing unpolar-inference blob path."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -542,6 +622,19 @@ class Task066iPerformanceSyncSkillTests(unittest.TestCase):
             res = _run_verifier("links", repo_root=repo, perf_root=perf)
             self.assertNotEqual(res.returncode, 0, res.stdout)
             self.assertIn("docs/missing.md", res.stdout)
+
+    def test_links_fails_on_legacy_forge_link(self) -> None:
+        """@task-066i Deliver #1: links rejects forbidden pre-GitHub Entire forge URLs (ADR-0070)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+            legacy_url = "https://entire.com/" + "et/" + "unpolar/unpolar-inference"
+            (perf / "src/model.html").write_text(f'<a href="{legacy_url}">legacy</a>\n', encoding="utf-8")
+
+            res = _run_verifier("links", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("ADR-0070", res.stdout)
 
     def test_parity_ignores_external_progress_record_prefixes(self) -> None:
         """@task-066i Deliver #1: parity ignores unpolar-performance renderer prefixes (lcpp:, eng:, arch:)."""
@@ -558,19 +651,19 @@ class Task066iPerformanceSyncSkillTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")
 
     def test_parity_fails_on_broken_inference_progress_record_url(self) -> None:
-        """@task-066i Deliver #1: parity fails when progress.json cites a missing unpolar-inference blob URL."""
+        """@task-066i Deliver #1: parity fails when progress.json cites a missing unpolar-inference blob/tree URL."""
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             repo = _create_inference_fixture(tmp_path, with_profiles=True)
             perf = _create_perf_fixture(
                 tmp_path,
                 inference_commit=None,
-                progress_record="https://github.com/bajor/unpolar-inference/blob/main/docs/measurements/missing/index.md",
+                progress_record="https://github.com/bajor/unpolar-inference/tree/main/docs/measurements/missing?plain=1",
             )
 
             res = _run_verifier("parity", repo_root=repo, perf_root=perf)
             self.assertNotEqual(res.returncode, 0, res.stdout)
-            self.assertIn("docs/measurements/missing/index.md", res.stdout)
+            self.assertIn("docs/measurements/missing", res.stdout)
             self.assertIn("data/progress.json", res.stdout)
 
     def test_parity_reports_invalid_charts_json_without_traceback(self) -> None:
