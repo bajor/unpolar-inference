@@ -165,7 +165,15 @@ def _can_start_bare_regex(text: str, pos: int) -> bool:
         op_start = j
         while op_start > 0 and text[op_start - 1] in SWIFT_OPERATOR_CHARS:
             op_start -= 1
-        return op_start == 0 or text[op_start - 1] in SWIFT_REGEX_OPEN_PRECEDERS
+        if op_start == 0 or text[op_start - 1] in SWIFT_REGEX_OPEN_PRECEDERS:
+            return True
+        is_try_prefix = (
+            text[op_start : j + 1] in ("?", "!")
+            and op_start >= 3
+            and text[op_start - 3 : op_start] == "try"
+            and (op_start == 3 or not (text[op_start - 4].isalnum() or text[op_start - 4] == "_"))
+        )
+        return is_try_prefix
     if text[j].isalnum() or text[j] == "_":
         k = j
         while k >= 0 and (text[k].isalnum() or text[k] == "_"):
@@ -182,12 +190,33 @@ def _consume_bare_regex(text: str, pos: int) -> tuple[str, int] | None:
     if not _can_start_bare_regex(text, pos):
         return None
     i = pos + 1
+    paren_depth = 0
+    in_char_class = False
+    last_escaped = False
     while i < n and text[i] != "\n":
-        if text[i] == "\\" and i + 1 < n and text[i + 1] != "\n":
+        ch = text[i]
+        if ch == "\\" and i + 1 < n and text[i + 1] != "\n":
             i += 2
+            last_escaped = True
             continue
-        if text[i] == "/":
+        if in_char_class:
+            if ch == "]":
+                in_char_class = False
+        elif ch == "[":
+            in_char_class = True
+        elif ch == "(":
+            paren_depth += 1
+        elif ch == ")":
+            if paren_depth == 0:
+                return None
+            paren_depth -= 1
+        elif ch == "/":
+            if paren_depth != 0:
+                return None
+            if i > pos + 1 and text[i - 1] in (" ", "\t") and not last_escaped:
+                return None
             return "/" + (" " * (i - pos - 1)) + "/", i + 1
+        last_escaped = False
         i += 1
     return None
 
