@@ -52,7 +52,7 @@ IMPURE_API_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("SuspendingClock", re.compile(r"\bSuspendingClock\b")),
     (".continuous", re.compile(r"(?<![A-Za-z0-9_])\.continuous\b")),
     (".suspending", re.compile(r"(?<![A-Za-z0-9_])\.suspending\b")),
-    ("Task.sleep", re.compile(r"\bTask\.sleep\b")),
+    (".sleep", re.compile(r"\.sleep\b")),
     ("ProcessInfo", re.compile(r"\bProcessInfo\b")),
     ("systemUptime", re.compile(r"\bsystemUptime\b")),
     ("UUID()", re.compile(r"\bUUID(?:\s*\(|\.init\s*\()")),
@@ -89,6 +89,51 @@ def _match_swift_string_open(text: str, pos: int) -> tuple[int, str, int] | None
     return None
 
 
+def _match_extended_regex_open(text: str, pos: int) -> int | None:
+    """Return hash count if a Swift extended regex literal (#+/) opens at pos."""
+    n = len(text)
+    hashes = 0
+    while pos + hashes < n and text[pos + hashes] == "#":
+        hashes += 1
+    if hashes > 0 and pos + hashes < n and text[pos + hashes] == "/":
+        return hashes
+    return None
+
+
+def _consume_extended_regex(text: str, pos: int, hashes: int) -> tuple[str, int, bool]:
+    """Blank a Swift #+.../#+ regex literal, returning (blanked, next_pos, closed)."""
+    open_len = hashes + 1
+    close_token = "/" + ("#" * hashes)
+    end = text.find(close_token, pos + open_len)
+    if end == -1:
+        rest = text[pos:]
+        return "".join("\n" if ch == "\n" else " " for ch in rest), len(text), False
+    close_end = end + len(close_token)
+    interior = "".join("\n" if ch == "\n" else " " for ch in text[pos + open_len : end])
+    return text[pos : pos + open_len] + interior + close_token, close_end, True
+
+
+def _consume_bare_regex(text: str, pos: int) -> tuple[str, int] | None:
+    """Blank a single-line Swift bare regex literal (/.../) at pos, or return None."""
+    n = len(text)
+    if pos + 1 >= n or text[pos] != "/" or text[pos + 1] in ("/", "*", " ", "\t", "\n", "\r"):
+        return None
+    j = pos - 1
+    while j >= 0 and text[j] in (" ", "\t"):
+        j -= 1
+    if j >= 0 and (text[j].isalnum() or text[j] in ("_", ")", "]", "`")):
+        return None
+    i = pos + 1
+    while i < n and text[i] != "\n":
+        if text[i] == "\\" and i + 1 < n and text[i + 1] != "\n":
+            i += 2
+            continue
+        if text[i] == "/":
+            return "/" + (" " * (i - pos - 1)) + "/", i + 1
+        i += 1
+    return None
+
+
 @dataclass
 class _SwiftStringFrame:
     quote_delim: str
@@ -96,8 +141,33 @@ class _SwiftStringFrame:
     interp_paren_depth: int = 0
 
 
-def _strip_swift_comments_and_strings(text: str) -> str:
-    """Blank Swift comments and non-interpolated string text while preserving code and newlines."""
+def _advance_string_interior(
+    text: str, i: int, string_stack: list[_SwiftStringFrame], out: list[str]
+) -> int:
+    """Advance one token inside a Swift string literal, returning the next index."""
+    frame = string_stack[-1]
+    interp_open = "\\" + ("#" * frame.raw_hashes) + "("
+    escape_prefix = "\\" + ("#" * frame.raw_hashes)
+    close_token = frame.quote_delim + ("#" * frame.raw_hashes)
+
+    if text.startswith(interp_open, i):
+        out.append(" " * len(interp_open))
+        frame.interp_paren_depth = 1
+        return i + len(interp_open)
+    if text.startswith(escape_prefix, i) and i + len(escape_prefix) < len(text):
+        step = len(escape_prefix) + 1
+        out.extend("\n" if text[idx] == "\n" else " " for idx in range(i, i + step))
+        return i + step
+    if text.startswith(close_token, i):
+        out.append(close_token)
+        string_stack.pop()
+        return i + len(close_token)
+    out.append("\n" if text[i] == "\n" else " ")
+    return i + 1
+
+
+def _strip_swift_comments_and_strings(text: str) -> tuple[str, str | None]:
+    """Blank Swift comments, regex literals, and non-interpolated string text; fail closed on EOF."""
     out: list[str] = []
     i = 0
     n = len(text)
@@ -120,33 +190,9 @@ def _strip_swift_comments_and_strings(text: str) -> str:
             else:
                 out.append("\n" if ch == "\n" else " ")
                 i += 1
-            continue
-
-        if string_stack and string_stack[-1].interp_paren_depth == 0:
-            frame = string_stack[-1]
-            interp_open = "\\" + ("#" * frame.raw_hashes) + "("
-            escape_prefix = "\\" + ("#" * frame.raw_hashes)
-            close_token = frame.quote_delim + ("#" * frame.raw_hashes)
-
-            if text.startswith(interp_open, i):
-                out.append(" " * len(interp_open))
-                frame.interp_paren_depth = 1
-                i += len(interp_open)
-            elif text.startswith(escape_prefix, i) and i + len(escape_prefix) < n:
-                step = len(escape_prefix) + 1
-                for idx in range(i, i + step):
-                    out.append("\n" if text[idx] == "\n" else " ")
-                i += step
-            elif text.startswith(close_token, i):
-                out.append(close_token)
-                string_stack.pop()
-                i += len(close_token)
-            else:
-                out.append("\n" if ch == "\n" else " ")
-                i += 1
-            continue
-
-        if ch == "/" and nxt == "/":
+        elif string_stack and string_stack[-1].interp_paren_depth == 0:
+            i = _advance_string_interior(text, i, string_stack, out)
+        elif ch == "/" and nxt == "/":
             while i < n and text[i] != "\n":
                 out.append(" ")
                 i += 1
@@ -154,11 +200,19 @@ def _strip_swift_comments_and_strings(text: str) -> str:
             block_depth = 1
             out.append("  ")
             i += 2
+        elif (regex_hashes := _match_extended_regex_open(text, i)) is not None:
+            blanked, i, closed = _consume_extended_regex(text, i, regex_hashes)
+            out.append(blanked)
+            if not closed:
+                return "".join(out), "unclosed extended regex literal"
         elif (opened := _match_swift_string_open(text, i)) is not None:
             consumed, quote_delim, raw_hashes = opened
             out.append(text[i : i + consumed])
             string_stack.append(_SwiftStringFrame(quote_delim=quote_delim, raw_hashes=raw_hashes))
             i += consumed
+        elif ch == "/" and (bare := _consume_bare_regex(text, i)) is not None:
+            out.append(bare[0])
+            i = bare[1]
         elif string_stack and ch == "(":
             string_stack[-1].interp_paren_depth += 1
             out.append(ch)
@@ -170,7 +224,12 @@ def _strip_swift_comments_and_strings(text: str) -> str:
         else:
             out.append(ch)
             i += 1
-    return "".join(out)
+
+    if block_depth > 0:
+        return "".join(out), "unclosed block comment"
+    if string_stack:
+        return "".join(out), "unclosed string literal or interpolation"
+    return "".join(out), None
 
 
 SHEBANG_INTERPRETER_RE = re.compile(
@@ -250,8 +309,10 @@ def check_swift_purity_source(rel_path: str, text: str) -> list[str]:
     if allowed_imports is None:
         return []
 
-    stripped = _strip_swift_comments_and_strings(text)
+    stripped, lexer_err = _strip_swift_comments_and_strings(text)
     errors: list[str] = []
+    if lexer_err is not None:
+        errors.append(f"PURE-01: {rel_path}: {lexer_err} (fail-closed)")
 
     for match in SWIFT_IMPORT_DECL_RE.finditer(stripped):
         module_name = match.group(1).strip("`")
