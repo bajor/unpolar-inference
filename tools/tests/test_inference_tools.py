@@ -179,26 +179,40 @@ class InferenceToolsUnitTests(unittest.TestCase):
                     check_swift_purity_source("Sources/DecisionContract/A.swift", source), []
                 )
 
-    def test_pure01_lexer_prevents_raw_string_regex_and_unclosed_literal_bypass(self) -> None:
-        """@task-066c B2/A2 PURE-01 lexer keeps sync across raw strings/regexes and fails closed."""
+    def test_pure01_lexer_preserves_sync_after_raw_string_and_regex_literals(self) -> None:
+        """@task-066c B2/A2 PURE-01 lexer keeps sync across raw strings and Swift regex literals."""
         cases = (
-            ('let s = #"a"b"#\nimport Foundation\n', "'Foundation'"),
-            ('let r = #/"/#\nimport Foundation\nlet q = #/"/#\n', "'Foundation'"),
-            ("let r = /a\\//; import Foundation\n", "'Foundation'"),
-            ('let s = "unterminated\n', "fail-closed"),
-            ("/* unterminated comment\n", "fail-closed"),
-            ("let r = #/unterminated\n", "fail-closed"),
+            'let s = #"a"b"#\nimport Foundation\n',
+            'let r = #/"/#\nimport Foundation\nlet q = #/"/#\n',
+            "let r = /a\\//; import Foundation\n",
+            'func f() -> Any { return /"/ }\nimport Foundation\n',
         )
-        for source, expected in cases:
+        for source in cases:
             with self.subTest(source=source.strip()):
                 errors = check_swift_purity_source("Sources/DecisionContract/A.swift", source)
                 self.assertTrue(
-                    any("PURE-01" in err and expected in err for err in errors),
-                    msg=f"Expected PURE-01 mentioning {expected!r}, got {errors}",
+                    any("PURE-01" in err and "'Foundation'" in err for err in errors),
+                    msg=f"Expected PURE-01 mentioning 'Foundation', got {errors}",
+                )
+
+    def test_pure01_lexer_fails_closed_on_unclosed_literals_and_comments(self) -> None:
+        """@task-066c B2/A2 PURE-01 lexer fails closed on unclosed strings, comments, and regexes."""
+        cases = (
+            'let s = "unterminated\n',
+            'let s = "spans\nnext line"\n',
+            "/* unterminated comment\n",
+            "let r = #/unterminated\n",
+        )
+        for source in cases:
+            with self.subTest(source=source.strip()):
+                errors = check_swift_purity_source("Sources/DecisionContract/A.swift", source)
+                self.assertTrue(
+                    any("PURE-01" in err and "fail-closed" in err for err in errors),
+                    msg=f"Expected PURE-01 fail-closed error, got {errors}",
                 )
 
     def test_pure01_rejects_impure_stdlib_and_clock_apis(self) -> None:
-        """@task-066c B2/A2 PURE-01 rejects clock, randomness, IO, and interpolated stdlib APIs."""
+        """@task-066c B2/A2 PURE-01 rejects clock, randomness, IO, and unapplied impure APIs."""
         cases = (
             ("let t = Date()\n", "Date()"),
             ("let t = Date.init()\n", "Date()"),
@@ -211,21 +225,35 @@ class InferenceToolsUnitTests(unittest.TestCase):
             ("let p = ProcessInfo.processInfo\n", "ProcessInfo"),
             ("let u = info.systemUptime\n", "systemUptime"),
             ("let id = UUID.init()\n", "UUID()"),
-            ("let x = [1, 2].randomElement()\n", ".randomElement()"),
-            ("let y = [1, 2].shuffled()\n", ".shuffled()"),
-            ("var z = [1, 2]; z.shuffle()\n", ".shuffle()"),
+            ("let r: (ClosedRange<Int>) -> Int = Int.random\n", ".random"),
+            ("let x = [1, 2].randomElement()\n", ".randomElement"),
+            ("let y = [1, 2].shuffled()\n", ".shuffled"),
+            ("var z = [1, 2]; z.shuffle()\n", ".shuffle"),
             ("let proc = Process.init()\n", "Process()"),
             ("let args = CommandLine.arguments\n", "CommandLine"),
             ('let s = try? String(contentsOfFile: "/tmp/a")\n', "contentsOf:"),
             ("let s = try? String(contentsOfURL: url)\n", "contentsOf:"),
-            ("let line = readLine()\n", "readLine()"),
-            ("dump(value)\n", "dump()"),
+            ("let line = readLine\n", "readLine"),
+            ("let d = dump\n", "dump"),
+            ("let p = print\n", "print"),
             ('@_silgen_name("clock_gettime") func cg() -> Int\n', "@_silgen_name"),
             ('@_extern(c, "clock_gettime") func cg() -> Int\n', "@_extern"),
-            ('let s = "\\(Int.random(in: 0...9))"\n', ".random()"),
+        )
+        for source, expected_api in cases:
+            with self.subTest(api=expected_api, source=source.strip()):
+                errors = check_swift_purity_source("Sources/DecisionContract/A.swift", source)
+                self.assertTrue(
+                    any("PURE-01" in err and expected_api in err for err in errors),
+                    msg=f"Expected PURE-01 mentioning {expected_api!r}, got {errors}",
+                )
+
+    def test_pure01_scans_executable_code_inside_string_interpolations(self) -> None:
+        """@task-066c B2/A2 PURE-01 lexer scans executable code inside Swift string interpolations."""
+        cases = (
+            ('let s = "\\(Int.random(in: 0...9))"\n', ".random"),
             ('let s = "\\(ContinuousClock.now)"\n', "ContinuousClock"),
             ('let s = """\n\\(CommandLine.arguments)\n"""\n', "CommandLine"),
-            ('let s = #"raw \\#(print(1))"#\n', "print()"),
+            ('let s = #"raw \\#(print(1))"#\n', "print"),
         )
         for source, expected_api in cases:
             with self.subTest(api=expected_api, source=source.strip()):
