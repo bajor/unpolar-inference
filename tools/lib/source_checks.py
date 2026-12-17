@@ -136,6 +136,42 @@ SWIFT_REGEX_PREFIX_KEYWORDS = frozenset(
     }
 )
 SWIFT_OPERATOR_CHARS = frozenset("+-=!%&|^~<>.*?/")
+SWIFT_REGEX_OPEN_PRECEDERS = frozenset(" \t\n\r([{,;:")
+SWIFT_NON_REGEX_PRECEDERS = frozenset(')]}"`')
+
+
+def _can_start_bare_regex(text: str, pos: int) -> bool:
+    """Apply Swift SE-0354 left-bound rules to check if '/' at pos can open a bare regex."""
+    if pos == 0:
+        return True
+    prev = text[pos - 1]
+    if prev in SWIFT_OPERATOR_CHARS:
+        op_start = pos - 1
+        while op_start > 0 and text[op_start - 1] in SWIFT_OPERATOR_CHARS:
+            op_start -= 1
+        return op_start == 0 or text[op_start - 1] in SWIFT_REGEX_OPEN_PRECEDERS
+    if prev in ("(", "[", "{", ",", ";", ":", "\n", "\r"):
+        return True
+    if prev not in (" ", "\t"):
+        return False
+    j = pos - 1
+    while j >= 0 and text[j] in (" ", "\t"):
+        j -= 1
+    if j < 0:
+        return True
+    if text[j] in SWIFT_NON_REGEX_PRECEDERS:
+        return False
+    if text[j] in SWIFT_OPERATOR_CHARS:
+        op_start = j
+        while op_start > 0 and text[op_start - 1] in SWIFT_OPERATOR_CHARS:
+            op_start -= 1
+        return op_start == 0 or text[op_start - 1] in SWIFT_REGEX_OPEN_PRECEDERS
+    if text[j].isalnum() or text[j] == "_":
+        k = j
+        while k >= 0 and (text[k].isalnum() or text[k] == "_"):
+            k -= 1
+        return text[k + 1 : j + 1] in SWIFT_REGEX_PREFIX_KEYWORDS
+    return True
 
 
 def _consume_bare_regex(text: str, pos: int) -> tuple[str, int] | None:
@@ -143,20 +179,8 @@ def _consume_bare_regex(text: str, pos: int) -> tuple[str, int] | None:
     n = len(text)
     if pos + 1 >= n or text[pos] != "/" or text[pos + 1] in ("/", "*", " ", "\t", "\n", "\r"):
         return None
-    if pos > 0 and text[pos - 1] in SWIFT_OPERATOR_CHARS:
+    if not _can_start_bare_regex(text, pos):
         return None
-    j = pos - 1
-    while j >= 0 and text[j] in (" ", "\t"):
-        j -= 1
-    if j >= 0 and text[j] in (")", "]", "`"):
-        return None
-    if j >= 0 and (text[j].isalnum() or text[j] == "_"):
-        k = j
-        while k >= 0 and (text[k].isalnum() or text[k] == "_"):
-            k -= 1
-        word = text[k + 1 : j + 1]
-        if word not in SWIFT_REGEX_PREFIX_KEYWORDS:
-            return None
     i = pos + 1
     while i < n and text[i] != "\n":
         if text[i] == "\\" and i + 1 < n and text[i + 1] != "\n":
