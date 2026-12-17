@@ -10,7 +10,7 @@ from pathlib import Path
 
 from lib.governance_checks import check_open_source
 from lib.policy_and_release import run_plan, run_policy_gate
-from lib.source_checks import is_included_swift_path
+from lib.source_checks import check_purity, is_included_swift_path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -134,6 +134,33 @@ class InferenceToolsUnitTests(unittest.TestCase):
             self.assertIn(".github/workflows/ci.yml", output)
         finally:
             shutil.rmtree(repo, ignore_errors=True)
+
+    def test_pure01_rejects_swift6_access_imports_llama_and_init_bypass(self) -> None:
+        """@task-066c B2/A2 PURE-01 rejects access-level/attributed imports, llama, Date.init(), and IO."""
+        cases = (
+            ("internal import Foundation\n", "Foundation"),
+            ("@preconcurrency import llama\n", "llama"),
+            ("public import struct Foundation.Date\n", "Foundation"),
+            ("let t = Date.init().timeIntervalSince1970\n", "Date()"),
+            ("let u = ProcessInfo.processInfo.systemUptime\n", "ProcessInfo"),
+            ("let x = [1, 2].randomElement()\n", ".randomElement()"),
+            ("let y = [1, 2].shuffled()\n", ".shuffled()"),
+            ("let s = try? String(contentsOfFile: \"/tmp/a\")\n", "contentsOf:"),
+        )
+        for snippet, expected in cases:
+            repo = _init_temp_repo()
+            try:
+                rel = "Sources/DecisionContract/BypassProbe.swift"
+                target = repo / rel
+                target.write_text(snippet, encoding="utf-8")
+                subprocess.run(["git", "add", rel], cwd=repo, check=True, capture_output=True)
+                errors = check_purity(repo, staged=True)
+                self.assertTrue(
+                    any("PURE-01" in err and expected in err for err in errors),
+                    msg=f"Expected PURE-01 mentioning {expected!r} for {snippet!r}, got {errors}",
+                )
+            finally:
+                shutil.rmtree(repo, ignore_errors=True)
 
 
 if __name__ == "__main__":

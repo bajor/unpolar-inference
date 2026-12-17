@@ -199,77 +199,47 @@ struct ContractTaggingBehaviorTests {
 
     @Test("@task-066c B5 tagging workflow job depends only on local inference jobs")
     func pipelineTaggingStepHasNoAppReleaseDependency() throws {
-        let parsed = try parseWorkflowJobs()
-        let tagLines = try #require(parsed.jobs["tag-contract-version"])
-        var tagNeeds: [String] = []
-        var tagHasContentsWrite = false
-
-        for line in tagLines {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("needs: [") && trimmed.hasSuffix("]") {
-                let inner = trimmed.dropFirst("needs: [".count).dropLast()
-                tagNeeds = inner.split(separator: ",").map {
-                    $0.trimmingCharacters(in: .whitespaces)
-                }
-            } else if trimmed == "contents: write" {
-                tagHasContentsWrite = true
-            }
+        let jobs = try RepositoryFixture.parseWorkflowJobBlocks()
+        let tagLines = try #require(jobs["tag-contract-version"])
+        let needsLine = try #require(
+            tagLines
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .first { $0.hasPrefix("needs: [") && $0.hasSuffix("]") }
+        )
+        let inner = needsLine.dropFirst("needs: [".count).dropLast()
+        let tagNeeds = inner.split(separator: ",").map {
+            $0.trimmingCharacters(in: .whitespaces)
         }
 
         #expect(!tagNeeds.isEmpty)
-        #expect(Set(tagNeeds).isSubset(of: parsed.jobKeys))
-        #expect(tagHasContentsWrite)
+        #expect(Set(tagNeeds).isSubset(of: Set(jobs.keys)))
+    }
+
+    @Test("@task-066c B5 tagging workflow job grants contents write permission")
+    func taggingJobGrantsContentsWritePermission() throws {
+        let jobs = try RepositoryFixture.parseWorkflowJobBlocks()
+        let tagLines = try #require(jobs["tag-contract-version"])
+        let hasContentsWrite =
+            tagLines
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .contains("contents: write")
+        #expect(hasContentsWrite)
     }
 
     @Test("@task-066c B5 tagging job runs on green main push when policy-approval skips")
     func taggingJobConditionRunsOnGreenMainPush() throws {
-        let parsed = try parseWorkflowJobs()
-        let tagLines = try #require(parsed.jobs["tag-contract-version"])
+        let jobs = try RepositoryFixture.parseWorkflowJobBlocks()
+        let tagLines = try #require(jobs["tag-contract-version"])
         let conditionLine = try #require(
             tagLines
                 .map { $0.trimmingCharacters(in: .whitespaces) }
                 .first { $0.hasPrefix("if:") }
         )
 
-        #expect(conditionLine.contains("always()"))
-        #expect(conditionLine.contains("needs.ci-gate.result == 'success'"))
-        #expect(conditionLine.contains("github.event_name == 'push'"))
-        #expect(conditionLine.contains("github.ref == 'refs/heads/main'"))
-    }
-
-    private func parseWorkflowJobs() throws -> (jobKeys: Set<String>, jobs: [String: [String]]) {
-        let workflowURL = RepositoryFixture.repoRoot.appendingPathComponent(
-            ".github/workflows/ci.yml")
-        let workflowText = try String(contentsOf: workflowURL, encoding: .utf8)
-        let lines = workflowText.components(separatedBy: .newlines)
-
-        var jobKeys: Set<String> = []
-        var jobs: [String: [String]] = [:]
-        var inJobs = false
-        var currentJob: String?
-
-        for line in lines {
-            if line == "jobs:" {
-                inJobs = true
-                continue
-            }
-            guard inJobs else { continue }
-
-            if line.hasPrefix("  ") && !line.hasPrefix("   ") && line.hasSuffix(":") {
-                let key = String(line.dropFirst(2).dropLast())
-                if !key.hasPrefix("#") {
-                    jobKeys.insert(key)
-                    currentJob = key
-                    jobs[key] = []
-                }
-                continue
-            }
-
-            if let job = currentJob {
-                jobs[job, default: []].append(line)
-            }
-        }
-        return (jobKeys, jobs)
+        let expectedCondition =
+            "if: ${{ !cancelled() && needs.ci-gate.result == 'success' "
+            + "&& github.event_name == 'push' && github.ref == 'refs/heads/main' }}"
+        #expect(conditionLine == expectedCondition)
     }
 
     @Test("@task-066c B5 multi-commit rebase merge raising contract/VERSION still tags MAJOR")

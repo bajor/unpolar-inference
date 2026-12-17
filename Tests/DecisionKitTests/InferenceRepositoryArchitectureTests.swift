@@ -31,6 +31,32 @@ struct InferenceRepositoryArchitectureTests {
         }
     }
 
+    @Test("@task-066c A2 PURE-01 pure core targets declare zero impure dependencies")
+    func pureCoreTargetsKeepPureDependenciesOnly() throws {
+        let json = try RepositoryFixture.dumpPackageJSON()
+        let targets = try #require(json["targets"] as? [[String: Any]])
+        var depsByTarget: [String: [[String: Any]]] = [:]
+        for target in targets {
+            guard let name = target["name"] as? String,
+                let deps = target["dependencies"] as? [[String: Any]]
+            else { continue }
+            depsByTarget[name] = deps
+        }
+
+        let contractDeps = try #require(depsByTarget["DecisionContract"])
+        #expect(contractDeps.isEmpty)
+
+        let admissionDeps = try #require(depsByTarget["ModelAdmission"])
+        let admissionTargetNames = admissionDeps.compactMap { dep -> String? in
+            guard let byName = dep["byName"] as? [Any], let name = byName.first as? String else {
+                return nil
+            }
+            return name
+        }
+        #expect(admissionDeps.count == 1)
+        #expect(admissionTargetNames == ["DecisionContract"])
+    }
+
     @Test(
         "@task-066c A2 local governance stage-I gates fail naming gate and file",
         arguments: GovernanceGateViolation.allCases

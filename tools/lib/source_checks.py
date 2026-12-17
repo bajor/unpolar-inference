@@ -29,27 +29,35 @@ SUPPRESSION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 IMPURE_IMPORT_RE = re.compile(
-    r"^\s*import\s+(Foundation|Darwin|Glibc|Metal|MetalKit|CoreML|MLX|"
-    r"LlamaRuntime|LlamaReference|OSLog|os|Combine|Dispatch|Security|"
-    r"AppKit|UIKit|SwiftUI)\b"
+    r"^\s*(?:@[A-Za-z_]\w*(?:\([^)]*\))?\s+)*"
+    r"(?:(?:public|package|internal|fileprivate|private)\s+)?"
+    r"import\s+"
+    r"(?:(?:typealias|struct|class|enum|protocol|let|var|func|actor)\s+)?"
+    r"(Foundation|Darwin|Glibc|Metal|MetalKit|CoreML|MLX|"
+    r"llama|Cllama|llama_cpp|LlamaRuntime|LlamaReference|"
+    r"OSLog|os|Combine|Dispatch|Security|AppKit|UIKit|SwiftUI)\b"
 )
 
 IMPURE_API_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("Date()", re.compile(r"\bDate\s*\(")),
+    ("Date()", re.compile(r"\bDate(?:\s*\(|\.init\s*\()")),
     ("Date.now", re.compile(r"\bDate\.now\b")),
     ("CFAbsoluteTimeGetCurrent", re.compile(r"\bCFAbsoluteTimeGetCurrent\b")),
     ("CACurrentMediaTime", re.compile(r"\bCACurrentMediaTime\b")),
     ("clock_gettime", re.compile(r"\bclock_gettime\b")),
     ("ContinuousClock", re.compile(r"\bContinuousClock\b")),
     ("SuspendingClock", re.compile(r"\bSuspendingClock\b")),
-    ("UUID()", re.compile(r"\bUUID\s*\(")),
+    ("ProcessInfo", re.compile(r"\bProcessInfo\b")),
+    ("systemUptime", re.compile(r"\bsystemUptime\b")),
+    ("UUID()", re.compile(r"\bUUID(?:\s*\(|\.init\s*\()")),
     (".random()", re.compile(r"\.random\s*\(")),
+    (".randomElement()", re.compile(r"\.randomElement\s*\(")),
+    (".shuffled()", re.compile(r"\.shuffled\s*\(")),
     ("arc4random", re.compile(r"\barc4random\w*\b")),
     ("SystemRandomNumberGenerator", re.compile(r"\bSystemRandomNumberGenerator\b")),
     ("FileManager", re.compile(r"\bFileManager\b")),
     ("URLSession", re.compile(r"\bURLSession\b")),
-    ("Process()", re.compile(r"\bProcess\s*\(")),
-    ("contentsOf:", re.compile(r"\bcontentsOf\s*:")),
+    ("Process()", re.compile(r"\bProcess(?:\s*\(|\.init\s*\()")),
+    ("contentsOf:", re.compile(r"\bcontentsOf(?:File|URL)?\s*:")),
     ("print()", re.compile(r"\b(?:debugPrint|print)\s*\(")),
 )
 

@@ -128,10 +128,9 @@ struct GitHubActionsMigrationTests {
 
     @Test("@task-M05 A1 CI workflow gates Stage 2 macos-26 behind Stage 1 and protected-paths")
     func workflowDefinesFailFastStage2AndProtectedPathsGate() throws {
-        let workflowURL = RepositoryFixture.repoRoot.appendingPathComponent(
-            ".github/workflows/ci.yml")
-        let workflowText = try String(contentsOf: workflowURL, encoding: .utf8)
-        let jobs = parseWorkflowJobBlocks(workflowText)
+        let jobs = try RepositoryFixture.parseWorkflowJobBlocks().mapValues {
+            $0.joined(separator: "\n")
+        }
 
         let hygiene = try #require(jobs["hygiene"])
         #expect(
@@ -227,31 +226,6 @@ struct GitHubActionsMigrationTests {
             let parsed = try parseKeyValueFile(outFile)
             #expect(parsed["needs_maintainer_approval"] == gateCase.requiresApproval)
         }
-    }
-
-    private func parseWorkflowJobBlocks(_ text: String) -> [String: String] {
-        var blocks: [String: [String]] = [:]
-        var inJobs = false
-        var currentJob: String?
-        for line in text.components(separatedBy: .newlines) {
-            if line == "jobs:" {
-                inJobs = true
-                continue
-            }
-            guard inJobs else { continue }
-            if line.hasPrefix("  ") && !line.hasPrefix("   ") && line.hasSuffix(":") {
-                let key = String(line.dropFirst(2).dropLast())
-                if !key.hasPrefix("#") {
-                    currentJob = key
-                    blocks[key] = []
-                }
-                continue
-            }
-            if let job = currentJob {
-                blocks[job, default: []].append(line)
-            }
-        }
-        return blocks.mapValues { $0.joined(separator: "\n") }
     }
 
     private func currentHeadSha(in repo: URL) throws -> String {
