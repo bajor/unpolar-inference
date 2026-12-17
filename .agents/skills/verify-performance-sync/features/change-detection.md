@@ -18,11 +18,10 @@
   value parity without deadlocking on a freshly merged `main`.
 - **Watched-path scan with code exclusions:** matches changed paths against
   `PERF_WATCHED_PATHS` (`contract/profiles.yaml`, `contract/VERSION`,
-  `bench/**`, `docs/measurements/**`, `runtime/**`, `cmake/**`,
-  `CMakeLists.txt`, `licenses.yaml` only when the `llama-cpp` entry changes,
-  and llama.cpp pin / build flag definitions outside `docs/`: `*.cmake`,
-  `*.xcconfig`, `*.pin`, or `*.sh`/`*.json`/`*.yaml`/`*.yml`/`*.lock` files
-  naming `llama` together with `pin`/`flag`/`build`/`xcframework`/`version`).
+  `bench/**`, `docs/measurements/**`, `licenses.yaml` only when the `llama-cpp`
+  entry changes, and llama.cpp pin / build flag definitions outside `docs/`:
+  `*.cmake`, `*.xcconfig`, `*.pin`, or `*.sh`/`*.json`/`*.yaml`/`*.yml`/`*.lock`
+  files naming `llama` together with `pin`/`flag`/`build`/`xcframework`/`version`).
   Explicitly excludes general `Sources/**`, `Tests/**`, `tools/tests/**`,
   `.agents/**`, `.claude/**`, and `Package.swift` so routine code PRs are not
   blocked on public `unpolar-performance` updates.
