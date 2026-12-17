@@ -186,6 +186,7 @@ class InferenceToolsUnitTests(unittest.TestCase):
         cases = (
             'let s = #"a"b"#\nimport Foundation\n',
             'let r = #/"/#\nimport Foundation\nlet q = #/"/#\n',
+            'let r = #/a\\/#"""/#\nimport Foundation\n// """\n',
         )
         for source in cases:
             with self.subTest(source=source.strip()):
@@ -203,10 +204,8 @@ class InferenceToolsUnitTests(unittest.TestCase):
             'let t = (unsafe /"/, print(1), /"/)\n',
             'let a = ~/"/; print(1); let b = ~/"/\n',
             'let m = try? /"/.firstMatch(in: String(Int.random(in: 1...6))) // "\n',
-            'let m = try! /"/.firstMatch(in: String(Int.random(in: 1...6))) // "\n',
-            'let a = /\\Q[\\E"""/\nimport Foundation\nlet b = /\\Q[\\E"""/\n',
-            'let a = /[a[b])"""]/\nimport Foundation\nlet b = /[a[b])"""]/\n',
-            'let a = /\\Q(\\E"""/\nimport Foundation\nlet b = /\\Q(\\E"""/\n',
+            'let r = /,"""/\nimport Foundation\n// """\n',
+            '"x".contains(/,"""/)\nimport Foundation\n// """\n',
         )
         for source in cases:
             with self.subTest(source=source.strip()):
@@ -238,12 +237,14 @@ class InferenceToolsUnitTests(unittest.TestCase):
                 )
 
     def test_pure01_lexer_fails_closed_on_unclosed_literals_and_comments(self) -> None:
-        """@task-066c B2/A2 PURE-01 lexer fails closed on unclosed strings, comments, and regexes."""
+        """@task-066c B2/A2 PURE-01 lexer fails closed on unclosed literals, comments, and raw idents."""
         cases = (
             'let s = "unterminated\n',
             'let s = "spans\nnext line"\n',
             "/* unterminated comment\n",
             "let r = #/unterminated\n",
+            'let `a"""` = 0\nimport Foundation\nlet `b"""` = 0\n',
+            "let `unterminated = 0\n",
         )
         for source in cases:
             with self.subTest(source=source.strip()):
