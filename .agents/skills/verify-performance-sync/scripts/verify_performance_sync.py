@@ -35,6 +35,9 @@ INITIALIZED_PERF_MARKERS: tuple[str, ...] = (
 )
 EXCLUDED_PREFIXES: tuple[str, ...] = ("Sources/", "Tests/", "tools/tests/", ".agents/", ".claude/")
 EXCLUDED_FILES: frozenset[str] = frozenset({"Package.swift"})
+LLAMA_ALWAYS_FLAG_SUFFIXES: frozenset[str] = frozenset({".cmake", ".xcconfig", ".pin"})
+LLAMA_CONFIG_SCRIPT_SUFFIXES: frozenset[str] = frozenset({".sh", ".json", ".yaml", ".yml", ".lock"})
+LLAMA_PIN_NAME_TOKENS: tuple[str, ...] = ("pin", "flag", "build", "xcframework", "version")
 
 INFERENCE_FILE_LINK_RE = re.compile(
     r"https://github\.com/bajor/unpolar-inference/blob/main/([^\"#?\s<>]+)"
@@ -108,20 +111,25 @@ def load_yaml_text(raw: str, label: str) -> Any:
             return yaml_mod.safe_load(raw)
         except Exception as exc:
             raise RuntimeError(f"YAML parse error in {label}: {exc}") from exc
-    proc = subprocess.run(
-        [
-            "ruby",
-            "-ryaml",
-            "-rjson",
-            "-e",
-            "puts JSON.generate(YAML.safe_load(STDIN.read, aliases: true))",
-        ],
-        input=raw,
-        env=sanitized_subprocess_env(),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(
+            [
+                "ruby",
+                "-ryaml",
+                "-rjson",
+                "-e",
+                "puts JSON.generate(YAML.safe_load(STDIN.read, aliases: true))",
+            ],
+            input=raw,
+            env=sanitized_subprocess_env(),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        raise RuntimeError(
+            f"YAML parse error in {label}: failed to execute `ruby` ({exc}); install PyYAML or ruby"
+        ) from exc
     if proc.returncode != 0:
         raise RuntimeError(f"YAML parse error in {label}: {proc.stderr.strip()}")
     return json.loads(proc.stdout)
@@ -221,6 +229,12 @@ def _check_perf_checkout(perf_root: Path) -> list[str]:
     if (perf_root / "data" / "progress.json").exists():
         _, prog_errors = _validate_progress_schema(perf_root)
         errors.extend(prog_errors)
+    charts_path = perf_root / "data" / "charts.json"
+    if charts_path.exists():
+        try:
+            load_json_object(charts_path)
+        except (json.JSONDecodeError, TypeError, ValueError, OSError) as exc:
+            errors.append(f"{charts_path}: invalid JSON: {exc}")
     return errors
 
 
@@ -257,7 +271,18 @@ def _is_excluded_path(norm: str) -> bool:
 
 
 def _is_llama_pin_or_flags_path(norm: str) -> bool:
-    return "llama" in PurePosixPath(norm).name.lower()
+    if norm.startswith("docs/"):
+        return False
+    posix = PurePosixPath(norm)
+    name_lower = posix.name.lower()
+    if "llama" not in name_lower:
+        return False
+    suffix = posix.suffix.lower()
+    if suffix in LLAMA_ALWAYS_FLAG_SUFFIXES:
+        return True
+    return suffix in LLAMA_CONFIG_SCRIPT_SUFFIXES and any(
+        token in name_lower for token in LLAMA_PIN_NAME_TOKENS
+    )
 
 
 def _read_git_text(repo_root: Path, ref: str, rel_path: str) -> str | None:
@@ -373,7 +398,10 @@ def _parse_porcelain_z(stdout: str) -> set[str]:
 def _collect_changed_paths(repo_root: Path, diff_base: str | None) -> tuple[set[str], list[str]]:
     changed: set[str] = set()
     if diff_base is not None:
-        diff_proc = run_cmd(cmd=["git", "diff", "--name-only", "-z", f"{diff_base}..HEAD"], cwd=repo_root)
+        diff_proc = run_cmd(
+            cmd=["git", "diff", "--name-only", "--no-renames", "-z", f"{diff_base}..HEAD"],
+            cwd=repo_root,
+        )
         if diff_proc.returncode != 0:
             return changed, [f"git diff {diff_base}..HEAD failed: {diff_proc.stderr.strip()}"]
         changed.update(p for p in diff_proc.stdout.split("\0") if p)
@@ -676,7 +704,12 @@ def _load_perf_parity_inputs(perf_root: Path) -> tuple[dict[str, str], dict[str,
         return {}, {}, [f"missing `{p}` (run doctor first or verify UNPOLAR_PERFORMANCE_REPO)" for p in missing]
     texts = {rel: (perf_root / rel).read_text(encoding="utf-8") for rel in rel_paths}
     texts["all_src"] = "\n".join(p.read_text(encoding="utf-8") for p in sorted((perf_root / "src").glob("*.html")))
-    return texts, json.loads(texts["data/charts.json"]), []
+    charts_path = perf_root / "data" / "charts.json"
+    try:
+        charts_data = load_json_object(charts_path)
+    except (json.JSONDecodeError, TypeError, ValueError, OSError) as exc:
+        return {}, {}, [f"{charts_path}: invalid JSON: {exc}"]
+    return texts, charts_data, []
 
 
 def check_parity(

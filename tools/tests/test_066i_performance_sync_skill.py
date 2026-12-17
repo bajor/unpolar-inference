@@ -191,9 +191,10 @@ def _run_verifier(
     command: str,
     *,
     repo_root: Path,
-    perf_root: Path,
+    perf_root: Path | None,
     branch_safe: bool = False,
     evidence_dir: Path | None = None,
+    extra_env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     cmd = [
         sys.executable,
@@ -201,14 +202,17 @@ def _run_verifier(
         command,
         "--repo-root",
         str(repo_root),
-        "--perf-root",
-        str(perf_root),
     ]
+    if perf_root is not None:
+        cmd.extend(["--perf-root", str(perf_root)])
     if branch_safe:
         cmd.append("--branch-safe")
     if evidence_dir is not None:
         cmd.extend(["--evidence-dir", str(evidence_dir)])
-    return subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True, env=_clean_env(), check=False)
+    env = _clean_env()
+    if extra_env:
+        env.update(extra_env)
+    return subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True, env=env, check=False)
 
 
 class Task066iPerformanceSyncSkillTests(unittest.TestCase):
@@ -404,26 +408,62 @@ class Task066iPerformanceSyncSkillTests(unittest.TestCase):
             self.assertNotEqual(flag_res.returncode, 0, flag_res.stdout)
             self.assertIn("tools/llama-flags.cmake", flag_res.stdout)
 
-    def test_detect_filters_licenses_yaml_to_llama_cpp_entry(self) -> None:
-        """@task-066i Deliver #1: licenses.yaml triggers detect only when the llama-cpp entry changes."""
+    def test_detect_ignores_non_flag_llama_docs(self) -> None:
+        """@task-066i Deliver #1: Unrelated docs mentioning llama in filename do not trigger detect."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+
+            (repo / "docs/llama-notes.md").write_text("# Notes\n", encoding="utf-8")
+            res = _run_verifier("detect", repo_root=repo, perf_root=perf)
+            self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")
+
+    def test_detect_ignores_unrelated_licenses_yaml_edit(self) -> None:
+        """@task-066i Deliver #1: Editing a non-llama-cpp entry in licenses.yaml does not trigger detect."""
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             repo = _create_inference_fixture(tmp_path, with_profiles=False)
             perf = _create_perf_fixture(tmp_path, inference_commit=None)
             lic = repo / "licenses.yaml"
-            original = lic.read_text(encoding="utf-8")
+            lic.write_text(lic.read_text(encoding="utf-8").replace("tag: v2.8.1", "tag: v2.8.2"), encoding="utf-8")
 
-            lic.write_text(original.replace("tag: v2.8.1", "tag: v2.8.2"), encoding="utf-8")
-            unrelated = _run_verifier("detect", repo_root=repo, perf_root=perf)
-            self.assertEqual(unrelated.returncode, 0, f"{unrelated.stdout}\n{unrelated.stderr}")
+            res = _run_verifier("detect", repo_root=repo, perf_root=perf)
+            self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")
 
-            lic.write_text(original.replace("tag: b12110", "tag: b12200"), encoding="utf-8")
-            pin_res = _run_verifier("detect", repo_root=repo, perf_root=perf)
-            self.assertNotEqual(pin_res.returncode, 0, pin_res.stdout)
-            self.assertIn("licenses.yaml", pin_res.stdout)
+    def test_detect_triggers_on_llama_cpp_pin_edit_in_licenses_yaml(self) -> None:
+        """@task-066i Deliver #1: Changing the llama-cpp entry in licenses.yaml triggers detect."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+            lic = repo / "licenses.yaml"
+            lic.write_text(lic.read_text(encoding="utf-8").replace("tag: b12110", "tag: b12200"), encoding="utf-8")
+
+            res = _run_verifier("detect", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("licenses.yaml", res.stdout)
+
+    def test_detect_catches_committed_rename_out_of_watched_path(self) -> None:
+        """@task-066i Deliver #1: Committed git mv out of bench/ is caught via --no-renames."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            (repo / "bench").mkdir(exist_ok=True)
+            (repo / "bench/README.md").write_text("# Bench harness\n", encoding="utf-8")
+            base_sha = _commit_all(repo, "chore: add bench readme")
+            perf = _create_perf_fixture(tmp_path, inference_commit=base_sha)
+
+            (repo / "tools").mkdir(exist_ok=True)
+            self.assertEqual(_git(repo, "mv", "bench/README.md", "tools/bench-notes.md").returncode, 0)
+            _commit_all(repo, "refactor: move bench readme")
+
+            res = _run_verifier("detect", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("bench/README.md", res.stdout)
 
     def test_branch_safe_defers_watched_sync_on_feature_branch(self) -> None:
-        """@task-066i Deliver #1: --branch-safe defers watched sync and warns on dirty perf repo on feature branches."""
+        """@task-066i Deliver #1: --branch-safe defers watched-path sync on non-main branches."""
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             repo = _create_inference_fixture(tmp_path, with_profiles=False)
@@ -433,12 +473,95 @@ class Task066iPerformanceSyncSkillTests(unittest.TestCase):
             self.assertEqual(_git(repo, "checkout", "-b", "r1/feature-perf").returncode, 0)
             (repo / "contract").mkdir(exist_ok=True)
             (repo / "contract/profiles.yaml").write_text(PROFILES_FIXTURE_YAML, encoding="utf-8")
+
+            safe = _run_verifier("detect", repo_root=repo, perf_root=perf, branch_safe=True)
+            self.assertEqual(safe.returncode, 0, f"{safe.stdout}\n{safe.stderr}")
+            self.assertIn("deferring detect gate", safe.stdout)
+
+    def test_branch_safe_warns_dirty_perf_on_feature_branch(self) -> None:
+        """@task-066i Deliver #1: --branch-safe warns instead of failing on dirty perf tree on feature branches."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+            self.assertEqual(_git(repo, "checkout", "-b", "r1/feature-perf").returncode, 0)
             (perf / "src/dirty.tmp").write_text("wip\n", encoding="utf-8")
 
-            safe = _run_verifier("all", repo_root=repo, perf_root=perf, branch_safe=True)
+            safe = _run_verifier("site", repo_root=repo, perf_root=perf, branch_safe=True)
             self.assertEqual(safe.returncode, 0, f"{safe.stdout}\n{safe.stderr}")
             self.assertIn("[site] WARN:", safe.stdout)
-            self.assertIn("Overall: PASS (total_errors=0)", safe.stdout)
+
+    def test_branch_safe_is_strict_on_main(self) -> None:
+        """@task-066i Deliver #1: --branch-safe stays strict on main so pre-push blocks unsynced main pushes."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            base_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+            perf = _create_perf_fixture(tmp_path, inference_commit=base_sha)
+            (repo / "contract").mkdir(exist_ok=True)
+            (repo / "contract/profiles.yaml").write_text(PROFILES_FIXTURE_YAML, encoding="utf-8")
+
+            res = _run_verifier("all", repo_root=repo, perf_root=perf, branch_safe=True)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("contract/profiles.yaml", res.stdout)
+
+    def test_site_strict_fails_on_dirty_perf_repo(self) -> None:
+        """@task-066i Deliver #1: Strict site check on main fails when unpolar-performance is dirty."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+            (perf / "src/dirty.tmp").write_text("wip\n", encoding="utf-8")
+
+            res = _run_verifier("site", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("working tree is dirty", res.stdout)
+
+    def test_links_fails_on_broken_inference_file_link(self) -> None:
+        """@task-066i Deliver #1: links fails when perf HTML cites a missing unpolar-inference blob path."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+            (perf / "src/model.html").write_text(
+                '<a href="https://github.com/bajor/unpolar-inference/blob/main/docs/missing.md">bad</a>\n',
+                encoding="utf-8",
+            )
+
+            res = _run_verifier("links", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("docs/missing.md", res.stdout)
+
+    def test_parity_reports_invalid_charts_json_with_evidence(self) -> None:
+        """@task-066i Deliver #1: Invalid data/charts.json produces a clean FAIL and writes evidence."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=True)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+            evidence_dir = tmp_path / "proof"
+            (perf / "data/charts.json").write_text("{invalid json\n", encoding="utf-8")
+
+            res = _run_verifier("all", repo_root=repo, perf_root=perf, evidence_dir=evidence_dir)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("Overall: FAIL", res.stdout)
+            self.assertIn("charts.json", res.stdout)
+            self.assertTrue((evidence_dir / "report.json").is_file())
+
+    def test_env_var_discovers_perf_root(self) -> None:
+        """@task-066i Deliver #1: UNPOLAR_PERFORMANCE_REPO locates unpolar-performance without --perf-root."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+
+            res = _run_verifier(
+                "doctor",
+                repo_root=repo,
+                perf_root=None,
+                extra_env={"UNPOLAR_PERFORMANCE_REPO": str(perf)},
+            )
+            self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")
+            self.assertIn("[doctor] OK (errors=0)", res.stdout)
 
     def test_branch_safe_still_enforces_source_commit_ancestry(self) -> None:
         """@task-066i Deliver #1: --branch-safe still rejects unresolvable source_commits['unpolar-inference']."""
@@ -452,14 +575,19 @@ class Task066iPerformanceSyncSkillTests(unittest.TestCase):
             self.assertNotEqual(res.returncode, 0, res.stdout)
             self.assertIn("does not resolve", res.stdout)
 
-    def test_skill_follows_create_verification_skill_layout(self) -> None:
-        """@task-066i Deliver #1: Skill ships executable script, 6 SKILL.md sections, and 4-H2 features/*.md."""
+    def test_verifier_script_is_executable(self) -> None:
+        """@task-066i Deliver #1: verify_performance_sync.py has the user execute bit set."""
         mode = SCRIPT_PATH.stat().st_mode
         self.assertTrue(bool(mode & stat.S_IXUSR), f"{SCRIPT_PATH} must be executable")
+
+    def test_skill_md_has_required_sections(self) -> None:
+        """@task-066i Deliver #1: SKILL.md contains all six create-verification-skill sections."""
         skill_text = (REPO_ROOT / SKILL_MD_REL).read_text(encoding="utf-8")
         for section in ("## Launch", "## Doctor", "## Drive", "## Evidence", "## Cleanup", "## Helpers"):
             self.assertIn(section, skill_text)
 
+    def test_feature_docs_have_four_required_headings(self) -> None:
+        """@task-066i Deliver #1: features/*.md documents each include the four required H2 headings."""
         features_dir = REPO_ROOT / SKILL_REL_DIR / "features"
         feature_docs = [p for p in sorted(features_dir.glob("*.md")) if p.name != "README.md"]
         self.assertGreaterEqual(len(feature_docs), 3)
