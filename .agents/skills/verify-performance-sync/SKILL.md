@@ -27,12 +27,12 @@ Run from the root of `github.com/bajor/unpolar-inference` (using sibling
 - On feature branches (`HEAD != main`):
   ```sh
   python3 .agents/skills/verify-performance-sync/scripts/verify_performance_sync.py all \
-    --branch-safe --evidence-dir /tmp/verify-performance-sync-proof
+    --branch-safe --evidence-dir /tmp/verify-performance-sync-inference-proof
   ```
 - On `main` (immediately after merge, before pushing `main`):
   ```sh
   python3 .agents/skills/verify-performance-sync/scripts/verify_performance_sync.py all \
-    --evidence-dir /tmp/verify-performance-sync-proof
+    --evidence-dir /tmp/verify-performance-sync-inference-proof
   ```
 
 On non-`main` branches (`HEAD != main`), passing `--branch-safe` (runs strictly
@@ -96,7 +96,7 @@ Follow the feature map under [features/README.md](features/README.md):
    `unpolar-architecture`'s `source_commit`).
 3. Run `make build && make check`, commit, and publish/merge to `main` in
    `github.com/bajor/unpolar-performance`.
-4. Re-run strict `verify_performance_sync.py all --evidence-dir /tmp/verify-performance-sync-proof`
+4. Re-run strict `verify_performance_sync.py all --evidence-dir /tmp/verify-performance-sync-inference-proof`
    in `github.com/bajor/unpolar-inference` before pushing `main`.
 
 Before `066a`/`069a` create `contract/profiles.yaml`, `contract/VERSION`, and
@@ -105,7 +105,7 @@ Before `066a`/`069a` create `contract/profiles.yaml`, `contract/VERSION`, and
 
 ## Evidence
 
-Pass `--evidence-dir /tmp/verify-performance-sync-proof` to `all` after your
+Pass `--evidence-dir /tmp/verify-performance-sync-inference-proof` to `all` after your
 final edit. Recorded output and `<dir>/report.json` must show:
 
 - `[doctor] OK (errors=0)`
@@ -123,7 +123,7 @@ watched performance path changed) in the Entire trail body or PR description.
 This skill performs read-only checks inside `github.com/bajor/unpolar-inference`.
 If you ran disposable negative proof copies (for example under
 `/tmp/verify-perf-neg-*`), remove only the temporary copies while preserving
-`/tmp/verify-performance-sync-proof`:
+`/tmp/verify-performance-sync-inference-proof`:
 
 ```sh
 rm -rf /tmp/verify-perf-neg-inference /tmp/verify-perf-neg-perf

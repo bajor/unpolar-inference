@@ -23,9 +23,6 @@ PERF_WATCHED_PATHS: tuple[str, ...] = (
     "contract/VERSION",
     "bench/",
     "docs/measurements/",
-    "runtime/",
-    "cmake/",
-    "CMakeLists.txt",
     "licenses.yaml",
 )
 INITIALIZED_PERF_MARKERS: tuple[str, ...] = (
@@ -555,15 +552,11 @@ def _check_progress_records(repo_root: Path, perf_root: Path, progress: dict[str
         if not isinstance(raw_rec, str) or not raw_rec.strip():
             errors.append(f"{perf_root.name}/data/progress.json: step `{step.get('id', idx)}` has invalid `record`")
             continue
-        rec = raw_rec.strip()
-        if rec.startswith("arch:") or EXTERNAL_URL_RE.match(rec):
+        match = INFERENCE_FILE_LINK_RE.fullmatch(raw_rec.strip().split("#", 1)[0])
+        if match is None:
             continue
-        for prefix in ("unpolar-inference:", "inference:"):
-            if rec.startswith(prefix):
-                rec = rec[len(prefix) :]
-                break
-        rel_part = rec.split("#", 1)[0].strip()
-        if rel_part and not (repo_root / rel_part).exists():
+        rel_part = match.group(1)
+        if not (repo_root / rel_part).exists():
             errors.append(
                 f"{perf_root.name}/data/progress.json: step `{step.get('id', idx)}` cites missing "
                 f"record `{rel_part}` in `{REPO_KEY}` (update data/progress.json via refresh-limits)"

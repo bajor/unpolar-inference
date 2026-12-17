@@ -65,7 +65,7 @@ profiles:
 
 def _clean_env() -> dict[str, str]:
     env = dict(os.environ)
-    for var in SCRUBBED_GIT_ENV_VARS:
+    for var in (*SCRUBBED_GIT_ENV_VARS, "UNPOLAR_PERFORMANCE_REPO"):
         env.pop(var, None)
     return env
 
@@ -218,8 +218,20 @@ def _run_verifier(
 class Task066iPerformanceSyncSkillTests(unittest.TestCase):
     """@task-066i behavioral (B1-B2), architecture (A1), and CLI contract tests."""
 
-    def test_b1_not_yet_initialized_repo_passes_with_evidence(self) -> None:
-        """@task-066i B1: Pre-066a/069a clean repo exits 0 with not-yet-initialized and evidence."""
+    def test_b1_not_yet_initialized_repo_passes(self) -> None:
+        """@task-066i B1: Pre-066a/069a clean repo exits 0 with not-yet-initialized."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+
+            res = _run_verifier("all", repo_root=repo, perf_root=perf)
+            self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")
+            self.assertIn("not-yet-initialized", res.stdout)
+            self.assertIn("Overall: PASS (total_errors=0)", res.stdout)
+
+    def test_evidence_dir_writes_report_and_summary_on_pass(self) -> None:
+        """@task-066i Deliver #1: --evidence-dir writes report.json and summary.md on PASS."""
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             repo = _create_inference_fixture(tmp_path, with_profiles=False)
@@ -228,8 +240,6 @@ class Task066iPerformanceSyncSkillTests(unittest.TestCase):
 
             res = _run_verifier("all", repo_root=repo, perf_root=perf, evidence_dir=evidence_dir)
             self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")
-            self.assertIn("not-yet-initialized", res.stdout)
-            self.assertIn("Overall: PASS (total_errors=0)", res.stdout)
             report = json.loads((evidence_dir / "report.json").read_text(encoding="utf-8"))
             self.assertEqual(report["total_errors"], 0)
             self.assertTrue((evidence_dir / "summary.md").is_file())
@@ -311,7 +321,7 @@ class Task066iPerformanceSyncSkillTests(unittest.TestCase):
             self.assertIn("Overall: PASS (total_errors=0)", synced.stdout)
 
     def test_unseeded_main_falls_back_to_parity_without_deadlock(self) -> None:
-        """@task-066i Deliver #1: Unseeded source_commits on main with aligned parity passes without deadlocking."""
+        """@task-066i Deliver #1: Unseeded source_commits on main falls back to parity without deadlocking."""
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             repo = _create_inference_fixture(tmp_path, with_profiles=True)
@@ -319,6 +329,7 @@ class Task066iPerformanceSyncSkillTests(unittest.TestCase):
 
             res = _run_verifier("all", repo_root=repo, perf_root=perf)
             self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")
+            self.assertIn("falling back to contract/profiles.yaml and data/progress.json parity check", res.stdout)
             self.assertIn("Overall: PASS (total_errors=0)", res.stdout)
 
     def test_unseeded_non_ancestor_origin_main_skips_diff_without_deadlock(self) -> None:
@@ -532,8 +543,51 @@ class Task066iPerformanceSyncSkillTests(unittest.TestCase):
             self.assertNotEqual(res.returncode, 0, res.stdout)
             self.assertIn("docs/missing.md", res.stdout)
 
-    def test_parity_reports_invalid_charts_json_with_evidence(self) -> None:
-        """@task-066i Deliver #1: Invalid data/charts.json produces a clean FAIL and writes evidence."""
+    def test_parity_ignores_external_progress_record_prefixes(self) -> None:
+        """@task-066i Deliver #1: parity ignores unpolar-performance renderer prefixes (lcpp:, eng:, arch:)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=True)
+            perf = _create_perf_fixture(
+                tmp_path,
+                inference_commit=None,
+                progress_record="lcpp:ggml/src/ggml-cpu/ggml-cpu.c",
+            )
+
+            res = _run_verifier("parity", repo_root=repo, perf_root=perf)
+            self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")
+
+    def test_parity_fails_on_broken_inference_progress_record_url(self) -> None:
+        """@task-066i Deliver #1: parity fails when progress.json cites a missing unpolar-inference blob URL."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=True)
+            perf = _create_perf_fixture(
+                tmp_path,
+                inference_commit=None,
+                progress_record="https://github.com/bajor/unpolar-inference/blob/main/docs/measurements/missing/index.md",
+            )
+
+            res = _run_verifier("parity", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("docs/measurements/missing/index.md", res.stdout)
+            self.assertIn("data/progress.json", res.stdout)
+
+    def test_parity_reports_invalid_charts_json_without_traceback(self) -> None:
+        """@task-066i Deliver #1: Invalid data/charts.json produces a structured FAIL instead of crashing."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=True)
+            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+            (perf / "data/charts.json").write_text("{invalid json\n", encoding="utf-8")
+
+            res = _run_verifier("all", repo_root=repo, perf_root=perf)
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("Overall: FAIL", res.stdout)
+            self.assertIn("charts.json", res.stdout)
+
+    def test_evidence_dir_written_on_check_failure(self) -> None:
+        """@task-066i Deliver #1: --evidence-dir still writes report.json when a check fails."""
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             repo = _create_inference_fixture(tmp_path, with_profiles=True)
@@ -543,16 +597,43 @@ class Task066iPerformanceSyncSkillTests(unittest.TestCase):
 
             res = _run_verifier("all", repo_root=repo, perf_root=perf, evidence_dir=evidence_dir)
             self.assertNotEqual(res.returncode, 0, res.stdout)
-            self.assertIn("Overall: FAIL", res.stdout)
-            self.assertIn("charts.json", res.stdout)
-            self.assertTrue((evidence_dir / "report.json").is_file())
+            report = json.loads((evidence_dir / "report.json").read_text(encoding="utf-8"))
+            self.assertGreater(report["total_errors"], 0)
+
+    def test_default_sibling_discovers_perf_root(self) -> None:
+        """@task-066i Deliver #1: Default discovery finds sibling ../unpolar-performance without flags or env."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_inference_fixture(tmp_path, with_profiles=False)
+            _create_perf_fixture(tmp_path, inference_commit=None)
+
+            res = _run_verifier("doctor", repo_root=repo, perf_root=None)
+            self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")
+            self.assertIn("[doctor] OK (errors=0)", res.stdout)
+
+    def test_worktree_discovers_perf_root_via_git_common_dir(self) -> None:
+        """@task-066i Deliver #1: Default discovery resolves ../unpolar-performance from an external git worktree."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            main_parent = tmp_path / "workspace"
+            repo = _create_inference_fixture(main_parent, with_profiles=False)
+            _create_perf_fixture(main_parent, inference_commit=None)
+            wt_dir = tmp_path / "isolated-worktrees" / "wt-066i"
+            wt_dir.parent.mkdir(parents=True, exist_ok=True)
+            add_wt = _git(repo, "worktree", "add", "-b", "r1/wt-test", str(wt_dir))
+            self.assertEqual(add_wt.returncode, 0, add_wt.stderr)
+
+            res = _run_verifier("doctor", repo_root=wt_dir, perf_root=None)
+            self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")
+            self.assertIn("[doctor] OK (errors=0)", res.stdout)
 
     def test_env_var_discovers_perf_root(self) -> None:
         """@task-066i Deliver #1: UNPOLAR_PERFORMANCE_REPO locates unpolar-performance without --perf-root."""
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             repo = _create_inference_fixture(tmp_path, with_profiles=False)
-            perf = _create_perf_fixture(tmp_path, inference_commit=None)
+            perf_dir = tmp_path / "custom-location"
+            perf = _create_perf_fixture(perf_dir, inference_commit=None)
 
             res = _run_verifier(
                 "doctor",

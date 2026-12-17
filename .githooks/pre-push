@@ -22,7 +22,7 @@ else
 fi
 
 python3 "$REPO_ROOT/.agents/skills/verify-performance-sync/scripts/verify_performance_sync.py" all \
-  --branch-safe --evidence-dir "$PROOF_BASE/verify-performance-sync-proof" </dev/null
+  --branch-safe --evidence-dir "$PROOF_BASE/verify-performance-sync-inference-proof" </dev/null
 
 if [ "${UNPOLAR_HOOK_NO_CHAIN:-0}" != "1" ]; then
   COMMON_HOOK="$GIT_COMMON_PATH/hooks/pre-push"

@@ -20,10 +20,9 @@
     the published floor cap in `data/charts.json` (`mem-budgets`).
 - **Optimization progress parity (`data/progress.json`):** validates the
   `steps` array in `unpolar-performance/data/progress.json` and verifies any
-  inference-repository `record` path (`inference:<path>`,
-  `unpolar-inference:<path>`, or unprefixed relative path) resolves in
-  `github.com/bajor/unpolar-inference` (ignoring `arch:` records owned by
-  `unpolar-architecture`).
+  `https://github.com/bajor/unpolar-inference/blob/main/<path>` `record` URL
+  resolves in `github.com/bajor/unpolar-inference` (ignoring `arch:`, `eng:`,
+  `lcpp:`, and other external `record` entries owned outside this repository).
 
 ## How to get to it (user POV)
 
