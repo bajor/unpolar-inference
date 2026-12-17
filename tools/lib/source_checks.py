@@ -56,10 +56,10 @@ IMPURE_API_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("ProcessInfo", re.compile(r"\bProcessInfo\b")),
     ("systemUptime", re.compile(r"\bsystemUptime\b")),
     ("UUID()", re.compile(r"\bUUID(?:\s*\(|\.init\s*\()")),
-    (".random()", re.compile(r"\.random\s*\(")),
-    (".randomElement()", re.compile(r"\.randomElement\s*\(")),
-    (".shuffled()", re.compile(r"\.shuffled\s*\(")),
-    (".shuffle()", re.compile(r"\.shuffle\s*\(")),
+    (".random", re.compile(r"\.random\b")),
+    (".randomElement", re.compile(r"\.randomElement\b")),
+    (".shuffled", re.compile(r"\.shuffled\b")),
+    (".shuffle", re.compile(r"\.shuffle\b")),
     ("arc4random", re.compile(r"\barc4random\w*\b")),
     ("SystemRandomNumberGenerator", re.compile(r"\bSystemRandomNumberGenerator\b")),
     ("FileManager", re.compile(r"\bFileManager\b")),
@@ -67,9 +67,9 @@ IMPURE_API_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("Process()", re.compile(r"\bProcess(?:\s*\(|\.init\s*\()")),
     ("CommandLine", re.compile(r"\bCommandLine\b")),
     ("contentsOf:", re.compile(r"\bcontentsOf(?:File|URL)?\s*:")),
-    ("readLine()", re.compile(r"\breadLine\s*\(")),
-    ("dump()", re.compile(r"\bdump\s*\(")),
-    ("print()", re.compile(r"\b(?:debugPrint|print)\s*\(")),
+    ("readLine", re.compile(r"\breadLine\b")),
+    ("dump", re.compile(r"\bdump\b")),
+    ("print", re.compile(r"\b(?:debugPrint|print)\b")),
     ("@_silgen_name", re.compile(r"@_silgen_name\b")),
     ("@_extern", re.compile(r"@_extern\b")),
 )
@@ -113,6 +113,29 @@ def _consume_extended_regex(text: str, pos: int, hashes: int) -> tuple[str, int,
     return text[pos : pos + open_len] + interior + close_token, close_end, True
 
 
+SWIFT_REGEX_PREFIX_KEYWORDS = frozenset(
+    {
+        "return",
+        "throw",
+        "try",
+        "await",
+        "in",
+        "case",
+        "where",
+        "if",
+        "while",
+        "guard",
+        "else",
+        "do",
+        "repeat",
+        "yield",
+        "switch",
+        "is",
+        "as",
+    }
+)
+
+
 def _consume_bare_regex(text: str, pos: int) -> tuple[str, int] | None:
     """Blank a single-line Swift bare regex literal (/.../) at pos, or return None."""
     n = len(text)
@@ -121,8 +144,15 @@ def _consume_bare_regex(text: str, pos: int) -> tuple[str, int] | None:
     j = pos - 1
     while j >= 0 and text[j] in (" ", "\t"):
         j -= 1
-    if j >= 0 and (text[j].isalnum() or text[j] in ("_", ")", "]", "`")):
+    if j >= 0 and text[j] in (")", "]", "`"):
         return None
+    if j >= 0 and (text[j].isalnum() or text[j] == "_"):
+        k = j
+        while k >= 0 and (text[k].isalnum() or text[k] == "_"):
+            k -= 1
+        word = text[k + 1 : j + 1]
+        if word not in SWIFT_REGEX_PREFIX_KEYWORDS:
+            return None
     i = pos + 1
     while i < n and text[i] != "\n":
         if text[i] == "\\" and i + 1 < n and text[i + 1] != "\n":
@@ -143,27 +173,43 @@ class _SwiftStringFrame:
 
 def _advance_string_interior(
     text: str, i: int, string_stack: list[_SwiftStringFrame], out: list[str]
-) -> int:
-    """Advance one token inside a Swift string literal, returning the next index."""
+) -> tuple[int, str | None]:
+    """Advance one token inside a Swift string literal, returning (next_index, error)."""
     frame = string_stack[-1]
     interp_open = "\\" + ("#" * frame.raw_hashes) + "("
     escape_prefix = "\\" + ("#" * frame.raw_hashes)
     close_token = frame.quote_delim + ("#" * frame.raw_hashes)
 
+    if text[i] == "\n" and frame.quote_delim == '"':
+        return i, "unclosed single-line string literal"
     if text.startswith(interp_open, i):
         out.append(" " * len(interp_open))
         frame.interp_paren_depth = 1
-        return i + len(interp_open)
+        return i + len(interp_open), None
     if text.startswith(escape_prefix, i) and i + len(escape_prefix) < len(text):
         step = len(escape_prefix) + 1
         out.extend("\n" if text[idx] == "\n" else " " for idx in range(i, i + step))
-        return i + step
+        return i + step, None
     if text.startswith(close_token, i):
         out.append(close_token)
         string_stack.pop()
-        return i + len(close_token)
+        return i + len(close_token), None
     out.append("\n" if text[i] == "\n" else " ")
-    return i + 1
+    return i + 1, None
+
+
+def _advance_block_comment(text: str, i: int, block_depth: int, out: list[str]) -> tuple[int, int]:
+    """Advance one token inside a nested Swift /* ... */ comment."""
+    ch = text[i]
+    nxt = text[i + 1] if i + 1 < len(text) else ""
+    if ch == "/" and nxt == "*":
+        out.append("  ")
+        return i + 2, block_depth + 1
+    if ch == "*" and nxt == "/":
+        out.append("  ")
+        return i + 2, block_depth - 1
+    out.append("\n" if ch == "\n" else " ")
+    return i + 1, block_depth
 
 
 def _strip_swift_comments_and_strings(text: str) -> tuple[str, str | None]:
@@ -179,19 +225,11 @@ def _strip_swift_comments_and_strings(text: str) -> tuple[str, str | None]:
         nxt = text[i + 1] if i + 1 < n else ""
 
         if block_depth > 0:
-            if ch == "/" and nxt == "*":
-                block_depth += 1
-                out.append("  ")
-                i += 2
-            elif ch == "*" and nxt == "/":
-                block_depth -= 1
-                out.append("  ")
-                i += 2
-            else:
-                out.append("\n" if ch == "\n" else " ")
-                i += 1
+            i, block_depth = _advance_block_comment(text, i, block_depth, out)
         elif string_stack and string_stack[-1].interp_paren_depth == 0:
-            i = _advance_string_interior(text, i, string_stack, out)
+            i, str_err = _advance_string_interior(text, i, string_stack, out)
+            if str_err is not None:
+                return "".join(out), str_err
         elif ch == "/" and nxt == "/":
             while i < n and text[i] != "\n":
                 out.append(" ")
