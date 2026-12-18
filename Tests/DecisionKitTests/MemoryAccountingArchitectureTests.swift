@@ -24,7 +24,7 @@ struct MemoryAccountingArchitectureTests {
             """
         let check = try RepositoryFixture.run(
             "/usr/bin/python3",
-            arguments: ["-c", script],
+            arguments: ["-B", "-c", script],
             in: RepositoryFixture.repoRoot
         )
         #expect(check.status == 0, "\(check.combinedOutput)")

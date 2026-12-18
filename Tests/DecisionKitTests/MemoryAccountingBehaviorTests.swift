@@ -381,29 +381,6 @@ struct MemoryYAMLContractValidatorTests {
         #expect(violations == [.missingRequiredField(field: "profiles")])
     }
 
-    @Test("@task-066m @REQ-EFFICIENCY rejects flow-mapping profile exceeding R1 caps in YAML")
-    func rejectsFlowMappingProfileOverCapInYAML() {
-        let yaml = """
-            memory_unit: MiB
-            profiles:
-              macos-decision:
-                model_artifact_mib: 858
-              ios-decision: {peak_handler_footprint_mib: 999, model_artifact_mib: 572}
-            """
-
-        let violations = MemoryContractValidator.validateProfilesYAML(yaml)
-        #expect(
-            violations == [
-                .capExceedsStandardR1Limit(
-                    profile: .iosDecision,
-                    key: "peak_handler_footprint_mib",
-                    actualMiB: 999.0,
-                    maxAllowedMiB: 124.0
-                )
-            ]
-        )
-    }
-
     @Test("@task-066m @REQ-EFFICIENCY rejects nested flow-mapping profiles exceeding R1 caps")
     func rejectsNestedFlowMappingProfilesOverCapInYAML() {
         let yaml = """
@@ -475,6 +452,52 @@ struct MemoryYAMLContractValidatorTests {
                     line: 3
                 ),
                 .missingRequiredField(field: "profiles"),
+            ]
+        )
+    }
+
+    @Test("@task-066m @REQ-EFFICIENCY rejects over-cap after escaped backslash quote in YAML")
+    func rejectsOverCapAfterEscapedBackslashQuoteInFlowYAML() {
+        let yaml = """
+            memory_unit: MiB
+            profiles:
+              ios-decision: {note: "path\\\\", peak_handler_footprint_mib: 999}
+            """
+
+        let violations = MemoryContractValidator.validateProfilesYAML(yaml)
+        #expect(
+            violations == [
+                .capExceedsStandardR1Limit(
+                    profile: .iosDecision,
+                    key: "peak_handler_footprint_mib",
+                    actualMiB: 999.0,
+                    maxAllowedMiB: 124.0
+                )
+            ]
+        )
+    }
+
+    @Test("@task-066m @REQ-EFFICIENCY rejects multiple empty cap entries in flow mapping YAML")
+    func rejectsMultipleEmptyCapEntriesInFlowMappingYAML() {
+        let yaml = """
+            memory_unit: MiB
+            profiles:
+              ios-decision: {peak_handler_footprint_mib: , model_artifact_mib: }
+            """
+
+        let violations = MemoryContractValidator.validateProfilesYAML(yaml)
+        #expect(
+            violations == [
+                .invalidMemoryMetricValue(
+                    key: "peak_handler_footprint_mib",
+                    rawValue: "",
+                    line: 3
+                ),
+                .invalidMemoryMetricValue(
+                    key: "model_artifact_mib",
+                    rawValue: "",
+                    line: 3
+                ),
             ]
         )
     }
