@@ -426,7 +426,7 @@ private struct YAMLScanState {
     ) {
         let effectiveKey = pair.parentCapKey ?? pair.key
         guard standardCapLimit(for: effectiveKey, profile: profile) != nil else { return }
-        if pair.parentCapKey == nil && pair.value.isEmpty {
+        if pair.parentCapKey == nil && !pair.isFlowEntry && pair.value.isEmpty {
             pendingCap = PendingBlockCap(
                 profile: profile,
                 key: effectiveKey,
@@ -506,37 +506,37 @@ private struct YAMLKeyValuePair {
     let explicitProfile: ModelProfileKind?
 }
 
+private struct YAMLQuoteTracker {
+    var activeQuote: Character?
+    var escaped = false
+
+    var isInsideQuote: Bool {
+        activeQuote != nil
+    }
+
+    mutating func advance(_ character: Character, precededBy prev: Character?) {
+        if activeQuote == "\"" && escaped {
+            escaped = false
+            return
+        }
+        if activeQuote == "\"" && character == "\\" {
+            escaped = true
+            return
+        }
+        if let quote = activeQuote {
+            if character == quote { activeQuote = nil }
+            return
+        }
+        if MemoryContractLexer.isQuoteOpener(character, precededBy: prev) {
+            activeQuote = character
+        }
+    }
+}
+
 private enum MemoryContractLexer {
     static func extractYAMLKeyValuePairs(from trimmed: String) -> [YAMLKeyValuePair] {
         let candidate = trimmed.hasPrefix("- ") ? String(trimmed.dropFirst(2)) : trimmed
-        guard let colonIndex = candidate.firstIndex(of: ":") else {
-            return []
-        }
-        let key = unquote(trimASCIIWhitespace(candidate[..<colonIndex]))
-        guard isValidYAMLKeyToken(key) else {
-            return []
-        }
-        let rawVal = trimASCIIWhitespace(candidate[candidate.index(after: colonIndex)...])
-        let isFlow = rawVal.hasPrefix("{") && rawVal.hasSuffix("}")
-        let flowPairs =
-            isFlow
-            ? extractFlowPairs(
-                from: rawVal,
-                parentKey: key,
-                explicitProfile: ModelProfileKind(rawValue: key)
-            )
-            : []
-        let hasFlowValue = flowPairs.contains { $0.parentCapKey == key && $0.key == "value" }
-        let topPair = YAMLKeyValuePair(
-            key: key,
-            value: unquote(rawVal),
-            parentCapKey: nil,
-            hasNestedFlowValue: hasFlowValue,
-            isFlowMapping: isFlow,
-            isFlowEntry: false,
-            explicitProfile: nil
-        )
-        return [topPair] + flowPairs
+        return parseMappingEntry(candidate, parentKey: nil, explicitProfile: nil)
     }
 
     static func containsStandaloneDecimalMBToken(_ line: Substring) -> Bool {
@@ -556,21 +556,18 @@ private enum MemoryContractLexer {
     }
 
     static func stripYAMLComment(_ line: Substring) -> Substring {
-        var quoteChar: Character?
+        var quotes = YAMLQuoteTracker()
         var idx = line.startIndex
         while idx < line.endIndex {
             let character = line[idx]
             let prev: Character? = idx > line.startIndex ? line[line.index(before: idx)] : nil
             let isCommentStart =
-                quoteChar == nil && character == "#"
+                !quotes.isInsideQuote && character == "#"
                 && (prev == nil || prev.map(isWhitespace) == true)
-            if let activeQuote = quoteChar, character == activeQuote && prev != "\\" {
-                quoteChar = nil
-            } else if quoteChar == nil && isQuoteOpener(character, precededBy: prev) {
-                quoteChar = character
-            } else if isCommentStart {
+            if isCommentStart {
                 return line[..<idx]
             }
+            quotes.advance(character, precededBy: prev)
             idx = line.index(after: idx)
         }
         return line
@@ -653,7 +650,7 @@ private enum MemoryContractLexer {
         var result: [YAMLKeyValuePair] = []
         let inner = String(rawFlow.dropFirst().dropLast())
         for segment in splitTopLevelFlowSegments(inner) {
-            result += parseFlowSegment(
+            result += parseMappingEntry(
                 segment,
                 parentKey: parentKey,
                 explicitProfile: explicitProfile
@@ -662,64 +659,51 @@ private enum MemoryContractLexer {
         return result
     }
 
-    private static func parseFlowSegment(
-        _ segment: String,
-        parentKey: String,
+    private static func parseMappingEntry(
+        _ entry: String,
+        parentKey: String?,
         explicitProfile: ModelProfileKind?
     ) -> [YAMLKeyValuePair] {
-        let trimmed = trimASCIIWhitespace(segment)
+        let trimmed = trimASCIIWhitespace(entry)
         guard let colon = trimmed.firstIndex(of: ":") else { return [] }
-        let nestedKey = unquote(trimASCIIWhitespace(trimmed[..<colon]))
-        guard isValidYAMLKeyToken(nestedKey) else { return [] }
+        let key = unquote(trimASCIIWhitespace(trimmed[..<colon]))
+        guard isValidYAMLKeyToken(key) else { return [] }
         let rawVal = trimASCIIWhitespace(trimmed[trimmed.index(after: colon)...])
         let isFlow = rawVal.hasPrefix("{") && rawVal.hasSuffix("}")
-        let nestedProfile = ModelProfileKind(rawValue: nestedKey) ?? explicitProfile
-        let nestedFlow =
+        let childProfile = ModelProfileKind(rawValue: key) ?? explicitProfile
+        let nested =
             isFlow
-            ? extractFlowPairs(
-                from: rawVal,
-                parentKey: nestedKey,
-                explicitProfile: nestedProfile
-            )
+            ? extractFlowPairs(from: rawVal, parentKey: key, explicitProfile: childProfile)
             : []
-        let hasNestedValue = nestedFlow.contains {
-            $0.parentCapKey == nestedKey && $0.key == "value"
-        }
+        let hasNestedValue = nested.contains { $0.parentCapKey == key && $0.key == "value" }
         let pair = YAMLKeyValuePair(
-            key: nestedKey,
+            key: key,
             value: unquote(rawVal),
-            parentCapKey: nestedKey == "value" ? parentKey : nil,
+            parentCapKey: key == "value" ? parentKey : nil,
             hasNestedFlowValue: hasNestedValue,
             isFlowMapping: isFlow,
-            isFlowEntry: true,
+            isFlowEntry: parentKey != nil,
             explicitProfile: explicitProfile
         )
-        return [pair] + nestedFlow
+        return [pair] + nested
     }
 
     private static func splitTopLevelFlowSegments(_ text: String) -> [String] {
         var segments: [String] = []
         var current = ""
         var braceDepth = 0
-        var quoteChar: Character?
+        var quotes = YAMLQuoteTracker()
         var prev: Character?
         for character in text {
-            let isClosingQuote =
-                quoteChar != nil && character == quoteChar
-                && !(quoteChar == "\"" && prev == "\\")
-            if isClosingQuote {
-                quoteChar = nil
-                current.append(character)
-            } else if quoteChar != nil {
-                current.append(character)
-            } else if isQuoteOpener(character, precededBy: prev) {
-                quoteChar = character
-                current.append(character)
-            } else if character == "," && braceDepth == 0 {
+            if !quotes.isInsideQuote && character == "," && braceDepth == 0 {
                 segments.append(current)
                 current = ""
             } else {
-                braceDepth += character == "{" ? 1 : (character == "}" ? -min(1, braceDepth) : 0)
+                if !quotes.isInsideQuote {
+                    let delta = character == "{" ? 1 : (character == "}" ? -min(1, braceDepth) : 0)
+                    braceDepth += delta
+                }
+                quotes.advance(character, precededBy: prev)
                 current.append(character)
             }
             prev = character
@@ -728,7 +712,7 @@ private enum MemoryContractLexer {
         return segments
     }
 
-    private static func isQuoteOpener(_ character: Character, precededBy prev: Character?) -> Bool {
+    static func isQuoteOpener(_ character: Character, precededBy prev: Character?) -> Bool {
         guard character == "\"" || character == "'" else { return false }
         guard let prev else { return true }
         return isWhitespace(prev) || prev == ":" || prev == "," || prev == "[" || prev == "{"
