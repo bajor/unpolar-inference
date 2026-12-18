@@ -15,19 +15,17 @@ SCRUBBED_GIT_ENV = (
     "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
     "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX",
 )
-SOURCE_EXTS = frozenset({".swift", ".py", ".sh", ".bash", ".zsh", ".ts", ".tsx", ".js", ".mjs"})
 BUILD_EXTS = frozenset(
     {".sh", ".bash", ".zsh", ".cmake", ".xcconfig", ".py", ".yml", ".yaml", ".json", ".pbxproj", ".plist"}
 )
 BUILD_NAMES = frozenset({"Makefile", "CMakeLists.txt"})
-SHEBANG_RE = re.compile(r"^#!\s*/(?:usr/)?bin/(?:env\s+)?(?:python3?|sh|bash|dash|zsh|node)\b")
 MACHO_MAGICS = (
     b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xca\xfe\xba\xbe",
     b"\xbe\xba\xfe\xca", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xce", b"!<arch>\n",
 )
 
 FORMAT2_NAME_TOKENS = (
-    "format2", "format_2", "prompt", "readout", "option", "template", "neutraliz", "calibrat", "chat",
+    "format2", "format_2", "prompt", "readout", "option", "template", "neutraliz", "calibrat", "chat", "render",
 )
 FORMAT2_CONTENT_RE = re.compile(
     r"(?:format_?2|option_?codes?|chat_?template|system_?message|neutraliz\w*|"
@@ -50,7 +48,7 @@ MACOS_BLOCK_HEADER_RE = re.compile(
     re.IGNORECASE,
 )
 TOP_BLOCK_RESET_RE = re.compile(
-    r"^(?:[A-Za-z0-9_.-]+\s*:(?!=)|(?:function\s+)?[A-Za-z0-9_.-]+\s*\(\s*\)|\}|\s*(?:esac\b|;;))",
+    r"^(?:[A-Za-z0-9_.-]+\s*:(?!=)|(?:function\s+)?[A-Za-z0-9_.-]+\s*\(\s*\)|\}|\s*(?:else\b|elif\b|fi\b|done\b|esac\b|;;))",
 )
 METAL_ENABLE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("GGML_METAL=ON", re.compile(r"""(?:-D|\b)GGML_METAL(?::[A-Z]+)?\s*=\s*["']?(?:ON|1|TRUE|YES)(?:["']|\b)""", re.IGNORECASE)),
@@ -92,6 +90,8 @@ RUNTIME_FORBIDDEN_SWIFT: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     ("multi-sequence llama_decode (n_seq_id > 1)", re.compile(rf"\bn_seq_id\s*\[[^\]]*\]\s*{ASSIGN_OP}\s*(?:[2-9]|[1-9]\d+)\b")),
+    ("multi-sequence llama_batch_init (n_seq_max > 1)", re.compile(r"\bllama_batch_init\s*\([^,]+,[^,]+,\s*(?:[2-9]|[1-9]\d+)\s*\)")),
+    ("n_seq_max exceeds envelope cap of 2", re.compile(rf"\bn_seq_max{SWIFT_VAL_OP}(?:[3-9]|[1-9]\d+)\b")),
     (
         "multi-sequence llama_decode (sequencesPerDecode > 1)",
         re.compile(
@@ -110,10 +110,8 @@ RUNTIME_FORBIDDEN_SWIFT: tuple[tuple[str, re.Pattern[str]], ...] = (
 REPACK_BUILD_FLAG_RE = re.compile(r"""(?:-D|\b)GGML_CPU_REPACK(?::[A-Z]+)?\s*=\s*["']?(?:ON|1|TRUE|YES)(?:["']|\b)""", re.IGNORECASE)
 
 CONSUMER_IMPORT_RE = re.compile(r"^\s*(?:@[A-Za-z_]\w*(?:\([^)]*\))?\s+)*import\s+unpolar\w*", re.IGNORECASE | re.MULTILINE)
-CONSUMER_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("github.com/bajor/unpolar", re.compile(r"github\.com[/:]bajor/unpolar(?![-a-z0-9])", re.IGNORECASE)),
-    ("unpolar-training", re.compile(r"\bunpolar-training\b", re.IGNORECASE)),
-    ("unpolar-premium", re.compile(r"\bunpolar-premium\b", re.IGNORECASE)),
+EXTRA_CONSUMER_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("consumer path/slug unpolar", re.compile(r"(?<![\w.-])(?:bajor/|\.\./)unpolar(?:-training)?(?![\w-])", re.IGNORECASE)),
     ("import unpolar*", CONSUMER_IMPORT_RE),
 )
 HF_UPLOAD_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -132,7 +130,8 @@ HF_UPLOAD_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 EXTRA_BYPASS_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("git hook-bypass flag", re.compile(r"(?:^|\s)--" + r"no-verify\b")),
-    ("git commit short hook-bypass flag", re.compile(r"\bgit\s+commit\b[^\n]*\s-" + r"n\b")),
+    ("git commit short hook-bypass flag", re.compile(r"\bgit\s+commit\b[^\n]*\s-[A-Za-z]*n[A-Za-z]*\b")),
+    ("git core.hooksPath override", re.compile(r"(?:-c\s+|git\s+config\b(?!\s+--get\b)[^\n]*\s+)core\.hooksPath(?:\s*=|\s+)")),
 )
 
 
@@ -144,10 +143,10 @@ class CheckResult(NamedTuple):
 _LIB_CACHE: dict[str, Any] = {}
 
 
-def load_repo_libs(repo_root: Path | None = None) -> tuple[Any, Any]:
-    """Import repo-local stdlib-only tools/lib modules (single source of truth for PURE-01/LINT-01)."""
-    if "git_utils" in _LIB_CACHE and "source_checks" in _LIB_CACHE:
-        return _LIB_CACHE["git_utils"], _LIB_CACHE["source_checks"]
+def load_repo_libs(repo_root: Path | None = None) -> tuple[Any, Any, Any]:
+    """Import repo-local stdlib-only tools/lib modules (single source of truth)."""
+    if all(k in _LIB_CACHE for k in ("git_utils", "source_checks", "governance_checks")):
+        return _LIB_CACHE["git_utils"], _LIB_CACHE["source_checks"], _LIB_CACHE["governance_checks"]
     candidates: list[Path] = []
     script_parents = Path(__file__).resolve().parents
     if len(script_parents) >= 5:
@@ -160,8 +159,9 @@ def load_repo_libs(repo_root: Path | None = None) -> tuple[Any, Any]:
                 sys.path.insert(0, str(tools_dir))
             _LIB_CACHE["git_utils"] = importlib.import_module("lib.git_utils")
             _LIB_CACHE["source_checks"] = importlib.import_module("lib.source_checks")
-            return _LIB_CACHE["git_utils"], _LIB_CACHE["source_checks"]
-    raise RuntimeError("Could not locate repo-local tools/lib/source_checks.py")
+            _LIB_CACHE["governance_checks"] = importlib.import_module("lib.governance_checks")
+            return _LIB_CACHE["git_utils"], _LIB_CACHE["source_checks"], _LIB_CACHE["governance_checks"]
+    raise RuntimeError("Could not locate repo-local tools/lib modules")
 
 
 def sanitized_env(isolated_git: bool = False) -> dict[str, str]:
@@ -237,13 +237,18 @@ def read_text(path: Path) -> str | None:
     return None if b"\x00" in raw else raw.decode("utf-8", errors="replace")
 
 
-def read_git_blob_text(repo_root: Path, ref: str, rel: str) -> str | None:
+def read_git_blob_bytes(repo_root: Path, ref: str, rel: str) -> bytes | None:
     proc = subprocess.run(
         ["git", "show", f"{ref}:{rel}"], cwd=str(repo_root), env=sanitized_env(), capture_output=True, check=False
     )
-    if proc.returncode != 0 or b"\x00" in proc.stdout:
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def read_git_blob_text(repo_root: Path, ref: str, rel: str) -> str | None:
+    raw = read_git_blob_bytes(repo_root, ref, rel)
+    if raw is None or b"\x00" in raw:
         return None
-    return proc.stdout.decode("utf-8", errors="replace")
+    return raw.decode("utf-8", errors="replace")
 
 
 def iter_text_snapshots(repo_root: Path) -> list[tuple[str, str, str]]:

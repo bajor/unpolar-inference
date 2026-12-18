@@ -27,6 +27,10 @@ iOS/iPadOS slices.
 python3 .agents/skills/verify-inference-contract/scripts/verify_inference_contract.py ios-no-metal
 ```
 
+Expected passing output: `[ios-no-metal] OK (errors=0)`. On an iOS Metal flag,
+`.metallib`, or Metal symbol in an `ios-*` slice, exits `1` with
+`ERROR: PERF-08: <path>: ...`.
+
 ## Gotchas
 
 - **macOS Metal remains permitted:** `GGML_METAL=ON` on `macos-arm64` /

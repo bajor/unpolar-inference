@@ -29,6 +29,11 @@ python3 .agents/skills/verify-inference-contract/scripts/verify_inference_contra
 Pass `--base <ref>` to compare against an explicit base commit or branch instead
 of `origin/main`.
 
+Expected passing output: `[contract-version] OK (errors=0)` (with a
+`not-yet-initialized` note before `066a`). On an unbumped `contract/` or
+format-2 edit, exits `1` with
+`ERROR: MODEL-08: contract/VERSION in ... must be bumped above ...`.
+
 ## Gotchas
 
 - **Stale `origin/main`:** run `git fetch origin` before pushing so the local

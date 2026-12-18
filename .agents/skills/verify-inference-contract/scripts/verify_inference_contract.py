@@ -197,7 +197,7 @@ def _check_package_swift_no_ios_metal(repo_root: Path, source_checks: Any) -> li
             targets.append(("Package.swift (HEAD)", head_pkg))
     for label, text in targets:
         _, lex_err = source_checks.strip_swift_comments_and_strings(text)
-        if lex_err is not None:
+        if lex_err is not None and "bare '/.../' regex literal" not in lex_err:
             errors.append(f"PERF-08: {label}: {lex_err} (fail-closed)")
             continue
         clean = R.strip_swift_comments_only(text)
@@ -205,10 +205,17 @@ def _check_package_swift_no_ios_metal(repo_root: Path, source_checks: Any) -> li
             if ".iOS" in m.group(2) or ".macOS" not in m.group(2) or ".when" not in m.group(2):
                 line = clean.count("\n", 0, m.start()) + 1
                 errors.append(f'PERF-08: {label}:{line}: linkedFramework("{m.group(1)}") must be gated to .when(platforms: [.macOS])')
-        for m in re.finditer(r'\.define\s*\(\s*"GGML_METAL"((?:[^()]|\([^()]*\))*)\)', clean):
-            if ".iOS" in m.group(1) or ".macOS" not in m.group(1) or ".when" not in m.group(1):
+        for m in re.finditer(r'\.define\s*\(\s*"(GGML_(?:USE_)?METAL\w*)"((?:[^()]|\([^()]*\))*)\)', clean):
+            if ".iOS" in m.group(2) or ".macOS" not in m.group(2) or ".when" not in m.group(2):
                 line = clean.count("\n", 0, m.start()) + 1
-                errors.append(f'PERF-08: {label}:{line}: .define("GGML_METAL") must never apply to iOS targets')
+                errors.append(f'PERF-08: {label}:{line}: .define("{m.group(1)}") must never apply to iOS targets')
+        for m in re.finditer(r"\.unsafeFlags\s*\(\s*\[([^\]]*)\]((?:[^()]|\([^()]*\))*)\)", clean, re.DOTALL):
+            flags_str, tail = m.group(1), m.group(2)
+            if re.search(r"(?:Metal(?:Kit|PerformanceShaders)?|GGML_(?:USE_)?METAL)", flags_str) and (
+                ".iOS" in tail or ".macOS" not in tail or ".when" not in tail
+            ):
+                line = clean.count("\n", 0, m.start()) + 1
+                errors.append(f"PERF-08: {label}:{line}: .unsafeFlags Metal linkage must be gated to .when(platforms: [.macOS])")
     return errors
 
 
@@ -234,6 +241,10 @@ def _scan_yaml_ios_metal(label: str, text: str) -> list[str]:
             for pat_label, pat in R.METAL_ENABLE_PATTERNS:
                 if pat.search(stripped):
                     errors.append(f"PERF-08: {label}:{line_no}: iOS profile enables '{pat_label}'")
+        elif R.IOS_STMT_RE.search(stripped) and not R.MACOS_STMT_RE.search(stripped):
+            for pat_label, pat in R.METAL_ENABLE_PATTERNS:
+                if pat.search(stripped):
+                    errors.append(f"PERF-08: {label}:{line_no}: iOS YAML command enables '{pat_label}'")
     return errors
 
 
@@ -268,55 +279,114 @@ def _scan_json_ios_metal(rel: str, label: str, text: str) -> list[str]:
     return _walk(data, file_is_ios, False)
 
 
+def _split_shell_clauses(stmt: str) -> list[str]:
+    clauses: list[str] = []
+    buf: list[str] = []
+    quote = ""
+    i = 0
+    while i < len(stmt):
+        ch = stmt[i]
+        if quote:
+            buf.append(ch)
+            if ch == "\\" and quote == '"' and i + 1 < len(stmt):
+                buf.append(stmt[i + 1])
+                i += 2
+                continue
+            if ch == quote:
+                quote = ""
+        elif ch in ("'", '"'):
+            quote = ch
+            buf.append(ch)
+        elif ch == ";":
+            if i + 1 < len(stmt) and stmt[i + 1] == ";":
+                clauses.append("".join(buf))
+                clauses.append(";;")
+                buf = []
+                i += 2
+                continue
+            clauses.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+        i += 1
+    if buf:
+        clauses.append("".join(buf))
+    return clauses
+
+
 def _scan_script_ios_metal(rel: str, label: str, text: str) -> list[str]:
     errors: list[str] = []
     if not (R.IOS_WORD_RE.search(rel) or R.IOS_STMT_RE.search(text)):
         return []
     in_macos_block = False
     for line_no, stmt in R.logical_lines(text):
-        if R.MACOS_BLOCK_HEADER_RE.match(stmt) and not R.IOS_WORD_RE.search(stmt):
-            in_macos_block = True
-            continue
-        if in_macos_block and R.TOP_BLOCK_RESET_RE.match(stmt):
-            in_macos_block = False
-        if (in_macos_block or bool(R.MACOS_STMT_RE.search(stmt))) and not bool(R.IOS_WORD_RE.search(stmt)):
-            continue
-        for pat_label, pat in R.METAL_ENABLE_PATTERNS:
-            if pat.search(stmt):
-                errors.append(f"PERF-08: {label}:{line_no}: iOS build configuration enables forbidden '{pat_label}'")
+        for clause in _split_shell_clauses(stmt):
+            stripped = clause.strip()
+            if not stripped:
+                continue
+            if in_macos_block and R.TOP_BLOCK_RESET_RE.match(stripped):
+                in_macos_block = False
+            if R.MACOS_BLOCK_HEADER_RE.match(stripped) and not R.IOS_WORD_RE.search(stripped):
+                in_macos_block = True
+                continue
+            if (in_macos_block or bool(R.MACOS_STMT_RE.search(stripped))) and not bool(R.IOS_WORD_RE.search(stripped)):
+                continue
+            for pat_label, pat in R.METAL_ENABLE_PATTERNS:
+                if pat.search(stripped):
+                    errors.append(f"PERF-08: {label}:{line_no}: iOS build configuration enables forbidden '{pat_label}'")
     return errors
 
 
-def _is_macho_or_archive(path: Path) -> bool:
-    try:
-        with path.open("rb") as fh:
-            head = fh.read(8)
-    except OSError:
-        return False
+def _is_macho_or_archive_bytes(head: bytes) -> bool:
     return any(head.startswith(magic) for magic in R.MACHO_MAGICS)
 
 
+def _inspect_binary_for_metal(repo_root: Path, binary_path: Path, label: str) -> list[str]:
+    if shutil.which("nm") is None:
+        return [f"PERF-08: {label}: 'nm' tool unavailable to inspect iOS XCFramework binary (fail-closed)"]
+    nm = R.run_cmd(["nm", "-g", str(binary_path)], repo_root)
+    if nm.returncode != 0:
+        return [f"PERF-08: {label}: 'nm' failed inspecting iOS slice binary (fail-closed): {nm.stderr.strip()}"]
+    if re.search(r"(?:ggml_backend_metal|MTLCreateSystemDefaultDevice)", nm.stdout):
+        return [f"PERF-08: {label}: iOS XCFramework slice links forbidden Metal symbols"]
+    return []
+
+
 def check_ios_no_metal(repo_root: Path) -> Any:
-    """PERF-08: verify iOS build scripts, Package.swift, and XCFramework slices never enable/link Metal."""
-    _, source_checks = R.load_repo_libs(repo_root)
+    """PERF-08: verify iOS build scripts, Package.swift, Sources/**, and XCFramework slices stay Metal-free."""
+    _, source_checks, _ = R.load_repo_libs(repo_root)
     errors = _check_package_swift_no_ios_metal(repo_root, source_checks)
     inspected = 0
+    dirty_head = set(R.dirty_head_paths(repo_root))
     for rel in sorted(set(R.list_repo_files(repo_root)) | set(R.list_head_files(repo_root))):
         lower = rel.lower()
-        if lower.endswith(".metallib") and (R.IOS_WORD_RE.search(rel) or ".xcframework/ios-" in lower):
-            errors.append(f"PERF-08: {rel}: forbidden .metallib embedded in iOS path or slice")
+        if lower.endswith(".metallib") and (
+            R.IOS_WORD_RE.search(rel) or ".xcframework/ios-" in lower or rel.startswith("Sources/")
+        ):
+            errors.append(f"PERF-08: {rel}: forbidden .metallib embedded in iOS path, slice, or SwiftPM Sources/")
             inspected += 1
             continue
-        if ".xcframework/ios-" in lower and (repo_root / rel).is_file() and _is_macho_or_archive(repo_root / rel):
-            inspected += 1
-            if shutil.which("nm") is None:
-                errors.append(f"PERF-08: {rel}: 'nm' tool unavailable to inspect iOS XCFramework binary (fail-closed)")
-            else:
-                nm = R.run_cmd(["nm", "-g", str(repo_root / rel)], repo_root)
-                if nm.returncode != 0:
-                    errors.append(f"PERF-08: {rel}: 'nm' failed inspecting iOS slice binary (fail-closed): {nm.stderr.strip()}")
-                elif re.search(r"(?:ggml_backend_metal|MTLCreateSystemDefaultDevice)", nm.stdout):
-                    errors.append(f"PERF-08: {rel}: iOS XCFramework slice links forbidden Metal symbols")
+        if ".xcframework/ios-" in lower:
+            wt_file = repo_root / rel
+            if wt_file.is_file():
+                try:
+                    head = wt_file.open("rb").read(8)
+                except OSError:
+                    head = b""
+                if _is_macho_or_archive_bytes(head):
+                    inspected += 1
+                    errors.extend(_inspect_binary_for_metal(repo_root, wt_file, rel))
+            if rel in dirty_head:
+                head_bytes = R.read_git_blob_bytes(repo_root, "HEAD", rel)
+                if head_bytes is not None and _is_macho_or_archive_bytes(head_bytes[:8]):
+                    inspected += 1
+                    with tempfile.NamedTemporaryFile(prefix="ios-slice-head-", delete=False) as tf:
+                        tf.write(head_bytes)
+                        tmp_bin = Path(tf.name)
+                    try:
+                        errors.extend(_inspect_binary_for_metal(repo_root, tmp_bin, f"{rel} (HEAD)"))
+                    finally:
+                        tmp_bin.unlink(missing_ok=True)
 
     for rel, label, text in R.iter_text_snapshots(repo_root):
         if rel.startswith((".agents/", ".claude/", "docs/", "Tests/", "tools/tests/")) or rel in (
@@ -343,7 +413,7 @@ def check_ios_no_metal(repo_root: Path) -> Any:
 
 def check_purity(repo_root: Path) -> Any:
     """PURE-01: verify DecisionContract and ModelAdmission stay free of impure imports and APIs."""
-    _, source_checks = R.load_repo_libs(repo_root)
+    _, source_checks, _ = R.load_repo_libs(repo_root)
     errors: list[str] = []
     pkg_targets: list[tuple[str, str]] = []
     if (repo_root / "Package.swift").is_file():
@@ -390,12 +460,23 @@ def _split_top_level(text: str, sep: str) -> list[str]:
     return parts
 
 
+def _is_computed_property_tail(tail: str) -> bool:
+    if "{" not in tail:
+        return False
+    before_brace, after_brace = tail.split("{", 1)
+    if "=" in before_brace:
+        return False
+    # Stored property observers (willSet/didSet without explicit get/set) remain stored fields.
+    return not (re.search(r"\b(?:didSet|willSet)\b", after_brace) and not re.search(r"\b(?:get|set)\b", after_brace))
+
+
 def _count_stored_properties(body: str) -> list[str]:
-    """Count stored instance bindings across multiline, semicolon, comma, and private(set)/lazy decls."""
+    """Count stored instance bindings across multiline, semicolon, comma, @attr, nonisolated(unsafe), and didSet decls."""
     stored: list[str] = []
     depth = 0
     decl_re = re.compile(
-        r"^(?:(?:public|package|internal|fileprivate|private|nonisolated|lazy)(?:\s*\(\s*set\s*\))?\s+)*"
+        r"^(?:@[A-Za-z_]\w*(?:\([^)]*\))?\s+)*"
+        r"(?:(?:public|package|internal|fileprivate|private|nonisolated|lazy)(?:\s*\(\s*(?:set|unsafe)\s*\))?\s+)*"
         r"(?!static\b|class\b)(?:let|var)\s+(.+)$"
     )
     for raw in body.splitlines():
@@ -405,7 +486,7 @@ def _count_stored_properties(body: str) -> list[str]:
                 if not m:
                     continue
                 tail = m.group(1)
-                if "{" in tail and "=" not in tail.split("{", 1)[0]:
+                if _is_computed_property_tail(tail):
                     continue
                 for binding in _split_top_level(tail, ","):
                     name_m = re.match(r"^\s*(`?[A-Za-z_]\w*`?)", binding)
@@ -453,14 +534,15 @@ def _check_profiles_yaml_envelope(repo_root: Path) -> tuple[bool, list[str]]:
     if not targets:
         return False, []
     rules = (
-        ("load_mode", re.compile(r"^\s*load_mode\s*:\s*([^\s#]+)"), "MMAP"),
-        ("use_extra_bufts", re.compile(r"^\s*use_extra_bufts\s*:\s*([^\s#]+)"), "false"),
-        ("mlock", re.compile(r"^\s*(?:use_)?mlock\s*:\s*([^\s#]+)"), "false"),
-        ("weight_repacking", re.compile(r"^\s*(?:weight_repacking|repack)\s*:\s*([^\s#]+)"), "false"),
-        ("flash_attn_type", re.compile(r"^\s*flash_attn_type\s*:\s*([^\s#]+)"), "disabled"),
-        ("lazy_mode", re.compile(r"^\s*lazy_mode\s*:\s*([^\s#]+)"), "off"),
-        ("n_rs_seq", re.compile(r"^\s*n_rs_seq\s*:\s*([^\s#]+)"), "0"),
-        ("sequences_per_decode", re.compile(r"^\s*(?:max_)?sequences_per_decode\s*:\s*([^\s#]+)"), "1"),
+        ("load_mode", re.compile(r"^\s*load_mode\s*:\s*([^\s#]+)"), ("MMAP",)),
+        ("use_extra_bufts", re.compile(r"^\s*use_extra_bufts\s*:\s*([^\s#]+)"), ("false",)),
+        ("mlock", re.compile(r"^\s*(?:use_)?mlock\s*:\s*([^\s#]+)"), ("false",)),
+        ("weight_repacking", re.compile(r"^\s*(?:weight_repacking|repack)\s*:\s*([^\s#]+)"), ("false",)),
+        ("flash_attn_type", re.compile(r"^\s*flash_attn_type\s*:\s*([^\s#]+)"), ("disabled",)),
+        ("lazy_mode", re.compile(r"^\s*lazy_mode\s*:\s*([^\s#]+)"), ("off",)),
+        ("n_rs_seq", re.compile(r"^\s*n_rs_seq\s*:\s*([^\s#]+)"), ("0",)),
+        ("n_seq_max", re.compile(r"^\s*n_seq_max\s*:\s*([^\s#]+)"), ("1", "2")),
+        ("sequences_per_decode", re.compile(r"^\s*(?:max_)?sequences_per_decode\s*:\s*([^\s#]+)"), ("1",)),
     )
     errors: list[str] = []
     for label, text in targets:
@@ -469,6 +551,9 @@ def _check_profiles_yaml_envelope(repo_root: Path) -> tuple[bool, list[str]]:
         for line_no, raw in enumerate(text.splitlines(), start=1):
             stripped = raw.strip()
             if not stripped or stripped.startswith("#"):
+                continue
+            if re.search(r"\benvelope\s*:\s*\{", stripped):
+                errors.append(f"PERF-08: {label}:{line_no}: flow-style 'envelope: {{...}}' is forbidden (use block mapping)")
                 continue
             indent = len(raw) - len(raw.lstrip(" "))
             if active_env is not None and indent <= active_env[0]:
@@ -480,12 +565,12 @@ def _check_profiles_yaml_envelope(repo_root: Path) -> tuple[bool, list[str]]:
             key_m = re.match(r"^([A-Za-z0-9_.-]+)\s*:", stripped)
             if active_env is not None and key_m:
                 active_env[2].add(key_m.group(1))
-            for key, pat, expected in rules:
+            for key, pat, allowed_vals in rules:
                 m = pat.match(raw)
                 if m:
                     val = m.group(1).strip().strip("\"'")
-                    if val.lower() not in ("null", "~", expected.lower()):
-                        errors.append(f"PERF-08: {label}:{line_no}: '{key}' is '{val}' (must be '{expected}')")
+                    if val.lower() not in ("null", "~", *(v.lower() for v in allowed_vals)):
+                        errors.append(f"PERF-08: {label}:{line_no}: '{key}' is '{val}' (allowed: {'/'.join(allowed_vals)})")
         for _, start_ln, seen_keys in env_blocks:
             for req_key in ("load_mode", "use_extra_bufts"):
                 if req_key not in seen_keys:
@@ -495,14 +580,18 @@ def _check_profiles_yaml_envelope(repo_root: Path) -> tuple[bool, list[str]]:
 
 def check_envelope(repo_root: Path) -> Any:
     """MODEL-03 / PERF-08: protect 5-field PreparationStamp and MMAP/no-repack/single-seq RuntimeSettings."""
-    _, source_checks = R.load_repo_libs(repo_root)
+    _, source_checks, _ = R.load_repo_libs(repo_root)
     profiles_present, errors = _check_profiles_yaml_envelope(repo_root)
     saw_stamp, saw_runtime = False, False
     for rel, label, text in R.iter_text_snapshots(repo_root):
         if rel.startswith("Sources/") and rel.endswith(".swift"):
             stripped, lex_err = source_checks.strip_swift_comments_and_strings(text)
             if lex_err is not None:
-                errors.append(f"PERF-08: {label}: {lex_err} (fail-closed)")
+                is_pure_path = any(rel.startswith(p) for p in source_checks.PURE_CORE_ALLOWED_IMPORTS)
+                if not is_pure_path and "bare '/.../' regex literal" in lex_err:
+                    stripped = R.strip_swift_comments_only(text)
+                else:
+                    errors.append(f"PERF-08: {label}: {lex_err} (fail-closed)")
             found_stamp, stamp_errs = _check_preparation_stamp_swift(label, stripped)
             saw_stamp = saw_stamp or found_stamp
             errors.extend(stamp_errs)
@@ -528,7 +617,8 @@ def check_envelope(repo_root: Path) -> Any:
 
 def check_consumer_isolation(repo_root: Path) -> Any:
     """ADR-0052: verify zero references to consumer repositories (unpolar, unpolar-training)."""
-    git_utils, source_checks = R.load_repo_libs(repo_root)
+    git_utils, source_checks, gov_checks = R.load_repo_libs(repo_root)
+    consumer_patterns = (*gov_checks.FORBIDDEN_DEPENDENCY_PATTERNS, *R.EXTRA_CONSUMER_PATTERNS)
     errors: list[str] = []
     vendored = git_utils.load_vendored_patterns(repo_root)
     exempt_files = frozenset({"AGENTS.md", "CLAUDE.md", "tools/lib/governance_checks.py"})
@@ -538,21 +628,41 @@ def check_consumer_isolation(repo_root: Path) -> Any:
             continue
         if rel.startswith("Tests/"):
             if rel.endswith(".swift"):
-                stripped, _ = source_checks.strip_swift_comments_and_strings(text)
+                stripped, lex_err = source_checks.strip_swift_comments_and_strings(text)
+                if lex_err is not None and "bare '/.../' regex literal" in lex_err:
+                    stripped = R.strip_swift_comments_only(text)
                 for m in R.CONSUMER_IMPORT_RE.finditer(stripped):
                     line = stripped.count("\n", 0, m.start()) + 1
                     errors.append(f"ADR-0052: {label}:{line}: forbidden consumer import '{m.group(0).strip()}'")
             continue
         for line_no, line in enumerate(text.splitlines(), start=1):
-            for pat_label, pat in R.CONSUMER_PATTERNS:
+            for pat_label, pat in consumer_patterns:
                 if pat.search(line):
                     errors.append(f"ADR-0052: {label}:{line_no}: forbidden consumer reference '{pat_label}'")
     return R.CheckResult(errors, [])
 
 
-def check_weights_and_hf_uploads(repo_root: Path) -> Any:
-    """HYG-01 / ADR-0067: verify zero .gguf weights in git/HEAD and zero R1 Hugging Face upload steps."""
-    git_utils, _ = R.load_repo_libs(repo_root)
+def _list_history_added_gguf(repo_root: Path, base: str | None = None) -> list[str]:
+    if not R.is_git_worktree(repo_root):
+        return []
+    resolved_base, _ = _resolve_base_ref(repo_root, base)
+    if resolved_base is None:
+        return []
+    mb = R.run_cmd(["git", "merge-base", resolved_base, "HEAD"], repo_root)
+    if mb.returncode != 0 or not mb.stdout.strip():
+        return []
+    proc = subprocess.run(
+        ["git", "log", "--diff-filter=A", "--name-only", "--format=", "-z", f"{mb.stdout.strip()}..HEAD"],
+        cwd=str(repo_root), env=R.sanitized_env(), capture_output=True, check=False,
+    )
+    if proc.returncode != 0:
+        return []
+    return sorted({x.decode("utf-8", "replace") for x in proc.stdout.split(b"\x00") if x and x.decode("utf-8", "replace").lower().endswith(".gguf")})
+
+
+def check_weights_and_hf_uploads(repo_root: Path, base: str | None = None) -> Any:
+    """HYG-01 / ADR-0067: verify zero .gguf weights in git/HEAD/history and zero R1 Hugging Face uploads."""
+    git_utils, _, _ = R.load_repo_libs(repo_root)
     errors: list[str] = []
     vendored = git_utils.load_vendored_patterns(repo_root)
     exempt_files = frozenset({"AGENTS.md", "CLAUDE.md"})
@@ -565,6 +675,9 @@ def check_weights_and_hf_uploads(repo_root: Path) -> Any:
     for rel in sorted(head_files - wt_files):
         if rel.lower().endswith(".gguf"):
             errors.append(f"HYG-01: {rel} (HEAD): committed .gguf model weights are forbidden in git")
+    for rel in _list_history_added_gguf(repo_root, base=base):
+        if rel not in wt_files and rel not in head_files:
+            errors.append(f"HYG-01: {rel} (commit history): .gguf model weights were added in unmerged commit history")
 
     for rel, label, text in R.iter_text_snapshots(repo_root):
         if rel.lower().endswith(".gguf") or rel in exempt_files or rel.startswith(exempt_prefixes) or git_utils.is_vendored_or_generated(rel, vendored):
@@ -582,21 +695,23 @@ def check_weights_and_hf_uploads(repo_root: Path) -> Any:
     return R.CheckResult(errors, [])
 
 
-def _is_suppression_scannable(rel: str, text: str) -> bool:
+def _is_suppression_scannable(rel: str, text: str, source_checks: Any) -> bool:
     p = PurePosixPath(rel)
-    if p.suffix.lower() in R.SOURCE_EXTS or p.name == "Makefile" or rel.startswith(".github/workflows/"):
+    if p.suffix.lower() in source_checks.SOURCE_EXTENSIONS or p.suffix.lower() == ".zsh":
         return True
-    return p.suffix == "" and bool(text and R.SHEBANG_RE.match(text.splitlines()[0]))
+    if p.name == "Makefile" or rel.startswith(".github/workflows/"):
+        return True
+    return p.suffix == "" and bool(text and source_checks.SHEBANG_INTERPRETER_RE.match(text.splitlines()[0]))
 
 
 def check_no_suppressions(repo_root: Path) -> Any:
     """LINT-01: verify zero inline lint/type suppressions or git hook-bypass flags."""
-    git_utils, source_checks = R.load_repo_libs(repo_root)
+    git_utils, source_checks, _ = R.load_repo_libs(repo_root)
     patterns = (*source_checks.SUPPRESSION_PATTERNS, *R.EXTRA_BYPASS_PATTERNS)
     errors: list[str] = []
     vendored = git_utils.load_vendored_patterns(repo_root)
     for rel, label, text in R.iter_text_snapshots(repo_root):
-        if git_utils.is_vendored_or_generated(rel, vendored) or not _is_suppression_scannable(rel, text):
+        if git_utils.is_vendored_or_generated(rel, vendored) or not _is_suppression_scannable(rel, text, source_checks):
             continue
         for line_no, line in enumerate(text.splitlines(), start=1):
             for pat_label, pat in patterns:
@@ -605,12 +720,15 @@ def check_no_suppressions(repo_root: Path) -> Any:
     return R.CheckResult(errors, [])
 
 
-def check_isolation(repo_root: Path) -> Any:
+def check_isolation(repo_root: Path, base: str | None = None) -> Any:
     """ADR-0052 / ADR-0067 / HYG-01 / LINT-01: consumer isolation, no .gguf/HF uploads, no suppressions."""
     errors: list[str] = []
     notes: list[str] = []
-    for fn in (check_consumer_isolation, check_weights_and_hf_uploads, check_no_suppressions):
-        res = fn(repo_root)
+    for res in (
+        check_consumer_isolation(repo_root),
+        check_weights_and_hf_uploads(repo_root, base=base),
+        check_no_suppressions(repo_root),
+    ):
         errors.extend(res.errors)
         notes.extend(res.notes)
     return R.CheckResult(errors, notes)
@@ -706,22 +824,43 @@ def run_self_test(repo_root: Path) -> int:
             f"A1: AGENTS.md Hard Inference Guardrails mismatch: agents={agents_titles!r} vs registered={list(HARD_GUARDRAIL_CHECKS.keys())!r}"
         )
     mutators: dict[str, list[tuple[str, str, str]]] = {
-        "Zero Metal on iOS": [("scripts/build-ios.sh", '#!/bin/sh\ncmake -DGGML_METAL="ON"\n', "PERF-08:")],
-        "Always bump contract/VERSION": [("contract/profiles.yaml", "profiles:\n  ios-decision:\n    envelope:\n      load_mode: MMAP\n      use_extra_bufts: false\n", "MODEL-08:")],
+        "Zero Metal on iOS": [
+            ("scripts/build-ios.sh", '#!/bin/sh\ncmake -DGGML_METAL="ON"\n', "PERF-08:"),
+            ("scripts/build-ios.sh", "#!/bin/sh\nclang -framework Metal foo.c\n", "PERF-08:"),
+            ("scripts/build-ios.sh", "#!/bin/sh\ncmake -DGGML_METAL_EMBED_LIBRARY=ON\n", "PERF-08:"),
+            ("Sources/BasalRuntime/default.metallib", "MTLB", "PERF-08:"),
+        ],
+        "Always bump contract/VERSION": [
+            ("contract/profiles.yaml", "profiles:\n  ios-decision:\n    envelope:\n      load_mode: MMAP\n      use_extra_bufts: false\n", "MODEL-08:"),
+            ("Sources/BasalRuntime/Renderer.swift", "public let x = 1\n", "MODEL-08:"),
+        ],
         "Keep contract pure": [
             ("Sources/DecisionContract/Core.swift", "import Foundation\npublic struct X {}\n", "PURE-01:"),
             ("Sources/DecisionContract/Core.swift", "public func now() -> Int { _ = Date(); return 0 }\n", "PURE-01:"),
+            ("Sources/DecisionContract/Core.swift", "public func net() { _ = URLSession.shared }\n", "PURE-01:"),
         ],
-        "Zero consumer coupling": [("Sources/BasalRuntime/RuntimeSettings.swift", "// https://github.com/bajor/unpolar\n", "ADR-0052:")],
+        "Zero consumer coupling": [
+            ("Sources/BasalRuntime/RuntimeSettings.swift", "// https://github.com/bajor/unpolar\n", "ADR-0052:"),
+            ("Package.swift", '// .package(path: "../unpolar")\n', "ADR-0052:"),
+        ],
         "Protect the 5-field PreparationStamp and MMAP": [
             ("Sources/ModelPreparation/Stamp.swift", "public struct PreparationStamp {\n    let osBuildVersion: String\n}\n", "MODEL-03:"),
+            ("Sources/ModelPreparation/Stamp.swift", "public struct PreparationStamp {\n    let appBuildNumber: String\n}\n", "MODEL-03:"),
             ("Sources/BasalRuntime/RuntimeSettings.swift", "public struct RuntimeSettings { public let useExtraBufts: Bool = true }\n", "PERF-08:"),
+            ("Sources/BasalRuntime/RuntimeSettings.swift", "public struct RuntimeSettings { public let useMlock: Bool = true }\n", "PERF-08:"),
+            ("Sources/BasalRuntime/RuntimeSettings.swift", "let b = llama_batch_init(512, 0, 2)\n", "PERF-08:"),
         ],
         "Zero weights in git & zero HF uploads in R1": [
             ("scripts/publish.sh", "#!/bin/sh\nhf upload org/model pico.gguf\n", "ADR-0067:"),
+            ("scripts/publish.sh", "#!/bin/sh\nhuggingface-cli upload org/model pico.gguf\n", "ADR-0067:"),
+            ("scripts/publish.sh", "#!/bin/sh\ngit push https://huggingface.co/bajor/pico main\n", "ADR-0067:"),
             ("fixtures/model.gguf", "GGUF", "HYG-01:"),
         ],
-        "Zero suppressions": [("Sources/BasalRuntime/RuntimeSettings.swift", "// " + "swiftlint" + ":disable line_length\n", "LINT-01:")],
+        "Zero suppressions": [
+            ("Sources/BasalRuntime/RuntimeSettings.swift", "// " + "swiftlint" + ":disable line_length\n", "LINT-01:"),
+            ("scripts/check.py", "x = 1  # " + "type: ignore\n", "LINT-01:"),
+            ("scripts/push.sh", "#!/bin/sh\ngit push --" + "no-verify\n", "LINT-01:"),
+        ],
     }
     with tempfile.TemporaryDirectory(prefix="verify-inference-selftest-") as tmp:
         clean_fx = Path(tmp) / "clean"
@@ -789,7 +928,7 @@ def _run_suite(suite: str, repo_root: Path, base: str | None) -> Any:
         return check_purity(repo_root)
     if suite == "envelope":
         return check_envelope(repo_root)
-    return check_isolation(repo_root)
+    return check_isolation(repo_root, base=base)
 
 
 def _build_parser() -> argparse.ArgumentParser:

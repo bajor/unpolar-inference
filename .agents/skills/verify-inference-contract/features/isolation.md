@@ -27,6 +27,10 @@ consumer-independent, weight-free, GitHub-only in R1, and suppression-free.
 python3 .agents/skills/verify-inference-contract/scripts/verify_inference_contract.py isolation
 ```
 
+Expected passing output: `[isolation] OK (errors=0)`. On a consumer reference,
+`.gguf` file, R1 HF upload, or suppression/bypass, exits `1` with
+`ERROR: ADR-0052|HYG-01|ADR-0067|LINT-01: <path>: ...`.
+
 ## Gotchas
 
 - **Read-only Hugging Face links:** `licenses.yaml` entries pointing to upstream
