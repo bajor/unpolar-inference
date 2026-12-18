@@ -152,6 +152,69 @@ def _check_skill_files(
     return errors
 
 
+def _checkout_local_skills_source(
+    local_repo: Path,
+    ref: str,
+    checkout_dir: Path,
+    *,
+    require_on_main: bool,
+) -> Path:
+    checkout_dir.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q"], cwd=checkout_dir, check=True, capture_output=True)
+    if require_on_main:
+        has_origin_main = (
+            subprocess.run(
+                ["git", "-C", str(local_repo), "show-ref", "--verify", "--quiet", "refs/remotes/origin/main"],
+                check=False,
+                capture_output=True,
+            ).returncode
+            == 0
+        )
+        main_ref = "refs/remotes/origin/main" if has_origin_main else "refs/heads/main"
+        subprocess.run(["git", "fetch", "--quiet", str(local_repo), main_ref], cwd=checkout_dir, check=True, capture_output=True)
+        subprocess.run(["git", "merge-base", "--is-ancestor", f"{ref}^{{commit}}", "FETCH_HEAD"], cwd=checkout_dir, check=True, capture_output=True)
+    else:
+        subprocess.run(["git", "fetch", "--quiet", str(local_repo), ref], cwd=checkout_dir, check=True, capture_output=True)
+    subprocess.run(["git", "checkout", "--quiet", "--detach", ref], cwd=checkout_dir, check=True, capture_output=True)
+    return checkout_dir
+
+
+def _checkout_remote_skills_source(
+    source_url: str,
+    ref: str,
+    temp_dir: Path,
+    *,
+    require_on_main: bool,
+) -> Path:
+    checkout_dir = temp_dir / "skills-src"
+    if require_on_main:
+        subprocess.run(
+            ["git", "-c", "http.followRedirects=true", "clone", "--quiet", "--no-checkout", "--single-branch", "--branch", "main", source_url, str(checkout_dir)],
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(["git", "-C", str(checkout_dir), "merge-base", "--is-ancestor", f"{ref}^{{commit}}", "refs/remotes/origin/main"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(checkout_dir), "checkout", "--quiet", "--detach", ref], check=True, capture_output=True)
+        return checkout_dir
+
+    checkout_dir.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q"], cwd=checkout_dir, check=True, capture_output=True)
+    fetch = subprocess.run(
+        ["git", "-c", "http.followRedirects=true", "fetch", "--quiet", "--depth", "1", source_url, ref],
+        cwd=checkout_dir,
+        check=False,
+        capture_output=True,
+    )
+    if fetch.returncode == 0:
+        subprocess.run(["git", "checkout", "--quiet", "--detach", "FETCH_HEAD"], cwd=checkout_dir, check=True, capture_output=True)
+        return checkout_dir
+
+    full_dir = temp_dir / "skills-src-full"
+    subprocess.run(["git", "-c", "http.followRedirects=true", "clone", "--quiet", "--no-checkout", source_url, str(full_dir)], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(full_dir), "checkout", "--quiet", "--detach", ref], check=True, capture_output=True)
+    return full_dir
+
+
 def _checkout_skills_source(
     source_url: str,
     ref: str,
@@ -161,103 +224,14 @@ def _checkout_skills_source(
 ) -> tuple[Path, str]:
     """Fetch source_url (supporting local paths and GitHub bajor/skills -> bajor/agents redirect)."""
     local_candidate = Path(source_url)
-    checkout_dir = temp_dir / "skills-src"
     if local_candidate.exists():
-        local_repo = local_candidate.resolve()
-        checkout_dir.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["git", "init", "-q"], cwd=checkout_dir, check=True, capture_output=True)
-        if require_on_main:
-            has_origin_main = (
-                subprocess.run(
-                    ["git", "-C", str(local_repo), "show-ref", "--verify", "--quiet", "refs/remotes/origin/main"],
-                    check=False,
-                    capture_output=True,
-                ).returncode
-                == 0
-            )
-            main_ref = "refs/remotes/origin/main" if has_origin_main else "refs/heads/main"
-            subprocess.run(
-                ["git", "fetch", "--quiet", str(local_repo), main_ref],
-                cwd=checkout_dir,
-                check=True,
-                capture_output=True,
-            )
-            subprocess.run(
-                ["git", "merge-base", "--is-ancestor", f"{ref}^{{commit}}", "FETCH_HEAD"],
-                cwd=checkout_dir,
-                check=True,
-                capture_output=True,
-            )
-        else:
-            subprocess.run(
-                ["git", "fetch", "--quiet", str(local_repo), ref],
-                cwd=checkout_dir,
-                check=True,
-                capture_output=True,
-            )
-        subprocess.run(
-            ["git", "checkout", "--quiet", "--detach", ref],
-            cwd=checkout_dir,
-            check=True,
-            capture_output=True,
-        )
-    elif require_on_main:
-        subprocess.run(
-            [
-                "git",
-                "-c",
-                "http.followRedirects=true",
-                "clone",
-                "--quiet",
-                "--no-checkout",
-                "--single-branch",
-                "--branch",
-                "main",
-                source_url,
-                str(checkout_dir),
-            ],
-            check=True,
-            capture_output=True,
-        )
-        subprocess.run(
-            ["git", "-C", str(checkout_dir), "merge-base", "--is-ancestor", f"{ref}^{{commit}}", "refs/remotes/origin/main"],
-            check=True,
-            capture_output=True,
-        )
-        subprocess.run(
-            ["git", "-C", str(checkout_dir), "checkout", "--quiet", "--detach", ref],
-            check=True,
-            capture_output=True,
+        checkout_dir = _checkout_local_skills_source(
+            local_candidate.resolve(), ref, temp_dir / "skills-src", require_on_main=require_on_main
         )
     else:
-        checkout_dir.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["git", "init", "-q"], cwd=checkout_dir, check=True, capture_output=True)
-        fetch = subprocess.run(
-            ["git", "-c", "http.followRedirects=true", "fetch", "--quiet", "--depth", "1", source_url, ref],
-            cwd=checkout_dir,
-            check=False,
-            capture_output=True,
+        checkout_dir = _checkout_remote_skills_source(
+            source_url, ref, temp_dir, require_on_main=require_on_main
         )
-        if fetch.returncode == 0:
-            subprocess.run(
-                ["git", "checkout", "--quiet", "--detach", "FETCH_HEAD"],
-                cwd=checkout_dir,
-                check=True,
-                capture_output=True,
-            )
-        else:
-            full_dir = temp_dir / "skills-src-full"
-            subprocess.run(
-                ["git", "-c", "http.followRedirects=true", "clone", "--quiet", "--no-checkout", source_url, str(full_dir)],
-                check=True,
-                capture_output=True,
-            )
-            subprocess.run(
-                ["git", "-C", str(full_dir), "checkout", "--quiet", "--detach", ref],
-                check=True,
-                capture_output=True,
-            )
-            checkout_dir = full_dir
     resolved = subprocess.run(
         ["git", "-C", str(checkout_dir), "rev-parse", "HEAD"],
         check=True,
