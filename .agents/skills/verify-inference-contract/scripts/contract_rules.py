@@ -269,6 +269,68 @@ def strip_swift_comments_only(text: str) -> str:
     return re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), re.sub(r"//[^\n]*", "", text), flags=re.DOTALL)
 
 
+def split_yaml_workflow_jobs(text: str) -> list[tuple[str, list[tuple[int, str]]]]:
+    """Extract (job_key, [(line_no, raw_line), ...]) blocks under top-level `jobs:` in workflow YAML."""
+    jobs: list[tuple[str, list[tuple[int, str]]]] = []
+    in_jobs = False
+    jobs_indent = 0
+    job_indent: int | None = None
+    cur_key: str | None = None
+    cur_lines: list[tuple[int, str]] = []
+    for line_no, raw in enumerate(text.splitlines(), start=1):
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        if not in_jobs:
+            if re.match(r"^jobs\s*:\s*$", stripped):
+                in_jobs = True
+                jobs_indent = indent
+            continue
+        if indent <= jobs_indent:
+            break
+        key_m = re.match(r"^([A-Za-z0-9_.-]+)\s*:", stripped)
+        if key_m and (job_indent is None or indent == job_indent):
+            if cur_key is not None:
+                jobs.append((cur_key, cur_lines))
+            job_indent = indent
+            cur_key = key_m.group(1)
+            cur_lines = [(line_no, raw)]
+        elif cur_key is not None:
+            cur_lines.append((line_no, raw))
+    if cur_key is not None:
+        jobs.append((cur_key, cur_lines))
+    return jobs
+
+
+def scan_yaml_workflow_jobs_ios_metal(label: str, text: str) -> list[str]:
+    """Scan GitHub Actions `jobs:` blocks for Metal flags inside iOS-targeting jobs."""
+    errors: list[str] = []
+    for job_key, job_lines in split_yaml_workflow_jobs(text):
+        job_text = "\n".join(raw for _, raw in job_lines)
+        has_ios_step_name = any(
+            re.match(r"^\s*-?\s*name\s*:", raw) and IOS_WORD_RE.search(raw) and not MACOS_STMT_RE.search(raw)
+            for _, raw in job_lines
+        )
+        job_is_ios = (
+            (bool(IOS_WORD_RE.search(job_key)) and not bool(MACOS_STMT_RE.search(job_key)))
+            or bool(IOS_STMT_RE.search(job_text))
+            or has_ios_step_name
+        )
+        if not job_is_ios:
+            continue
+        start_offset = job_lines[0][0] - 1
+        for rel_ln, stmt in logical_lines(job_text):
+            if MACOS_STMT_RE.search(stmt) and not IOS_WORD_RE.search(stmt):
+                continue
+            for pat_label, pat in METAL_ENABLE_PATTERNS:
+                if pat.search(stmt):
+                    msg = f"PERF-08: {label}:{start_offset + rel_ln}: iOS workflow job '{job_key}' enables '{pat_label}'"
+                    if msg not in errors:
+                        errors.append(msg)
+    return errors
+
+
 def logical_lines(text: str) -> list[tuple[int, str]]:
     out: list[tuple[int, str]] = []
     buf: list[str] = []

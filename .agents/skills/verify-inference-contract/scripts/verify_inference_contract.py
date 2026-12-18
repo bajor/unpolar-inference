@@ -257,6 +257,9 @@ def _scan_yaml_ios_metal(label: str, text: str) -> list[str]:
                     msg = f"PERF-08: {label}:{line_no}: iOS YAML command enables '{pat_label}'"
                     if msg not in errors:
                         errors.append(msg)
+    for msg in R.scan_yaml_workflow_jobs_ios_metal(label, text):
+        if msg not in errors:
+            errors.append(msg)
     return errors
 
 
