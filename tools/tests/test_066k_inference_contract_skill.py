@@ -319,6 +319,40 @@ class VerifyInferenceContractBehaviorTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             self.assertIn("Overall: PASS (total_errors=0)", proc.stdout)
 
+    def test_b1_stale_branch_not_touching_contract_passes_when_origin_main_advances(self) -> None:
+        """@task-066k B1 stale branch not touching contract/ passes when origin/main bumps or introduces VERSION."""
+        # Case 1: origin/main bumps VERSION 1 -> 2 after branch forks
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _create_fixture_repo(Path(tmp), with_contract=True)
+            assert _git(repo, "checkout", "-b", "feat/docs-only").returncode == 0
+            _write_file(repo, "README.md", "# Docs\n")
+            assert _git(repo, "add", "README.md").returncode == 0
+            assert _git(repo, "commit", "-m", "docs").returncode == 0
+            assert _git(repo, "checkout", "main").returncode == 0
+            _write_file(repo, "contract/VERSION", "2\n")
+            assert _git(repo, "add", "contract/VERSION").returncode == 0
+            assert _git(repo, "commit", "-m", "main bump").returncode == 0
+            assert _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD").returncode == 0
+            assert _git(repo, "checkout", "feat/docs-only").returncode == 0
+            proc = _run_verifier("contract-version", "--repo-root", str(repo))
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+
+        # Case 2: branch forks pre-066a before origin/main adds contract/VERSION
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _create_fixture_repo(Path(tmp), with_contract=False)
+            assert _git(repo, "checkout", "-b", "feat/pre-066a").returncode == 0
+            _write_file(repo, "README.md", "# Pre-066a\n")
+            assert _git(repo, "add", "README.md").returncode == 0
+            assert _git(repo, "commit", "-m", "docs").returncode == 0
+            assert _git(repo, "checkout", "main").returncode == 0
+            _write_file(repo, "contract/VERSION", "1\n")
+            assert _git(repo, "add", "contract/VERSION").returncode == 0
+            assert _git(repo, "commit", "-m", "066a init").returncode == 0
+            assert _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD").returncode == 0
+            assert _git(repo, "checkout", "feat/pre-066a").returncode == 0
+            proc = _run_verifier("contract-version", "--repo-root", str(repo))
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+
     def test_b2_unbumped_contract_and_format2_diffs_fail(self) -> None:
         """@task-066k B2 unbumped contract/, camelCase format-2, Renderer.swift, and BasalRuntime resource diffs fail MODEL-08."""
         cases = (
@@ -363,6 +397,10 @@ class VerifyInferenceContractBehaviorTests(unittest.TestCase):
             ("scripts/build-branch.sh", '#!/bin/sh\nif [ "$P" = "macos" ]; then echo mac; else export GGML_METAL=ON; fi\ncmake -DCMAKE_SYSTEM_NAME=iOS\n'),
             ("scripts/build-darwin.sh", '#!/bin/sh\nif [ "$(uname -s)" = "Darwin" ]; then echo d; fi\nMETAL_FLAGS="-DGGML_METAL=ON"\ncmake -DCMAKE_SYSTEM_NAME=iOS\n'),
             (".github/workflows/release.yml", "jobs:\n  release:\n    steps:\n      - run: cmake -B build -DCMAKE_SYSTEM_NAME=iOS -DGGML_METAL=ON\n"),
+            (
+                ".github/workflows/release.yml",
+                "jobs:\n  release:\n    steps:\n      - run: |\n          cmake -B build-ios \\\n            -DCMAKE_SYSTEM_NAME=iOS \\\n            -DGGML_METAL=ON\n",
+            ),
             ("contract/profiles.yaml", "profiles:\n  iphone-decision: {ggml_metal: on}\n"),
             ("Package.swift", 'let p = Package(targets: [.target(name: "BasalRuntime", linkerSettings: [.linkedFramework("Metal")])])\n'),
             ("Package.swift", 'let p = Package(targets: [.target(name: "BasalRuntime", cSettings: [.define("GGML_USE_METAL")])])\n'),
@@ -378,29 +416,33 @@ class VerifyInferenceContractBehaviorTests(unittest.TestCase):
                 self.assertNotEqual(proc.returncode, 0, proc.stdout)
                 self._assert_error_line(proc.stdout, "PERF-08", rel)
 
-    def test_b2_ios_xcframework_macho_metal_symbol_detected_in_wt_and_head(self) -> None:
-        """@task-066k B2 compiled Mach-O object with ggml_backend_metal symbol in ios-* slice fails PERF-08 (WT & HEAD)."""
+    def test_b2_ios_xcframework_archive_metal_symbol_detected_in_wt_and_head(self) -> None:
+        """@task-066k B2 compiled static archive with ggml_backend_metal symbol in ios-* slice fails PERF-08 (WT & HEAD)."""
         cc = shutil.which("cc") or shutil.which("clang")
-        if cc is None or shutil.which("nm") is None:
-            self.skipTest("cc/nm unavailable")
+        ar = shutil.which("ar")
+        if cc is None or ar is None or shutil.which("nm") is None:
+            self.skipTest("cc/ar/nm unavailable")
         with tempfile.TemporaryDirectory() as tmp:
             repo = _create_fixture_repo(Path(tmp), with_contract=True)
-            bad_c = Path(tmp) / "bad.c"
-            ok_c = Path(tmp) / "ok.c"
+            bad_c, bad_o = Path(tmp) / "bad.c", Path(tmp) / "bad.o"
+            ok_c, ok_o = Path(tmp) / "ok.c", Path(tmp) / "ok.o"
             bad_c.write_text("void ggml_backend_metal_init(void) {}\n", encoding="utf-8")
             ok_c.write_text("void ggml_backend_cpu_init(void) {}\n", encoding="utf-8")
-            rel = "build/LlamaRuntime.xcframework/ios-arm64/LlamaRuntime.framework/LlamaRuntime"
+            assert subprocess.run([cc, "-c", str(bad_c), "-o", str(bad_o)], check=False).returncode == 0
+            assert subprocess.run([cc, "-c", str(ok_c), "-o", str(ok_o)], check=False).returncode == 0
+            rel = "build/LlamaRuntime.xcframework/ios-arm64/libLlamaRuntime.a"
             bin_path = repo / rel
             bin_path.parent.mkdir(parents=True, exist_ok=True)
-            assert subprocess.run([cc, "-c", str(bad_c), "-o", str(bin_path)], check=False).returncode == 0
+            assert subprocess.run([ar, "rcs", str(bin_path), str(bad_o)], check=False).returncode == 0
             proc = _run_verifier("all", "--repo-root", str(repo))
             self.assertNotEqual(proc.returncode, 0, proc.stdout)
             self._assert_error_line(proc.stdout, "PERF-08", rel)
 
-            # Commit bad binary, overwrite WT with clean object -> HEAD inspection must still catch it!
+            # Commit bad archive, overwrite WT with clean archive -> HEAD inspection must still catch it!
             assert _git(repo, "add", rel).returncode == 0
             assert _git(repo, "commit", "-m", "commit bad slice").returncode == 0
-            assert subprocess.run([cc, "-c", str(ok_c), "-o", str(bin_path)], check=False).returncode == 0
+            bin_path.unlink()
+            assert subprocess.run([ar, "rcs", str(bin_path), str(ok_o)], check=False).returncode == 0
             masked = _run_verifier("ios-no-metal", "--repo-root", str(repo))
             self.assertNotEqual(masked.returncode, 0, masked.stdout)
             self._assert_error_line(masked.stdout, "PERF-08", f"{rel} (HEAD)")
@@ -498,7 +540,7 @@ class VerifyInferenceContractBehaviorTests(unittest.TestCase):
                 self.assertNotEqual(proc.returncode, 0, proc.stdout)
                 self._assert_error_line(proc.stdout, expected_rule, rel)
 
-        # M2 + R2-3: committed .gguf deleted only in WT (HEAD check) and deleted in later commit (history check)
+        # Committed .gguf deleted only in WT (HEAD check) and deleted in later commit (history check).
         with tempfile.TemporaryDirectory() as tmp:
             repo = _create_fixture_repo(Path(tmp), with_contract=True)
             _write_file(repo, "fixtures/committed.gguf", "GGUF")
