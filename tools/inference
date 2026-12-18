@@ -35,7 +35,9 @@ def _build_parser() -> argparse.ArgumentParser:
     purity_cmd.add_argument("--staged", action="store_true")
     purity_cmd.add_argument("--base", default=None)
 
-    sub.add_parser("check-skills")
+    check_skills_cmd = sub.add_parser("check-skills")
+    check_skills_cmd.add_argument("--verify-source", action="store_true")
+    check_skills_cmd.add_argument("--source", default=None)
 
     sync_cmd = sub.add_parser("skills-sync")
     sync_cmd.add_argument("--ref", required=True)
@@ -91,7 +93,10 @@ def main(argv: list[str] | None = None) -> int:
             "check-purity", check_purity(root, staged=args.staged, base=args.base)
         )
     if args.command == "check-skills":
-        return _print_result("check-skills", check_skills(root))
+        return _print_result(
+            "check-skills",
+            check_skills(root, verify_source=args.verify_source, source_override=args.source),
+        )
     if args.command == "skills-sync":
         return _print_result(
             "skills-sync", sync_skills(root, ref=args.ref, source_override=args.source)
