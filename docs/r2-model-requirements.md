@@ -15,7 +15,15 @@ with a `MAJOR` bump to `contract/VERSION` (`MODEL-08`, `REL-02`).
 **R1 is strictly unchanged.** Until the June 2027 Data Science Summit AI
 Edition talk (`ADR-0055`), R1 remains `basal`-only (`BasalRuntime` format-2,
 `basal-omni-pico` on macOS, `pico-t` on iOS/iPadOS) with zero changes to the
-R1 `contract/` or bundled runtimes.
+R1 `contract/`, Swift `DecisionKit`, or bundled `llama.cpp b12110` runtimes.
+
+**R2 modular engine architecture ([ADR-0074](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0074-r2-modular-rust-engine-pluggable-backends-and-tokenizer.md)):**
+On 2026-12-18 the owner adopted a modular Rust core with compile-time-selectable
+pluggable backend adapters (no custom kernels from scratch), an independent
+selectable tokenizer enforcing Single Vocab Ownership and 3-tier deterministic
+model-tokenizer verification (`TOK-02`), and a declarative build configurator
+with pre-/post-build checks (`BUILD-01`), gated by the physical `floor-ipad`
+Safari Extension Rust memory spike (`ENG-01`).
 
 ## 1. Why `unpolar-inference` co-determines which models can be imported
 
@@ -33,13 +41,22 @@ performance budgets or host-app rules**. Admission is jointly determined by
    post-free fragmentation bounds
    (<https://bajor.github.io/unpolar-performance/>).
 2. **`unpolar-inference` (this repository — engine capabilities & ABI):**
-   supported model file formats and GGUF architectures, compiled GGML tensor
-   operators, quantization compatibility with zero-copy `mmap` (no repacking,
-   no `mlock`), backend build envelopes (`GGML_METAL=OFF` + Accelerate BLAS on
-   iOS/iPadOS; `GGML_METAL=ON` on macOS), single-sequence `llama_decode`
-   KV-cache/context limits, tokenizer & declarative prompt/readout contract,
-   and the `DecisionEngine` / `DecisionContract` / `ModelAdmission` /
-   `decisions qualify` / on-device probe interfaces.
+   shared R2 Rust core (`unpolar-core`, `unpolar-admission`, `unpolar-tokenizer`,
+   `unpolar-ffi`) behind a thin Swift `DecisionKit` wrapper on Apple and native
+   C ABI libraries (`.dll`/`.lib`/`.so`/CLI) on Windows/Linux; compile-time-selectable
+   pluggable backend adapters (`backend-ggml-cpu`, `backend-ggml-metal`,
+   `backend-ggml-cuda`, `backend-coreml-ane`, plus optional post-`O09`
+   `backend-custom-pico` — no custom kernels from scratch); declarative build
+   configurator (`cargo xtask`, `BUILD-01`) with `forbidden_links` verification;
+   supported model file formats and GGUF architectures; compiled GGML tensor
+   operators; quantization compatibility with zero-copy `mmap` (no repacking,
+   no `mlock`); backend build envelopes (`GGML_METAL=OFF` + Accelerate BLAS on
+   iOS/iPadOS; `GGML_METAL=ON` on macOS XPC; CUDA on Windows/Linux);
+   single-sequence decode KV-cache/context limits; independent selectable
+   tokenizer with Single Vocab Ownership and 3-tier deterministic compatibility
+   checks (`TOK-02`); declarative prompt/readout contract; and the
+   `DecisionEngine` / `DecisionContract` / `ModelAdmission` /
+   `decisions qualify` / on-device probe interfaces (`ADR-0074`).
 3. **Host application & platform safety boundaries:** Safari Web Extension
    handler limits, Apple App Review 2.5.2 (zero executable code in imported
    bundles), provenance disclosure (*Project-signed* vs *User-imported*),
@@ -59,8 +76,8 @@ third-party — must satisfy all engine invariants below in addition to
 |---|---|---|---|---|
 | 1 | **Format, architecture & GGML operator allowlist** | GGUF format supported by the pinned source-built `LlamaRuntime` XCFramework; model architecture and every tensor operator must exist in the engine's declared compiled-op allowlist (no custom ops, no runtime plugins, zero executable code per App Review 2.5.2) | Same compiled-op allowlist verified against the pinned `LlamaRuntime` (Metal) and `LlamaReference` (CPU) XCFrameworks | `ModelAdmission` static GGUF header parser (`BYOM-02`), `PERF-08` |
 | 2 | **Quantization & zero-copy `mmap` compatibility** | Artifact `<= 600 MB`. Read-only `LLAMA_LOAD_MODE_MMAP` mandatory; `mlock` **forbidden**; CPU weight repacking **forbidden** (`use_extra_bufts = false`, no `CPU_REPACK` heap allocation — repacking raised post-load footprint to `590 MB` vs `17.6 MB` in M-2026-11-26 **[verified]**). Quantization type must run natively under Accelerate BLAS without repacking | Artifact `<= 900 MB`. Read-only `mmap`, no `mlock`, no `CPU_REPACK` (`761.88 MiB` copy measured in M-2026-11-11 **[verified]**), no-copy Metal host buffers; quantization must be supported on Apple Silicon Metal | `ModelAdmission` + `contract/profiles.yaml`, `MODEL-01/02/03`, `PERF-08` |
-| 3 | **Backend build envelope & memory ceiling** | Runs on `GGML_METAL=OFF` + Accelerate BLAS only (never link Metal or `.metallib` on iOS; Metal adds `74–76 MB` even at `n_gpu_layers = 0` **[verified, M-2026-11-24]**). Total handler dirty footprint `<= 130 MB` (70% of measured `180 MiB` / `188.74 MB` Jetsam limit **[verified, M-2026-11-11]**; 30% margin **[design choice, ADR-0023]**), leaving governor headroom (`>= 35 MB` / `>= 20 MB` **[design choice]**) | Runs on `GGML_METAL=ON` with all layers on GPU (no silent fallback to CPU reference). Handler footprint `<= 730 MB` (70% of `1,000 MiB` / `1,048.6 MB` **[verified, M-2026-11-11]**) with bounded Metal residency for 8 GB Macs | `OnDeviceQualificationProbe` (`BYOM-03`), `PERF-01`, `PERF-03`, `PERF-08`, `PERF-11` |
-| 4 | **Single-sequence decode, context (`n_ctx`) & tokenizer RAM** | `sequences_per_decode = 1`, `n_outputs_max >= n_seq_max`, bounded `n_ubatch`. Context fit: `rendered template + filter + prefill <= n_ctx - 600` (`min_post_token_allowance >= 600` active-tokenizer tokens over `storage_char_limit: 1,200` / `item_text_byte_cap: 2,400 B`). Vocabulary RAM (~`0.28 KB/token` in `llama.cpp`; 248k vocabs cost `~72 MB` **[verified, M-2026-11-24]**) must fit inside the `130 MB` cap | Same single-sequence decode and `n_ctx - 600` context-fit invariants (`PromptFitPort`, `TOK-01`). Supported scripts/languages declared explicitly in bundle manifest | `DecisionContract` `PromptFitPort`, `TOK-01`, `BUDGET-04` |
+| 3 | **Backend build envelope, configurator & memory ceiling** | Built via declarative `engine-build-config.yaml` (`BUILD-01`): `backend-ggml-cpu` (`GGML_METAL=OFF` + Accelerate BLAS; optional R2 `backend-coreml-ane`), never linking Metal/CUDA/`.metallib` on iOS (Metal adds `70.6–72.5 MiB` even at `n_gpu_layers = 0` **[verified, M-2026-11-24]**). Rust iOS embedded profile (`std::alloc::System`, zero `tokio`/`rayon`/`jemalloc`/`mimalloc`, zero JSON DOM, `deny(unwrap/expect/panic)` + `try_reserve`), gated by physical `floor-ipad` spike `ENG-01` (`delta_peak_mib <= +2.0 MiB` pre-dedup; target `<= 0 MiB` with Single Vocab Ownership). Total handler dirty footprint `<= 124 MiB` (`< 115 MiB` real-load gate `078p`; `68.9%` of measured `180.00 MiB` Jetsam limit **[verified, M-2026-11-11, ADR-0072]**), leaving governor headroom (`>= 34 MiB` / `>= 20 MiB` **[design choice]**) | Built via declarative `engine-build-config.yaml` (`BUILD-01`): `backend-ggml-metal` (`GGML_METAL=ON`, all layers on GPU in persistent XPC service, `<= 730 MiB` cap, bounded Metal residency for 8 GB Macs) plus `macos-cpu-ref` CPU reference; non-Apple targets (`windows-cuda`, `linux-cuda`) compile `backend-ggml-cuda` + `backend-ggml-cpu` via multi-OS CI matrix (`ADR-0074`) | `cargo xtask check-config` & `verify-artifact` (`BUILD-01`), `ENG-01`, `OnDeviceQualificationProbe` (`BYOM-03`), `PERF-01`, `PERF-03`, `PERF-08`, `PERF-11` |
+| 4 | **Single-sequence decode, context (`n_ctx`), independent tokenizer & Single Vocab Ownership** | `sequences_per_decode = 1`, `n_outputs_max >= n_seq_max`, bounded `n_ubatch`. Context fit: `rendered template + filter + prefill <= n_ctx - 600` (`min_post_token_allowance >= 600` active-tokenizer tokens over `storage_char_limit: 1,200` / `item_text_byte_cap: 2,400 B`). Independent Rust tokenizer (`tok-bpe-bytelevel`, `tok-unigram-spm`, `tok-wordpiece`) enforces **Single Vocab Ownership** (`mmap` binary index, backend skips duplicate `llama_vocab` allocation so `14.02 MiB` `pico-t` / `68.7 MiB` `pico` RAM is never doubled **[verified, M-2026-11-24]**) and passes **3-tier deterministic model-tokenizer verification** (`TOK-02`: Tier 1 structural/embedding-shape/pre-tokenizer/single-token codes; Tier 2 canonical SHA-256 binding; Tier 3 golden-vector + semantic sanity probe) | Same single-sequence decode, `n_ctx - 600` context-fit invariants (`PromptFitPort`), Single Vocab Ownership, and 3-tier deterministic tokenizer compatibility checks (`TOK-01`, `TOK-02`, `ADR-0074`). Supported scripts/languages declared explicitly in bundle manifest | `unpolar-tokenizer` + `unpolar-admission`, `PromptFitPort`, `TOK-01`, `TOK-02`, `BUDGET-04` |
 | 5 | **Declarative decision semantics & numerical validity** | Zero free-text generation and zero baked-in questions or category heads (`DEC-02`). Must conform to a **declarative decision protocol** (`basal-format-2` or a generalized R2 declarative prompt + single-token option-logit adapter) producing a finite probability vector over 2–5 user answers summing to `1.0` (zero `NaN`/`Inf`; `MODEL-05`). Optional temperature calibration (`T = 1.0` + *Uncalibrated* warning if absent) | Identical declarative decision protocol, numerical invariants, and calibration semantics across platforms | `DecisionContract` + `ModelAdmission` + probe fixture suite (`BYOM-02`/`BYOM-03`), `DEC-01`, `DEC-02`, `MODEL-05` |
 | 6 | **Latency, cold load, state reuse & clean unload** | Per-item p95 `<= 5,000 ms` at up to 3 questions; cold load `< 15,000 ms`; declared state-reuse capability (`sequence_copy` / KV prefix reuse / none); clean context unload `<= 20 MB` post-free fragmentation **[design choice, ADR-0064]** vs `5.70 MiB` / `5.98 MB` baseline **[verified, M-2026-12-09]** | Per-item p95 `<= 5,000 ms` at up to 9 questions; cold load `< 15,000 ms` (including first-run Metal shader compile); clean unload and fail-open governor compliance | `OnDeviceQualificationProbe`, `PERF-02`, `PERF-10` |
 | 7 | **Determinism, integrity & pure-core isolation** | Same-device repeatability status measured against [section 35](https://github.com/bajor/unpolar-architecture/blob/main/docs/35-deterministic-inference.md) (`DEC-03`). SHA-256 digest validation, bounded archive extraction, and pure `DecisionContract` / `ModelAdmission` modules (`PURE-01`: zero IO, clocks, randomness, or `llama` imports) | Same determinism reporting, digest/archive bounds, and `PURE-01` pure-core separation | `PURE-01`, `MODEL-03`, `MODEL-06`, `DEC-03`, `SEC-02` |
@@ -73,16 +90,23 @@ requires designing the following changes before writing R2 code:
 ```text
 Legend: --> data/control flow; [ ] pure module (PURE-01); ( ) effectful module.
 
-[ModelAdmission]  <-- contract/ v2+ (GGUF arch/quant/op allowlist + caps)
+[cargo xtask + engine-build-config.yaml] (BUILD-01 pre/post-build checks)
+       |
+       v
+[unpolar-admission] <-- contract/ v2+ (GGUF arch/quant/op allowlist + TOK-02)
        |
        v  (StaticAdmissionValidator — zero weight allocation)
-[DecisionContract] <-- Declarative DecisionAdapter profile:
-       |               - basal-format-2 (R1/R2 default)
-       |               - generalized declarative prompt + option-token readout
-       v
-(DecisionEngine / LlamaAdapter)  <-- decoupled from BasalRuntime format-2
+[unpolar-core + unpolar-tokenizer] <-- Declarative DecisionAdapter + Single Vocab
+       |                               Ownership (tok-bpe / unigram / wordpiece)
+       v  (unpolar-ffi C ABI -> thin Swift DecisionKit on Apple / .dll / .so)
+(Pluggable Backend Adapters — compile-time Cargo features, zero custom kernels)
+  - backend-ggml-cpu      (iOS .appex Accelerate, macOS CPU ref, Win/Linux CPU)
+  - backend-ggml-metal    (macOS XPC service only; forbidden on iOS)
+  - backend-ggml-cuda     (Windows / Linux GPU)
+  - backend-coreml-ane    (R2 ANE-01 MLState slot)
+  - backend-custom-pico   (optional ONLY if Gate G1 O09 adopts Branch B)
        |
-       +--> (decisions qualify <bundle>)   offline host CLI for model authors
+       +--> (decisions qualify <bundle>)   offline host CLI (macOS/Linux/Win)
        +--> (OnDeviceQualificationProbe)   crash-safe on-device probe
                                            -> QualificationVerdict
 ```
@@ -138,14 +162,25 @@ owner approves concrete answers to all items below (paired with
    user-imported non-basal model exhibits minor cross-run drift (hard reject vs
    `AdmittedWithWarnings` with an explicit UI badge).
 
+8. **Modular Rust workspace, Single Vocab Ownership, `BUILD-01` configurator &
+   `ENG-01` iOS spike (`ADR-0074`):** exact crate boundaries (`unpolar-core`,
+   `unpolar-admission`, `unpolar-tokenizer`, `unpolar-ffi`, `backend-ggml-cpu`,
+   `backend-ggml-metal`, `backend-ggml-cuda`, `backend-coreml-ane`), exact
+   `skip_vocab` / `mmap`-binary Single Vocab Ownership interface preventing
+   double vocabulary RAM on iOS, exact 3-tier `TOK-02` failure codes, exact
+   `cargo xtask` `BUILD-01` pre-/post-build verification checks, and owner
+   sign-off on the physical `floor-ipad` `ENG-01` memory spike before `ENG-02`.
+
 ## 5. Prerequisite exit criteria (`BYOM-01`)
 
 This prerequisite closes only when:
 
-1. All seven open questions in section 4 have owner-approved designs recorded
-   both here and in `unpolar-architecture` (`docs/36` and `docs/specs/`).
+1. All eight open questions in section 4 have owner-approved designs recorded
+   both here and in `unpolar-architecture` (`docs/36`, `ADR-0074`, and
+   `docs/specs/`), and `ENG-01` passes on physical `floor-ipad` before `ENG-02`
+   begins.
 2. Every failure code and seeded negative fixture across all seven requirement
-   rows in section 2 is specified for `BYOM-02` (static validator + CLI) and
-   `BYOM-03` (on-device probe).
+   rows in section 2 plus `TOK-02` and `BUILD-01` is specified for `ENG-02..04`,
+   `BYOM-02` (static validator + CLI), and `BYOM-03` (on-device probe).
 3. Existing R1 `basal` contracts, `PURE-01`, `PERF-08`, and `OSS-01` invariants
    remain completely intact.
