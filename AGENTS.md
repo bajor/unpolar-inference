@@ -128,9 +128,13 @@ same device (MODEL-05), each with its measurement record.
     `main`.
   - `simplicity-and-reuse` (locked after `P00`) before opening a trail, and
     `test-unit-review` (`066c`) whenever adding or editing `@Test` suites.
-  - `architecture-diagram` (once added by task `066d`, advisory/nightly)
-    re-renders `docs/diagrams/architecture.svg` from `Package.swift` when
-    manifests change (`DIAG-01`).
+  - `.agents/skills/architecture-diagram/SKILL.md`
+    (`make gen-arch-diagram` / `make check-arch-diagram`, advisory/nightly
+    `DIAG-01`; does not block `make check-fast` or `.githooks/pre-commit` per
+    `ADR-0064`): re-renders `docs/diagrams/architecture.svg` from
+    `Package.swift` whenever targets or dependencies change — regenerate,
+    compare, and commit in the same change before pushing; never hand-edit the
+    SVG or modify the generator to silence drift.
   - `perf-report` (once added by task `066g`, advisory/post-push `PERF-12`).
   - `metrics-history` (once added by task `069a`) records the current metrics
     with the UTC time and measured commit under `docs/measurements/history/`

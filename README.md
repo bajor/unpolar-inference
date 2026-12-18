@@ -42,6 +42,8 @@ joint requirements of `unpolar-performance`, this inference engine
 ```sh
 make install-hooks   # install untracked .git/hooks wrappers (chaining Entire safely)
 make check-fast      # fast quality, purity, license, skills, hygiene, format, and lint gates
-make check-skills    # verify vendored skills against skills.lock.json (SKL-01)
-make check           # full host verification including Swift 6 strict build and tests
+make check-skills       # verify vendored skills against skills.lock.json (SKL-01)
+make gen-arch-diagram   # regenerate docs/diagrams/architecture.svg from Package.swift
+make check-arch-diagram # advisory/nightly architecture diagram drift check (DIAG-01)
+make check              # full host verification including Swift 6 strict build and tests
 ```
