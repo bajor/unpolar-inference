@@ -28,14 +28,14 @@ public enum ArtifactValidation: Sendable {
             return .refused(reasons)
         }
 
-        let context = ValidationContext(
-            input: input,
+        validateProfileFields(profile, target: input.targetProfile, spec: spec, reasons: &reasons)
+        let modelBytes = BlobDigestValidator.validate(
             profile: profile,
+            input: input,
+            blobsByPath: blobsByPath,
             spec: spec,
-            blobsByPath: blobsByPath
+            reasons: &reasons
         )
-        validateProfileFields(context, reasons: &reasons)
-        let modelBytes = validateBlobsAndCap(context, reasons: &reasons)
         let baseEntry = LineageValidator.validate(
             profile: profile,
             input: input,
@@ -46,26 +46,17 @@ public enum ArtifactValidation: Sendable {
         BasalMetadataValidator.validate(input.basalMetadata, reasons: &reasons)
 
         return finalizeAdmission(
-            context: context,
+            input: input,
+            profile: profile,
             modelBytes: modelBytes,
             baseEntry: baseEntry,
             reasons: reasons
         )
     }
 
-    private struct ValidationContext {
-        let input: ArtifactInspectionInput
-        let profile: ProfileArtifactManifest
-        let spec: ProfileContractSpec
-        let blobsByPath: [String: BlobEntry]
-
-        var target: ModelProfileKind {
-            input.targetProfile
-        }
-    }
-
     private static func finalizeAdmission(
-        context: ValidationContext,
+        input: ArtifactInspectionInput,
+        profile: ProfileArtifactManifest,
         modelBytes: UInt64?,
         baseEntry: BasalBaseEntry?,
         reasons: [ArtifactRefusalReason]
@@ -83,26 +74,27 @@ public enum ArtifactValidation: Sendable {
         }
         return .admitted(
             AdmittedArtifact(
-                releaseID: context.input.manifest.releaseID,
-                releaseKind: context.input.manifest.releaseKind,
-                profile: context.target,
-                tupleSHA256: context.profile.tupleSHA256,
+                releaseID: input.manifest.releaseID,
+                releaseKind: input.manifest.releaseKind,
+                profile: input.targetProfile,
+                tupleSHA256: profile.tupleSHA256,
                 modelBytes: bytes,
-                ledgerLoadIncrement: context.profile.ledgerLoadIncrement,
+                ledgerLoadIncrement: profile.ledgerLoadIncrement,
                 basalBase: admittedBase
             )
         )
     }
 
     private static func validateProfileFields(
-        _ context: ValidationContext,
+        _ profile: ProfileArtifactManifest,
+        target: ModelProfileKind,
+        spec: ProfileContractSpec,
         reasons: inout [ArtifactRefusalReason]
     ) {
-        let profile = context.profile
         if profile.format != "gguf" {
             appendField("format", "expected 'gguf', got '\(profile.format)'", to: &reasons)
         }
-        if !context.spec.supportedRuntimes.contains(profile.runtime) {
+        if !spec.supportedRuntimes.contains(profile.runtime) {
             reasons.append(.unsupportedRuntime(runtime: profile.runtime))
         }
         if !ContractFormatRules.isValidSemver(profile.minAppVersion) {
@@ -112,8 +104,8 @@ public enum ArtifactValidation: Sendable {
                 to: &reasons
             )
         }
-        validateMinOSVersions(profile.minOSVersions, target: context.target, reasons: &reasons)
-        validateContractDigests(profile, spec: context.spec, reasons: &reasons)
+        validateMinOSVersions(profile.minOSVersions, target: target, reasons: &reasons)
+        validateContractDigests(profile, spec: spec, reasons: &reasons)
     }
 
     private static func validateContractDigests(
@@ -121,6 +113,13 @@ public enum ArtifactValidation: Sendable {
         spec: ProfileContractSpec,
         reasons: inout [ArtifactRefusalReason]
     ) {
+        if profile.ledgerLoadIncrement > ContractFormatRules.maxSafeInteger {
+            appendField(
+                "ledger_load_increment",
+                "exceeds schema maximum 9007199254740991",
+                to: &reasons
+            )
+        }
         let incrementMismatch =
             spec.engineLoadIncrementBytes.map { profile.ledgerLoadIncrement != $0 } ?? false
         if incrementMismatch {
@@ -180,66 +179,6 @@ public enum ArtifactValidation: Sendable {
                 )
             }
         }
-    }
-
-    private static func validateBlobsAndCap(
-        _ context: ValidationContext,
-        reasons: inout [ArtifactRefusalReason]
-    ) -> UInt64? {
-        let profile = context.profile
-        let referencedBlobs = collectReferencedBlobs(context, reasons: &reasons)
-        if referencedBlobs.count == profile.referencedPaths.count {
-            let expectedTuple = profile.computeTupleSHA256(referencedBlobs: referencedBlobs)
-            if profile.tupleSHA256 != expectedTuple {
-                appendField(
-                    "tuple_sha256",
-                    "does not match canonical RFC 8785 tuple digest",
-                    to: &reasons
-                )
-            }
-        }
-        guard let modelBlob = context.blobsByPath[profile.modelPath] else {
-            return nil
-        }
-        let observedBytes = context.input.fileDigests[profile.modelPath]?.bytes ?? modelBlob.bytes
-        let effectiveBytes = max(modelBlob.bytes, observedBytes)
-        if effectiveBytes > context.spec.modelArtifactCapBytes {
-            reasons.append(
-                .artifactBytesOverCap(
-                    profile: context.target,
-                    actualBytes: effectiveBytes,
-                    capBytes: context.spec.modelArtifactCapBytes
-                )
-            )
-        }
-        return modelBlob.bytes
-    }
-
-    private static func collectReferencedBlobs(
-        _ context: ValidationContext,
-        reasons: inout [ArtifactRefusalReason]
-    ) -> [BlobEntry] {
-        var seenPaths: Set<String> = []
-        var referencedBlobs: [BlobEntry] = []
-        for (field, path) in context.profile.referencedPaths {
-            guard seenPaths.insert(path).inserted else {
-                appendField(field, "aliases already referenced path '\(path)'", to: &reasons)
-                continue
-            }
-            guard let blob = context.blobsByPath[path] else {
-                appendField(field, "path '\(path)' is not listed in blobs", to: &reasons)
-                continue
-            }
-            referencedBlobs.append(blob)
-            guard let observed = context.input.fileDigests[path] else {
-                appendField(field, "missing observed digest for '\(path)'", to: &reasons)
-                continue
-            }
-            if observed.bytes != blob.bytes || observed.sha256 != blob.sha256 {
-                appendField(field, "observed digest or size mismatches manifest", to: &reasons)
-            }
-        }
-        return referencedBlobs
     }
 
     private static func appendField(

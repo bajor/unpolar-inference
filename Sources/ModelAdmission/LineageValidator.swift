@@ -13,7 +13,6 @@ enum LineageValidator {
         let baseEntry = basalRegister.entry(for: profile.basalBaseSHA256)
         if let baseEntry, baseEntry.allowedProfiles.contains(target) {
             validateParentArchitecture(
-                profile: profile,
                 baseEntry: baseEntry,
                 basalMetadata: input.basalMetadata,
                 reasons: &reasons
@@ -31,23 +30,20 @@ enum LineageValidator {
     }
 
     private static func validateParentArchitecture(
-        profile: ProfileArtifactManifest,
         baseEntry: BasalBaseEntry,
         basalMetadata: BasalDirectoryDescriptor,
         reasons: inout [ArtifactRefusalReason]
     ) {
-        if profile.architecture != baseEntry.architecture {
+        guard let declaredArch = basalMetadata.modelArchitecture, !declaredArch.isEmpty else {
             reasons.append(
-                .mismatchedParentArchitecture(
-                    expected: baseEntry.architecture,
-                    actual: profile.architecture
+                .missingOrContradictingContractField(
+                    field: "model.architecture",
+                    detail: "inspected model metadata missing required architecture"
                 )
             )
             return
         }
-        let declaredMismatch =
-            basalMetadata.modelArchitecture.map { $0 != baseEntry.architecture } ?? false
-        if declaredMismatch, let declaredArch = basalMetadata.modelArchitecture {
+        if declaredArch != baseEntry.architecture {
             reasons.append(
                 .mismatchedParentArchitecture(
                     expected: baseEntry.architecture,

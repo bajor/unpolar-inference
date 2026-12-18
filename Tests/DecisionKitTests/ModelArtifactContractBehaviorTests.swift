@@ -377,6 +377,89 @@ struct ModelArtifactAdmissionTests {
         }
         #expect(field == "key_id")
     }
+
+    @Test(
+        "@task-066 @REQ-MODEL-CHOICE @REQ-MODEL-ATOMIC B5 admits artifact at exact profile cap",
+        .tags(.reqModelChoice, .reqModelAtomic)
+    )
+    func admitsArtifactAtExactProfileCap() {
+        let spec = ProfileContractSpec.defaultR1Spec(for: .iosDecision)
+        let input = ModelArtifactFixture.makeBundledInput(targetProfile: .iosDecision) {
+            $0.spec = spec
+            $0.modelBytes = spec.modelArtifactCapBytes
+        }
+
+        guard case .admitted(let admitted) = ArtifactValidation.validate(input, against: spec)
+        else {
+            Issue.record("Expected admission at exact 572 MiB cap")
+            return
+        }
+        #expect(admitted.modelBytes == spec.modelArtifactCapBytes)
+    }
+
+    @Test(
+        "@task-066 @REQ-MODEL-CHOICE @REQ-MODEL-ATOMIC B5 refuses duplicate profile entries",
+        .tags(.reqModelChoice, .reqModelAtomic)
+    )
+    func refusesDuplicateProfile() {
+        let spec = ProfileContractSpec.defaultR1Spec(for: .iosDecision)
+        let base = ModelArtifactFixture.makeBundledInput(targetProfile: .iosDecision) {
+            $0.spec = spec
+        }
+        let duplicateManifest = ReleaseArtifactManifest(
+            releaseKind: .userImport,
+            releaseID: base.manifest.releaseID,
+            sequence: 1,
+            keyID: "user-key-1",
+            audience: "owner-opaque-1",
+            streamID: "personal-stream",
+            blobs: base.manifest.blobs,
+            profiles: [base.manifest.profiles[0], base.manifest.profiles[0]]
+        )
+        let input = ArtifactInspectionInput(
+            manifest: duplicateManifest,
+            targetProfile: .iosDecision,
+            fileDigests: base.fileDigests,
+            basalMetadata: base.basalMetadata
+        )
+
+        let result = ArtifactValidation.validate(input, against: spec)
+        #expect(result == .refused([.duplicateProfile(profile: .iosDecision)]))
+    }
+
+    @Test(
+        "@task-066 @REQ-MODEL-CHOICE @REQ-MODEL-ATOMIC B5 refuses unexpected unlisted file",
+        .tags(.reqModelChoice, .reqModelAtomic)
+    )
+    func refusesUnexpectedFileNotListedInManifest() {
+        let spec = ProfileContractSpec.defaultR1Spec(for: .iosDecision)
+        let base = ModelArtifactFixture.makeBundledInput(targetProfile: .iosDecision) {
+            $0.spec = spec
+        }
+        var extraDigests = base.fileDigests
+        extraDigests["ios/unexpected.bin"] = BlobDigestSnapshot(
+            bytes: 16,
+            sha256: ModelArtifactFixture.digest("unexpected-file")
+        )
+        let input = ArtifactInspectionInput(
+            manifest: base.manifest,
+            targetProfile: .iosDecision,
+            fileDigests: extraDigests,
+            basalMetadata: base.basalMetadata
+        )
+
+        let result = ArtifactValidation.validate(input, against: spec)
+        guard case .refused(let reasons) = result else {
+            Issue.record("Expected refusal for unexpected unlisted file")
+            return
+        }
+        #expect(reasons.count == 1)
+        guard case .missingOrContradictingContractField(let field, _) = reasons[0] else {
+            Issue.record("Expected blobs field error, got \(reasons[0])")
+            return
+        }
+        #expect(field == "blobs")
+    }
 }
 
 @Suite("066 Model artifact lineage (B6) and canonical digests", .tags(.task066))
@@ -468,7 +551,7 @@ struct ModelArtifactLineageAndDigestTests {
         let input = ModelArtifactFixture.makeBundledInput(targetProfile: .iosDecision) {
             $0.spec = spec
             $0.derivation = .student
-            $0.architecture = "gemma4"
+            $0.basalMetadata = ModelArtifactFixture.validBasalMetadata(modelArchitecture: "gemma4")
         }
 
         let result = ArtifactValidation.validate(input, against: spec)
@@ -478,6 +561,31 @@ struct ModelArtifactLineageAndDigestTests {
                     .mismatchedParentArchitecture(expected: "qwen35", actual: "gemma4")
                 ])
         )
+    }
+
+    @Test(
+        "@task-066 @REQ-ONE-TRAINING B6 refuses missing inspected model architecture",
+        .tags(.reqOneTraining)
+    )
+    func refusesMissingInspectedArchitecture() {
+        let spec = ProfileContractSpec.defaultR1Spec(for: .iosDecision)
+        let input = ModelArtifactFixture.makeBundledInput(targetProfile: .iosDecision) {
+            $0.spec = spec
+            $0.derivation = .trim
+            $0.basalMetadata = ModelArtifactFixture.validBasalMetadata(modelArchitecture: nil)
+        }
+
+        let result = ArtifactValidation.validate(input, against: spec)
+        guard case .refused(let reasons) = result else {
+            Issue.record("Expected refusal for missing inspected architecture")
+            return
+        }
+        #expect(reasons.count == 1)
+        guard case .missingOrContradictingContractField(let field, _) = reasons[0] else {
+            Issue.record("Expected model.architecture field error, got \(reasons[0])")
+            return
+        }
+        #expect(field == "model.architecture")
     }
 
     @Test(
@@ -500,7 +608,7 @@ struct ModelArtifactLineageAndDigestTests {
         )
     }
 
-    @Test("@task-066 PureSHA256 matches FIPS 180-4 known test vectors")
+    @Test("@task-066 PureSHA256 matches FIPS 180-4 single and multi-block vectors")
     func pureSHA256MatchesKnownVector() {
         #expect(
             PureSHA256.hashUTF8("abc").rawValue
@@ -510,17 +618,25 @@ struct ModelArtifactLineageAndDigestTests {
             PureSHA256.hashUTF8("").rawValue
                 == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         )
+        let multiBlock = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+        #expect(
+            PureSHA256.hashUTF8(multiBlock).rawValue
+                == "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+        )
     }
 
     @Test("@task-066 CanonicalJSONValue sorts object keys by RFC 8785 UTF-16 order")
     func canonicalJSONSortsKeysDeterministically() {
         let value = CanonicalJSONValue.object([
             "z": .int(1),
+            "\u{E000}": .int(2),
+            "\u{10000}": .int(3),
             "a": .string("hello\n\"world\""),
             "m": .array([.bool(true), .null]),
         ])
-        #expect(
-            value.canonicalString() == "{\"a\":\"hello\\n\\\"world\\\"\",\"m\":[true,null],\"z\":1}"
-        )
+        let expected =
+            "{\"a\":\"hello\\n\\\"world\\\"\",\"m\":[true,null],\"z\":1,"
+            + "\"\u{10000}\":3,\"\u{E000}\":2}"
+        #expect(value.canonicalString() == expected)
     }
 }

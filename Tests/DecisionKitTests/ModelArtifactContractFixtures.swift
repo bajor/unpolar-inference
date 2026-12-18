@@ -7,7 +7,6 @@ struct BundledFixtureOptions {
     var format = "gguf"
     var runtime = "llama.cpp"
     var derivation: ModelDerivationKind?
-    var architecture = "qwen35"
     var modelBytes: UInt64?
     var modelSHA256: SHA256Digest?
     var basalBaseSHA256 = ModelArtifactFixture.picoBaseSHA256
@@ -186,7 +185,6 @@ enum ModelArtifactFixture {
             format: options.format,
             runtime: options.runtime,
             derivation: context.derivation,
-            architecture: options.architecture,
             ledgerLoadIncrement: options.ledgerLoadIncrement,
             tupleSHA256: tupleSHA256,
             modelPath: context.blobs[0].path,

@@ -2,6 +2,8 @@ import DecisionContract
 
 /// Pure format and range predicates for manifest fields and calibration buckets (`PURE-01`).
 enum ContractFormatRules {
+    static let maxSafeInteger: UInt64 = 9_007_199_254_740_991
+
     static func isValidIdentifier(_ value: String) -> Bool {
         let utf8 = value.utf8
         return (1...128).contains(utf8.count) && utf8.allSatisfy(isIdentifierByte)

@@ -56,9 +56,12 @@ enum BasalMetadataValidator {
                 )
                 continue
             }
-            guard let tokenID = metadata.optionCodeTokenIDs[code] else {
+            guard let tokenID = metadata.optionCodeTokenIDs[code], tokenID >= 0 else {
                 reasons.append(
-                    .optionCodeNotSingleToken(code: code, detail: "missing token ID mapping")
+                    .optionCodeNotSingleToken(
+                        code: code,
+                        detail: "missing or negative token ID mapping"
+                    )
                 )
                 continue
             }

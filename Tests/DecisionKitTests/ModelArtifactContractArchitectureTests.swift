@@ -7,27 +7,37 @@ import Testing
 struct ModelArtifactContractArchitectureTests {
     @Test("@task-066 A1 validation completes identically with no model weights file on disk")
     func validationNeedsNoModelWeightsFileOnDisk() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("unpolar-066-a1-\(UUID().uuidString)", isDirectory: true)
+        let modelURL = tempDir.appendingPathComponent("ios/model.gguf")
+        try FileManager.default.createDirectory(
+            at: modelURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let syntheticWeights = Data("synthetic-gguf-header-only".utf8)
+        try syntheticWeights.write(to: modelURL)
+        #expect(FileManager.default.fileExists(atPath: modelURL.path))
+
         let spec = ProfileContractSpec.defaultR1Spec(for: .iosDecision)
         let input = ModelArtifactFixture.makeBundledInput(targetProfile: .iosDecision) {
             $0.spec = spec
+            $0.modelBytes = UInt64(syntheticWeights.count)
+            $0.modelSHA256 = PureSHA256.hash(Array(syntheticWeights))
         }
 
-        let missingPath = FileManager.default.temporaryDirectory
-            .appendingPathComponent("nonexistent-\(UUID().uuidString).gguf")
-        #expect(!FileManager.default.fileExists(atPath: missingPath.path))
+        let resultWithFilePresent = ArtifactValidation.validate(input, against: spec)
+        try FileManager.default.removeItem(at: modelURL)
+        #expect(!FileManager.default.fileExists(atPath: modelURL.path))
 
-        let resultWithoutFile = ArtifactValidation.validate(input, against: spec)
-        let tempModelFile = FileManager.default.temporaryDirectory
-            .appendingPathComponent("synthetic-\(UUID().uuidString).gguf")
-        try Data("synthetic-weights".utf8).write(to: tempModelFile)
-        defer { try? FileManager.default.removeItem(at: tempModelFile) }
-
-        let resultWithFile = ArtifactValidation.validate(input, against: spec)
-        #expect(resultWithoutFile == resultWithFile)
-        guard case .admitted = resultWithoutFile else {
-            Issue.record("Expected admitted result without model file, got \(resultWithoutFile)")
+        let resultWithFileAbsent = ArtifactValidation.validate(input, against: spec)
+        #expect(resultWithFileAbsent == resultWithFilePresent)
+        guard case .admitted(let admitted) = resultWithFileAbsent else {
+            Issue.record("Expected admission without model file, got \(resultWithFileAbsent)")
             return
         }
+        #expect(admitted.modelBytes == UInt64(syntheticWeights.count))
     }
 
     @Test("@task-066 A2 ModelAdmission target does not depend on BasalRuntime")
