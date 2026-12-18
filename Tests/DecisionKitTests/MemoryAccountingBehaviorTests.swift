@@ -403,6 +403,39 @@ struct MemoryYAMLContractValidatorTests {
             ]
         )
     }
+
+    @Test("@task-066m @REQ-EFFICIENCY rejects nested flow-mapping profiles exceeding R1 caps")
+    func rejectsNestedFlowMappingProfilesOverCapInYAML() {
+        let yaml = """
+            memory_unit: MiB
+            profiles: {ios-decision: {peak_handler_footprint_mib: 999}}
+            """
+
+        let violations = MemoryContractValidator.validateProfilesYAML(yaml)
+        #expect(
+            violations == [
+                .capExceedsStandardR1Limit(
+                    profile: .iosDecision,
+                    key: "peak_handler_footprint_mib",
+                    actualMiB: 999.0,
+                    maxAllowedMiB: 124.0
+                )
+            ]
+        )
+    }
+
+    @Test("@task-066m @REQ-EFFICIENCY rejects flow-nested memory_unit when top-level unit missing")
+    func rejectsFlowNestedMemoryUnitWhenTopLevelUnitMissing() {
+        let yaml = """
+            metadata: {memory_unit: MiB}
+            profiles:
+              ios-decision:
+                model_artifact_mib: 572
+            """
+
+        let violations = MemoryContractValidator.validateProfilesYAML(yaml)
+        #expect(violations == [.missingBinaryMemoryUnitDeclaration])
+    }
 }
 
 @Suite("066m Bench report validator checks", .tags(.task066m, .reqEfficiency))
@@ -494,33 +527,24 @@ struct MemoryBenchReportValidatorTests {
         #expect(violations == [.missingBinaryMemoryUnitDeclaration])
     }
 
-    @Test("@task-066m @REQ-EFFICIENCY prevents nested peak_mib from overwriting top-level peak")
-    func preventsNestedPeakMiBFromOverwritingTopLevelPeak() {
-        let maskedJSON = """
+    @Test("@task-066m @REQ-EFFICIENCY ignores nested peak_mib without overwriting valid top-level")
+    func ignoresNestedPeakMiBWithoutOverwritingValidTopLevel() {
+        let nestedJSON = """
             {
               "memory_unit": "MiB",
               "peak_bytes": 113130906,
-              "peak_mib": 113.13,
+              "peak_mib": 107.89,
               "cap_mib": 124.00,
               "kernel_limit_mib": 180.00,
-              "cap_headroom_mib": 10.87,
-              "jetsam_headroom_mib": 66.87,
+              "cap_headroom_mib": 16.11,
+              "jetsam_headroom_mib": 72.11,
               "reference": {
-                "peak_mib": 107.89
+                "peak_mib": 999.99
               }
             }
             """
 
-        let violations = MemoryContractValidator.validateBenchJSONReport(maskedJSON)
-        #expect(
-            violations == [
-                .decimalByteConversionDetected(
-                    peakBytes: Self.audit334PeakBytes,
-                    expectedMiB: "107.89",
-                    reportedMiB: "113.13"
-                )
-            ]
-        )
+        #expect(MemoryContractValidator.validateBenchJSONReport(nestedJSON).isEmpty)
     }
 
     @Test("@task-066m @REQ-EFFICIENCY rejects malformed numeric metric in bench JSON")
