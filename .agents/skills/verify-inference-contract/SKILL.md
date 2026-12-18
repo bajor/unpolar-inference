@@ -115,5 +115,8 @@ rm -rf /tmp/verify-contract-neg-*
 - [`scripts/verify_inference_contract.py`](scripts/verify_inference_contract.py):
   stdlib-only executable verifier supporting `doctor`, `contract-version`,
   `ios-no-metal`, `purity`, `envelope`, `isolation`, `all`, and `--self-test`.
+- [`scripts/contract_rules.py`](scripts/contract_rules.py):
+  stdlib-only rule patterns and dual `HEAD` + working-tree git snapshot helpers
+  reusing `tools/lib/source_checks.py` and `tools/lib/git_utils.py`.
 - [`features/README.md`](features/README.md): index of all verified inference
   contract invariants.

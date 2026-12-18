@@ -24,12 +24,14 @@ PURE_CORE_ALLOWED_IMPORTS: dict[str, frozenset[str]] = {
 }
 
 SUPPRESSION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("swiftlint inline disable", re.compile(r"swiftlint\s*:\s*disable", re.IGNORECASE)),
-    ("eslint inline disable", re.compile(r"eslint" + r"-disable", re.IGNORECASE)),
-    ("ruff noqa suppression", re.compile(r"#\s*" + r"noqa\b", re.IGNORECASE)),
-    ("type ignore suppression", re.compile(r"#\s*type\s*:\s*" + r"ignore\b", re.IGNORECASE)),
-    ("pyright ignore suppression", re.compile(r"#\s*pyright\s*:\s*" + r"ignore\b", re.IGNORECASE)),
-    ("swift-format inline ignore", re.compile(r"swift-format" + r"-ignore", re.IGNORECASE)),
+    ("swiftlint inline disable", re.compile("swiftlint" + r"\s*:\s*disable", re.IGNORECASE)),
+    ("eslint inline disable", re.compile("eslint" + r"-disable", re.IGNORECASE)),
+    ("ruff noqa suppression", re.compile("#" + r"\s*(?:ruff\s*:\s*)?noqa\b", re.IGNORECASE)),
+    ("type ignore suppression", re.compile("#" + r"\s*type\s*:\s*ignore\b", re.IGNORECASE)),
+    ("pyright ignore suppression", re.compile("#" + r"\s*pyright\s*:\s*ignore\b", re.IGNORECASE)),
+    ("swift-format inline ignore", re.compile("swift-format" + r"-ignore", re.IGNORECASE)),
+    ("ts-ignore suppression", re.compile("@ts" + r"-ignore\b", re.IGNORECASE)),
+    ("shellcheck disable suppression", re.compile("shellcheck" + r"\s+disable\s*=", re.IGNORECASE)),
 )
 
 SWIFT_IMPORT_DECL_RE = re.compile(
@@ -45,6 +47,7 @@ SWIFT_IMPORT_DECL_RE = re.compile(
 IMPURE_API_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("Date()", re.compile(r"\bDate(?:\s*\(|\.init\s*\()")),
     ("Date.now", re.compile(r"\bDate\.now\b")),
+    ("Foundation.Date", re.compile(r"\bFoundation\.Date\b")),
     ("CFAbsoluteTimeGetCurrent", re.compile(r"\bCFAbsoluteTimeGetCurrent\b")),
     ("CACurrentMediaTime", re.compile(r"\bCACurrentMediaTime\b")),
     ("clock_gettime", re.compile(r"\bclock_gettime\b")),
@@ -63,13 +66,20 @@ IMPURE_API_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("arc4random", re.compile(r"\barc4random\w*\b")),
     ("SystemRandomNumberGenerator", re.compile(r"\bSystemRandomNumberGenerator\b")),
     ("FileManager", re.compile(r"\bFileManager\b")),
+    ("FileHandle", re.compile(r"\bFileHandle\b")),
+    ("InputStream", re.compile(r"\bInputStream\b")),
+    ("OutputStream", re.compile(r"\bOutputStream\b")),
     ("URLSession", re.compile(r"\bURLSession\b")),
     ("Process()", re.compile(r"\bProcess(?:\s*\(|\.init\s*\()")),
     ("CommandLine", re.compile(r"\bCommandLine\b")),
     ("contentsOf:", re.compile(r"\bcontentsOf(?:File|URL)?\s*:")),
+    ("fileURLWithPath:", re.compile(r"\bfileURLWithPath\s*:")),
     ("readLine", re.compile(r"\breadLine\b")),
     ("dump", re.compile(r"\bdump\b")),
     ("print", re.compile(r"\b(?:debugPrint|print)\b")),
+    ("fopen", re.compile(r"\bfopen\s*\(")),
+    ("llama_*", re.compile(r"\bllama_[a-zA-Z0-9_]+\b")),
+    ("MTLCreateSystemDefaultDevice", re.compile(r"\bMTLCreateSystemDefaultDevice\b")),
     ("@_silgen_name", re.compile(r"@_silgen_name\b")),
     ("@_extern", re.compile(r"@_extern\b")),
 )
@@ -352,6 +362,9 @@ def _strip_swift_comments_and_strings(text: str) -> tuple[str, str | None]:
     if string_stack:
         return "".join(out), "unclosed string literal or interpolation"
     return "".join(out), None
+
+
+strip_swift_comments_and_strings = _strip_swift_comments_and_strings
 
 
 SHEBANG_INTERPRETER_RE = re.compile(
