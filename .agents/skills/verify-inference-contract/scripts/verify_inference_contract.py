@@ -99,29 +99,39 @@ def _is_format2_change(repo_root: Path, merge_base: str, rel: str, target_ref: s
 
 def _check_contract_version_target(
     repo_root: Path,
-    base_ver: int,
+    mb_ver: int | None,
+    required_bump_base: int,
     merge_base: str,
     cur_raw: str | None,
     changed: set[str],
     target_ref: str | None,
 ) -> list[str]:
     scope = "HEAD" if target_ref else "working tree"
+    triggers = [
+        rel for rel in sorted(changed)
+        if (rel.startswith("contract/") and rel != "contract/VERSION")
+        or _is_format2_change(repo_root, merge_base, rel, target_ref=target_ref)
+    ]
+    if mb_ver is None:
+        if cur_raw is not None:
+            stripped = cur_raw.strip()
+            if not R.MAJOR_VERSION_RE.match(stripped):
+                return [f"MODEL-08: contract/VERSION invalid '{stripped}' in {scope} (expected positive integer)"]
+            if triggers and required_bump_base > 0 and int(stripped) <= required_bump_base:
+                return [f"MODEL-08: contract/VERSION in {scope} must be bumped above {required_bump_base} (currently {stripped}) for: {', '.join(triggers)}"]
+        elif triggers and required_bump_base > 0:
+            return [f"MODEL-08: contract/VERSION missing in {scope}; rebase and bump above {required_bump_base} for: {', '.join(triggers)}"]
+        return []
     if cur_raw is None:
         return [f"MODEL-08: contract/VERSION was deleted in {scope}; never remove contract/VERSION"]
     stripped = cur_raw.strip()
     if not R.MAJOR_VERSION_RE.match(stripped):
         return [f"MODEL-08: contract/VERSION invalid '{stripped}' in {scope} (expected positive integer)"]
     cur_ver = int(stripped)
-    if cur_ver < base_ver:
-        return [f"MODEL-08: contract/VERSION decreased in {scope} ({base_ver} -> {cur_ver})"]
-    triggers = [
-        rel for rel in sorted(changed)
-        if (rel.startswith("contract/") and rel != "contract/VERSION")
-        or _is_format2_change(repo_root, merge_base, rel, target_ref=target_ref)
-    ]
-    if triggers and cur_ver <= base_ver:
-        msg = f"MODEL-08: contract/VERSION in {scope} must be bumped above {base_ver} (currently {cur_ver}) for: {', '.join(triggers)}"
-        return [msg]
+    if cur_ver < mb_ver:
+        return [f"MODEL-08: contract/VERSION decreased in {scope} ({mb_ver} -> {cur_ver})"]
+    if triggers and cur_ver <= required_bump_base:
+        return [f"MODEL-08: contract/VERSION in {scope} must be bumped above {required_bump_base} (currently {cur_ver}) for: {', '.join(triggers)}"]
     return []
 
 
@@ -130,34 +140,24 @@ def check_contract_version(repo_root: Path, base: str | None = None) -> Any:
     resolved_base, base_err = _resolve_base_ref(repo_root, base)
     if base_err is not None or resolved_base is None:
         return R.CheckResult([base_err or "MODEL-08: unresolved base ref"], [])
-    base_raw = R.read_git_blob_text(repo_root, resolved_base, "contract/VERSION")
-    cur_path = repo_root / "contract" / "VERSION"
-    if base_raw is None:
-        errors: list[str] = []
-        notes: list[str] = []
-        for label, raw in (
-            ("working tree", cur_path.read_text(encoding="utf-8", errors="replace") if cur_path.is_file() else None),
-            ("HEAD", R.read_git_blob_text(repo_root, "HEAD", "contract/VERSION")),
-        ):
-            if raw is not None:
-                val = raw.strip()
-                if not R.MAJOR_VERSION_RE.match(val):
-                    errors.append(f"MODEL-08: contract/VERSION invalid '{val}' in {label} (expected positive integer)")
-                else:
-                    notes.append(f"contract/VERSION newly initialized in {label} ({val})")
-        if not errors and not notes:
-            notes.append(f"not-yet-initialized: contract/VERSION absent on {resolved_base} (pre-066a)")
-        return R.CheckResult(errors, notes)
-
-    base_stripped = base_raw.strip()
-    if not R.MAJOR_VERSION_RE.match(base_stripped):
-        return R.CheckResult([f"MODEL-08: invalid base contract/VERSION '{base_stripped}' at {resolved_base}"], [])
-    base_ver = int(base_stripped)
-
     mb_proc = R.run_cmd(["git", "merge-base", resolved_base, "HEAD"], repo_root)
     if mb_proc.returncode != 0 or not mb_proc.stdout.strip():
         return R.CheckResult([f"MODEL-08: no merge-base between {resolved_base} and HEAD"], [])
     merge_base = mb_proc.stdout.strip()
+
+    mb_raw = R.read_git_blob_text(repo_root, merge_base, "contract/VERSION")
+    tip_raw = R.read_git_blob_text(repo_root, resolved_base, "contract/VERSION")
+    mb_ver: int | None = None
+    if mb_raw is not None:
+        if not R.MAJOR_VERSION_RE.match(mb_raw.strip()):
+            return R.CheckResult([f"MODEL-08: invalid merge-base contract/VERSION '{mb_raw.strip()}'"], [])
+        mb_ver = int(mb_raw.strip())
+    tip_ver = 0
+    if tip_raw is not None:
+        if not R.MAJOR_VERSION_RE.match(tip_raw.strip()):
+            return R.CheckResult([f"MODEL-08: invalid base contract/VERSION '{tip_raw.strip()}' at {resolved_base}"], [])
+        tip_ver = int(tip_raw.strip())
+    required_bump_base = max(mb_ver or 0, tip_ver)
 
     head_proc = subprocess.run(
         ["git", "diff", "--name-only", "--no-renames", "-z", f"{merge_base}..HEAD"],
@@ -174,15 +174,20 @@ def check_contract_version(repo_root: Path, base: str | None = None) -> Any:
         if proc.returncode == 0:
             wt_changed.update(x.decode("utf-8", "replace") for x in proc.stdout.split(b"\x00") if x)
 
-    errors = _check_contract_version_target(
-        repo_root, base_ver, merge_base,
-        R.read_git_blob_text(repo_root, "HEAD", "contract/VERSION"), head_changed, target_ref="HEAD",
-    )
+    cur_path = repo_root / "contract" / "VERSION"
+    head_raw = R.read_git_blob_text(repo_root, "HEAD", "contract/VERSION")
     wt_raw = cur_path.read_text(encoding="utf-8", errors="replace") if cur_path.is_file() else None
-    for err in _check_contract_version_target(repo_root, base_ver, merge_base, wt_raw, wt_changed, target_ref=None):
+    errors = _check_contract_version_target(repo_root, mb_ver, required_bump_base, merge_base, head_raw, head_changed, "HEAD")
+    for err in _check_contract_version_target(repo_root, mb_ver, required_bump_base, merge_base, wt_raw, wt_changed, None):
         if err not in errors:
             errors.append(err)
-    return R.CheckResult(errors, [])
+    notes: list[str] = []
+    if not errors and mb_ver is None:
+        if wt_raw is not None:
+            notes.append(f"contract/VERSION newly initialized ({wt_raw.strip()})")
+        else:
+            notes.append(f"not-yet-initialized: contract/VERSION absent on merge-base ({resolved_base}, pre-066a)")
+    return R.CheckResult(errors, notes)
 
 
 def _check_package_swift_no_ios_metal(repo_root: Path, source_checks: Any) -> list[str]:
@@ -245,6 +250,13 @@ def _scan_yaml_ios_metal(label: str, text: str) -> list[str]:
             for pat_label, pat in R.METAL_ENABLE_PATTERNS:
                 if pat.search(stripped):
                     errors.append(f"PERF-08: {label}:{line_no}: iOS YAML command enables '{pat_label}'")
+    for line_no, stmt in R.logical_lines(text):
+        if R.IOS_STMT_RE.search(stmt) and not R.MACOS_STMT_RE.search(stmt):
+            for pat_label, pat in R.METAL_ENABLE_PATTERNS:
+                if pat.search(stmt):
+                    msg = f"PERF-08: {label}:{line_no}: iOS YAML command enables '{pat_label}'"
+                    if msg not in errors:
+                        errors.append(msg)
     return errors
 
 
@@ -836,7 +848,9 @@ def run_self_test(repo_root: Path) -> int:
         ],
         "Keep contract pure": [
             ("Sources/DecisionContract/Core.swift", "import Foundation\npublic struct X {}\n", "PURE-01:"),
+            ("Sources/DecisionContract/Core.swift", "import Metal\npublic struct X {}\n", "PURE-01:"),
             ("Sources/DecisionContract/Core.swift", "public func now() -> Int { _ = Date(); return 0 }\n", "PURE-01:"),
+            ("Sources/DecisionContract/Core.swift", "public func rnd() -> Int { Int.random(in: 0...1) }\n", "PURE-01:"),
             ("Sources/DecisionContract/Core.swift", "public func net() { _ = URLSession.shared }\n", "PURE-01:"),
         ],
         "Zero consumer coupling": [
@@ -848,6 +862,8 @@ def run_self_test(repo_root: Path) -> int:
             ("Sources/ModelPreparation/Stamp.swift", "public struct PreparationStamp {\n    let appBuildNumber: String\n}\n", "MODEL-03:"),
             ("Sources/BasalRuntime/RuntimeSettings.swift", "public struct RuntimeSettings { public let useExtraBufts: Bool = true }\n", "PERF-08:"),
             ("Sources/BasalRuntime/RuntimeSettings.swift", "public struct RuntimeSettings { public let useMlock: Bool = true }\n", "PERF-08:"),
+            ("Sources/BasalRuntime/RuntimeSettings.swift", "public struct RuntimeSettings { public let weightRepacking: Bool = true }\n", "PERF-08:"),
+            ("Sources/BasalRuntime/RuntimeSettings.swift", "params.load_mode = LLAMA_LOAD_MODE_AUTO\n", "PERF-08:"),
             ("Sources/BasalRuntime/RuntimeSettings.swift", "let b = llama_batch_init(512, 0, 2)\n", "PERF-08:"),
         ],
         "Zero weights in git & zero HF uploads in R1": [
@@ -859,6 +875,7 @@ def run_self_test(repo_root: Path) -> int:
         "Zero suppressions": [
             ("Sources/BasalRuntime/RuntimeSettings.swift", "// " + "swiftlint" + ":disable line_length\n", "LINT-01:"),
             ("scripts/check.py", "x = 1  # " + "type: ignore\n", "LINT-01:"),
+            ("scripts/check.py", "x = 1  # " + "noqa\n", "LINT-01:"),
             ("scripts/push.sh", "#!/bin/sh\ngit push --" + "no-verify\n", "LINT-01:"),
         ],
     }
