@@ -226,13 +226,16 @@ public struct InputContractDescriptor: Equatable, Hashable, Sendable {
 
 /// Profile contract binding caps, `engine_load_increment_bytes`, and runtime envelope (`contract/profiles.yaml`).
 public struct ProfileContractSpec: Equatable, Hashable, Sendable {
-    public static let bytesPerMiB: UInt64 = 1_048_576
-    public static let iosArtifactCapMiB: UInt64 = 572
-    public static let macosArtifactCapMiB: UInt64 = 858
+    public static let bytesPerMiB: UInt64 = MiB.bytesPerMiB
+    public static let iosArtifactCapMiB: UInt64 = ProfileMemoryBudget.iosDecision
+        .modelArtifactCapMiB
+    public static let macosArtifactCapMiB: UInt64 =
+        ProfileMemoryBudget.macosDecision.modelArtifactCapMiB
     public static let supportedR1Runtimes: Set<String> = ["llama.cpp"]
 
     public let profile: ModelProfileKind
     public let contractVersion: Int
+    public let memoryBudget: ProfileMemoryBudget
     public let modelArtifactCapBytes: UInt64
     /// Maps `contract/profiles.yaml`'s `engine_load_increment_bytes` to manifest `ledger_load_increment`.
     public let engineLoadIncrementBytes: UInt64?
@@ -243,19 +246,26 @@ public struct ProfileContractSpec: Equatable, Hashable, Sendable {
     public init(
         profile: ModelProfileKind,
         contractVersion: Int,
-        modelArtifactCapBytes: UInt64,
+        memoryBudget: ProfileMemoryBudget? = nil,
+        modelArtifactCapBytes: UInt64? = nil,
         engineLoadIncrementBytes: UInt64?,
         inputContract: InputContractDescriptor,
         supportedRuntimes: Set<String> = ProfileContractSpec.supportedR1Runtimes,
         envelope: RuntimeEnvelope
     ) {
+        let resolvedBudget = memoryBudget ?? ProfileMemoryBudget.defaultR1(for: profile)
         self.profile = profile
         self.contractVersion = contractVersion
-        self.modelArtifactCapBytes = modelArtifactCapBytes
+        self.memoryBudget = resolvedBudget
+        self.modelArtifactCapBytes = modelArtifactCapBytes ?? resolvedBudget.modelArtifactCapBytes
         self.engineLoadIncrementBytes = engineLoadIncrementBytes
         self.inputContract = inputContract
         self.supportedRuntimes = supportedRuntimes
         self.envelope = envelope
+    }
+
+    public var modelArtifactCapMiB: MiB {
+        MiB(bytes: modelArtifactCapBytes)
     }
 
     public var expectedInputContractSHA256: SHA256Digest {
