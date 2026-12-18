@@ -103,7 +103,6 @@ public struct ProfileArtifactManifest: Equatable, Hashable, Sendable {
     public let format: String
     public let runtime: String
     public let derivation: ModelDerivationKind
-    public let architecture: String
     public let ledgerLoadIncrement: UInt64
     public let tupleSHA256: SHA256Digest
     public let modelPath: String
@@ -129,7 +128,6 @@ public struct ProfileArtifactManifest: Equatable, Hashable, Sendable {
         format: String,
         runtime: String,
         derivation: ModelDerivationKind,
-        architecture: String,
         ledgerLoadIncrement: UInt64,
         tupleSHA256: SHA256Digest,
         modelPath: String,
@@ -154,7 +152,6 @@ public struct ProfileArtifactManifest: Equatable, Hashable, Sendable {
         self.format = format
         self.runtime = runtime
         self.derivation = derivation
-        self.architecture = architecture
         self.ledgerLoadIncrement = ledgerLoadIncrement
         self.tupleSHA256 = tupleSHA256
         self.modelPath = modelPath

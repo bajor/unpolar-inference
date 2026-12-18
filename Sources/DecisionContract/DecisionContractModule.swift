@@ -1,4 +1,4 @@
-/// Pure core target skeleton for DecisionKit contract types (populated in task 066).
+/// Pure core module for DecisionKit artifact, envelope, and basal register contracts.
 public enum DecisionContractModule: Sendable {
     public static let moduleName = "DecisionContract"
     public static let packageName = "DecisionKit"

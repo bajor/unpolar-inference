@@ -12,7 +12,7 @@ enum ReleaseEnvelopeValidator {
         }
         let env = spec.envelope
         let validFixedFlags =
-            env.loadMode.lowercased() == "mmap" && !env.useExtraBufts && env.kvUnified
+            env.loadMode == "mmap" && !env.useExtraBufts && env.kvUnified
             && env.flashAttnType == "disabled" && env.lazyMode == "off"
             && env.sequencesPerDecode == 1 && env.nRsSeq == 0
         if !validFixedFlags {
@@ -44,8 +44,8 @@ enum ReleaseEnvelopeValidator {
         validateIdentifier(manifest.releaseID, field: "release_id", reasons: &reasons)
         validateIdentifier(manifest.audience, field: "audience", reasons: &reasons)
         validateIdentifier(manifest.streamID, field: "stream_id", reasons: &reasons)
-        if manifest.sequence < 1 {
-            appendField("sequence", "must be at least 1", to: &reasons)
+        if manifest.sequence < 1 || manifest.sequence > ContractFormatRules.maxSafeInteger {
+            appendField("sequence", "must be in 1...9007199254740991", to: &reasons)
         }
         validateReleaseKind(manifest, reasons: &reasons)
         return indexAndValidateBlobs(manifest.blobs, reasons: &reasons)
@@ -61,8 +61,10 @@ enum ReleaseEnvelopeValidator {
         }
         var seenKinds: Set<ModelProfileKind> = []
         var matched: ProfileArtifactManifest?
+        var sawInvalidProfileName = false
         for entry in profiles {
             guard let kind = ModelProfileKind(rawValue: entry.profile) else {
+                sawInvalidProfileName = true
                 reasons.append(.wrongProfile(expected: expected, actual: entry.profile))
                 continue
             }
@@ -74,11 +76,7 @@ enum ReleaseEnvelopeValidator {
                 matched = entry
             }
         }
-        let hasWrongProfile = reasons.contains {
-            if case .wrongProfile = $0 { return true }
-            return false
-        }
-        if matched == nil && !hasWrongProfile {
+        if matched == nil && !sawInvalidProfileName {
             reasons.append(.wrongProfile(expected: expected, actual: profiles[0].profile))
         }
         return matched
@@ -102,13 +100,15 @@ enum ReleaseEnvelopeValidator {
                 )
             }
         case .macosDecision:
+            let validGPU = envelope.gpuOffload.map {
+                $0.nGPULayers == -1 && $0.splitMode == "none" && $0.offloadKQV && $0.opOffload
+            }
             let macInvalid =
-                envelope.metal != .required || envelope.backend != .metal
-                || envelope.gpuOffload == nil
+                envelope.metal != .required || envelope.backend != .metal || validGPU != true
             if macInvalid {
                 appendField(
                     "envelope.metal",
-                    "macos-decision requires Metal GPU offload envelope",
+                    "macos-decision requires full Metal GPU offload envelope",
                     to: &reasons
                 )
             }
@@ -170,8 +170,8 @@ enum ReleaseEnvelopeValidator {
         _ blobs: [BlobEntry],
         reasons: inout [ArtifactRefusalReason]
     ) -> [String: BlobEntry] {
-        guard !blobs.isEmpty else {
-            appendField("blobs", "release must list at least one blob", to: &reasons)
+        guard !blobs.isEmpty && blobs.count <= 1024 else {
+            appendField("blobs", "release must list between 1 and 1024 blobs", to: &reasons)
             return [:]
         }
         var byPath: [String: BlobEntry] = [:]
@@ -180,10 +180,10 @@ enum ReleaseEnvelopeValidator {
                 appendField("blobs.path", "invalid blob path '\(blob.path)'", to: &reasons)
                 continue
             }
-            if blob.bytes < 1 {
+            if blob.bytes < 1 || blob.bytes > ContractFormatRules.maxSafeInteger {
                 appendField(
                     "blobs.bytes",
-                    "blob '\(blob.path)' bytes must be at least 1",
+                    "blob '\(blob.path)' bytes must be in 1...9007199254740991",
                     to: &reasons
                 )
             }
