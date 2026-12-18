@@ -21,8 +21,10 @@ skills-sync:
 		$(PYTHON) tools/inference skills-sync --ref "$(REF)"; \
 	fi
 
+# Verifies lock hashes and upstream main provenance (SKL-01). Set SKILLS_SOURCE=<local-git-repo>
+# for offline local checks; ignored when CI=true so CI always verifies canonical GitHub.
 check-skills:
-	@if [ -n "$(SKILLS_SOURCE)" ]; then \
+	@if [ -n "$(SKILLS_SOURCE)" ] && [ "$${CI:-}" != "true" ]; then \
 		$(PYTHON) tools/inference check-skills --verify-source --source "$(SKILLS_SOURCE)"; \
 	else \
 		$(PYTHON) tools/inference check-skills --verify-source; \

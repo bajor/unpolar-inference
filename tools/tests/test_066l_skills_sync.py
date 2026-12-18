@@ -111,13 +111,9 @@ def _write_single_skill_sandbox(sandbox: Path, upstream_repo: Path, commit: str,
 class Task066LSkillsSyncTests(unittest.TestCase):
     """Inline behavioral checks @task-066l (B1, B2, A1) and seeded deviations."""
 
-    def test_b1_make_check_skills_verifies_all_five_added_skills(self) -> None:
-        """@task-066l B1: make check-skills passes and all 5 added skills are locked with notices."""
-        cmd = ["make", "check-skills"]
-        explicit_source = os.environ.get("SKILLS_SOURCE")
-        if explicit_source:
-            cmd.append(f"SKILLS_SOURCE={explicit_source}")
-        proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=False)
+    def test_b1_check_skills_passes_and_locks_five_added_skills(self) -> None:
+        """@task-066l B1: offline check-skills passes and all 5 added skills are locked on disk."""
+        proc = _run_check_skills_cli(ROOT)
         self.assertEqual(proc.returncode, 0, msg=f"{proc.stdout}\n{proc.stderr}")
 
         data, errors = load_skills_lock(ROOT)
@@ -127,13 +123,19 @@ class Task066LSkillsSyncTests(unittest.TestCase):
         for name in REQUIRED_066L_SKILLS:
             self.assertIn(name, skills)
             self.assertTrue((ROOT / ".agents" / "skills" / name / "SKILL.md").is_file())
+
+    def test_b1_apple_skills_retain_upstream_mit_notices(self) -> None:
+        """@task-066l B1 notices: vendored Apple skills keep LICENSE and LICENSES/dimillian-skills-MIT.txt."""
         for apple_skill in APPLE_SKILLS:
             self.assertTrue((ROOT / ".agents" / "skills" / apple_skill / "LICENSE").is_file())
         self.assertTrue((ROOT / "LICENSES" / "dimillian-skills-MIT.txt").is_file())
 
-    def test_b2_skl02_protected_paths_and_lic01_pass(self) -> None:
-        """@task-066l B2: SKL-02 protected-path gating and LIC-01 pass."""
+    def test_b2_lic01_register_passes_with_dimillian_skills(self) -> None:
+        """@task-066l B2 LIC-01: licenses.yaml passes with approved dimillian-skills entry."""
         self.assertEqual(check_licenses(ROOT), [])
+
+    def test_b2_skl02_protected_paths_gate_skills_lock(self) -> None:
+        """@task-066l B2 SKL-02: skills.lock.json and .agents/skills/** trigger policy-gate approval."""
         patterns, errors = load_protected_paths(ROOT)
         self.assertEqual(errors, [])
         self.assertIn("skills.lock.json", patterns)
@@ -205,9 +207,11 @@ class Task066LSkillsSyncTests(unittest.TestCase):
             data["source"]["commit"] = "deadbeef" * 5
             (tmp_root / "skills.lock.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
+            local_env = {k: v for k, v in os.environ.items() if k != "CI"}
             proc = subprocess.run(
                 ["make", "check-skills", f"PYTHON={sys.executable}", f"SKILLS_SOURCE={fake_remote}"],
                 cwd=tmp_root,
+                env=local_env,
                 capture_output=True,
                 text=True,
                 check=False,
