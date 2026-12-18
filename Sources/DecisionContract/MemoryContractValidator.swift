@@ -3,6 +3,7 @@ public enum MemoryContractViolation: Equatable, Hashable, Sendable {
     case missingBinaryMemoryUnitDeclaration
     case nonBinaryMemoryUnit(actual: String, line: Int)
     case ambiguousDecimalMBKey(key: String, line: Int)
+    case invalidMemoryMetricValue(key: String, rawValue: String, line: Int)
     case capExceedsStandardR1Limit(
         profile: ModelProfileKind,
         key: String,
@@ -38,6 +39,9 @@ public enum MemoryContractValidator: Sendable {
         if !state.sawMemoryUnit {
             state.violations.append(.missingBinaryMemoryUnitDeclaration)
         }
+        if state.seenProfiles.isEmpty {
+            state.violations.append(.missingRequiredField(field: "profiles"))
+        }
         return state.violations
     }
 
@@ -49,13 +53,12 @@ public enum MemoryContractValidator: Sendable {
             separator: "\n",
             omittingEmptySubsequences: false
         ).enumerated() {
-            let lineNumber = index + 1
-            for (key, value) in MemoryContractLexer.extractJSONKeyValuePairs(from: rawLine) {
-                if isAmbiguousDecimalMBKey(key) {
-                    violations.append(.ambiguousDecimalMBKey(key: key, line: lineNumber))
-                }
-                fields[key] = (value: value, line: lineNumber)
-            }
+            recordJSONLine(
+                rawLine,
+                lineNumber: index + 1,
+                fields: &fields,
+                violations: &violations
+            )
         }
         validateBenchJSONUnit(fields: fields, violations: &violations)
         validateBenchJSONMath(fields: fields, violations: &violations)
@@ -67,8 +70,8 @@ public enum MemoryContractValidator: Sendable {
         _ markdown: String
     ) -> [MemoryContractViolation] {
         var violations: [MemoryContractViolation] = []
-        let requiredHeaders = ["Cap Headroom (MiB)", "Jetsam Headroom (MiB)"]
-        for header in requiredHeaders where !markdown.contains(header) {
+        for header in ["Cap Headroom (MiB)", "Jetsam Headroom (MiB)"]
+        where !markdown.contains(header) {
             violations.append(.missingRequiredField(field: header))
         }
         for (index, rawLine) in markdown.split(
@@ -83,6 +86,22 @@ public enum MemoryContractValidator: Sendable {
             )
         }
         return violations
+    }
+
+    private static func recordJSONLine(
+        _ rawLine: Substring,
+        lineNumber: Int,
+        fields: inout [String: (value: String, line: Int)],
+        violations: inout [MemoryContractViolation]
+    ) {
+        for (key, value) in MemoryContractLexer.extractJSONKeyValuePairs(from: rawLine) {
+            if isAmbiguousDecimalMBKey(key) {
+                violations.append(.ambiguousDecimalMBKey(key: key, line: lineNumber))
+            }
+            if let scalarValue = value {
+                fields[key] = (value: scalarValue, line: lineNumber)
+            }
+        }
     }
 
     private static func validateBenchJSONUnit(
@@ -134,40 +153,55 @@ public enum MemoryContractValidator: Sendable {
         fields: [String: (value: String, line: Int)],
         violations: inout [MemoryContractViolation]
     ) -> BenchNumericMetrics? {
-        let required = [
-            "peak_bytes", "peak_mib", "cap_mib", "kernel_limit_mib",
-            "cap_headroom_mib", "jetsam_headroom_mib",
-        ]
-        var missing = false
-        for field in required where fields[field] == nil {
-            violations.append(.missingRequiredField(field: field))
-            missing = true
-        }
-        guard !missing else { return nil }
-        guard
+        guard hasAllRequiredNumericFields(fields: fields, violations: &violations),
             let peakBytes = parseUInt64Field("peak_bytes", fields: fields, violations: &violations),
-            let peakMiB = parseDoubleField("peak_mib", fields: fields, violations: &violations),
-            let capMiB = parseDoubleField("cap_mib", fields: fields, violations: &violations),
-            let kernelLimit = parseDoubleField(
-                "kernel_limit_mib", fields: fields, violations: &violations),
-            let capHeadroom = parseDoubleField(
-                "cap_headroom_mib", fields: fields, violations: &violations),
-            let jetsamHeadroom = parseDoubleField(
-                "jetsam_headroom_mib",
-                fields: fields,
-                violations: &violations
-            )
+            let doubles = parseBenchDoubleFields(fields: fields, violations: &violations)
         else {
             return nil
         }
         return BenchNumericMetrics(
             peakBytes: peakBytes,
-            peakMiB: peakMiB,
-            capMiB: capMiB,
-            kernelLimitMiB: kernelLimit,
-            capHeadroom: capHeadroom,
-            jetsamHeadroom: jetsamHeadroom
+            peakMiB: doubles[0],
+            capMiB: doubles[1],
+            kernelLimitMiB: doubles[2],
+            capHeadroom: doubles[3],
+            jetsamHeadroom: doubles[4]
         )
+    }
+
+    private static func hasAllRequiredNumericFields(
+        fields: [String: (value: String, line: Int)],
+        violations: inout [MemoryContractViolation]
+    ) -> Bool {
+        let required = [
+            "peak_bytes", "peak_mib", "cap_mib", "kernel_limit_mib",
+            "cap_headroom_mib", "jetsam_headroom_mib",
+        ]
+        var allPresent = true
+        for field in required where fields[field] == nil {
+            violations.append(.missingRequiredField(field: field))
+            allPresent = false
+        }
+        return allPresent
+    }
+
+    private static func parseBenchDoubleFields(
+        fields: [String: (value: String, line: Int)],
+        violations: inout [MemoryContractViolation]
+    ) -> [Double]? {
+        let names = [
+            "peak_mib", "cap_mib", "kernel_limit_mib",
+            "cap_headroom_mib", "jetsam_headroom_mib",
+        ]
+        var parsed: [Double] = []
+        for name in names {
+            guard let raw = fields[name]?.value, let value = Double(raw), value.isFinite else {
+                violations.append(.missingRequiredField(field: name))
+                return nil
+            }
+            parsed.append(value)
+        }
+        return parsed
     }
 
     private static func parseUInt64Field(
@@ -176,18 +210,6 @@ public enum MemoryContractValidator: Sendable {
         violations: inout [MemoryContractViolation]
     ) -> UInt64? {
         guard let raw = fields[name]?.value, let parsed = UInt64(raw) else {
-            violations.append(.missingRequiredField(field: name))
-            return nil
-        }
-        return parsed
-    }
-
-    private static func parseDoubleField(
-        _ name: String,
-        fields: [String: (value: String, line: Int)],
-        violations: inout [MemoryContractViolation]
-    ) -> Double? {
-        guard let raw = fields[name]?.value, let parsed = Double(raw), parsed.isFinite else {
             violations.append(.missingRequiredField(field: name))
             return nil
         }
@@ -225,6 +247,7 @@ private struct YAMLScanState {
     var sawMemoryUnit = false
     var activeProfile: ModelProfileKind?
     var profileIndent: Int?
+    var seenProfiles: Set<ModelProfileKind> = []
     var violations: [MemoryContractViolation] = []
 
     mutating func process(rawLine: Substring, lineNumber: Int) {
@@ -237,58 +260,97 @@ private struct YAMLScanState {
             activeProfile = nil
             profileIndent = nil
         }
-        for (key, value) in MemoryContractLexer.extractYAMLKeyValuePairs(from: trimmed) {
-            inspectPair(key: key, value: value, indent: indent, lineNumber: lineNumber)
+        for pair in MemoryContractLexer.extractYAMLKeyValuePairs(from: trimmed) {
+            inspectPair(pair, indent: indent, lineNumber: lineNumber)
         }
     }
 
-    private mutating func inspectPair(key: String, value: String, indent: Int, lineNumber: Int) {
-        if MemoryContractValidator.isAmbiguousDecimalMBKey(key) {
-            violations.append(.ambiguousDecimalMBKey(key: key, line: lineNumber))
+    private mutating func inspectPair(
+        _ pair: YAMLKeyValuePair,
+        indent: Int,
+        lineNumber: Int
+    ) {
+        if MemoryContractValidator.isAmbiguousDecimalMBKey(pair.key) {
+            violations.append(.ambiguousDecimalMBKey(key: pair.key, line: lineNumber))
         }
-        if key == "memory_unit" {
+        if pair.key == "memory_unit" {
             sawMemoryUnit = true
-            if value != ProfileMemoryBudget.binaryMemoryUnit {
-                violations.append(.nonBinaryMemoryUnit(actual: value, line: lineNumber))
+            if pair.value != ProfileMemoryBudget.binaryMemoryUnit {
+                violations.append(.nonBinaryMemoryUnit(actual: pair.value, line: lineNumber))
             }
         }
-        if let matchedProfile = ModelProfileKind(rawValue: key), value.isEmpty {
+        if let matchedProfile = ModelProfileKind(rawValue: pair.key), pair.value.isEmpty {
             activeProfile = matchedProfile
             profileIndent = indent
+            seenProfiles.insert(matchedProfile)
         }
-        if let profile = activeProfile, let numeric = Double(value) {
-            checkCapLimit(profile: profile, key: key, value: numeric)
+        if let profile = activeProfile {
+            validateProfileCapEntry(pair, profile: profile, lineNumber: lineNumber)
         }
     }
 
-    private mutating func checkCapLimit(profile: ModelProfileKind, key: String, value: Double) {
-        let budget = ProfileMemoryBudget.defaultR1(for: profile)
-        let maxAllowed: Double? =
-            switch key {
-            case "model_artifact_mib":
-                Double(budget.modelArtifactCapMiB)
-            case budget.peakFootprintCapKey, "peak_cap_mib":
-                Double(budget.peakFootprintCapMiB)
-            case "real_load_qualification_peak_max_mib":
-                budget.realLoadQualificationPeakMaxMiB.map { Double($0) }
-            default:
-                nil
-            }
-        if let limit = maxAllowed, value > limit {
+    private mutating func validateProfileCapEntry(
+        _ pair: YAMLKeyValuePair,
+        profile: ModelProfileKind,
+        lineNumber: Int
+    ) {
+        let effectiveKey = pair.parentCapKey ?? pair.key
+        guard let limit = standardCapLimit(for: effectiveKey, profile: profile) else {
+            return
+        }
+        let isPlaceholder =
+            pair.value.isEmpty || pair.value.hasPrefix("{") || pair.value == "null"
+            || pair.value == "~"
+        if isPlaceholder {
+            return
+        }
+        guard let numeric = Double(pair.value), numeric.isFinite, numeric > 0.0 else {
+            violations.append(
+                .invalidMemoryMetricValue(
+                    key: effectiveKey,
+                    rawValue: pair.value,
+                    line: lineNumber
+                )
+            )
+            return
+        }
+        if numeric > limit {
             violations.append(
                 .capExceedsStandardR1Limit(
                     profile: profile,
-                    key: key,
-                    actualMiB: value,
+                    key: effectiveKey,
+                    actualMiB: numeric,
                     maxAllowedMiB: limit
                 )
             )
         }
     }
+
+    private func standardCapLimit(for key: String, profile: ModelProfileKind) -> Double? {
+        let budget = ProfileMemoryBudget.defaultR1(for: profile)
+        switch key {
+        case "model_artifact_mib":
+            return Double(budget.modelArtifactCapMiB)
+        case budget.peakFootprintCapKey, "peak_cap_mib":
+            return Double(budget.peakFootprintCapMiB)
+        case "real_load_qualification_peak_max_mib":
+            return budget.realLoadQualificationPeakMaxMiB.map { Double($0) }
+        case "kernel_limit_mib":
+            return budget.kernelLimitMiB.rawValue
+        default:
+            return nil
+        }
+    }
+}
+
+private struct YAMLKeyValuePair {
+    let key: String
+    let value: String
+    let parentCapKey: String?
 }
 
 private enum MemoryContractLexer {
-    static func extractYAMLKeyValuePairs(from trimmed: String) -> [(String, String)] {
+    static func extractYAMLKeyValuePairs(from trimmed: String) -> [YAMLKeyValuePair] {
         let candidate = trimmed.hasPrefix("- ") ? String(trimmed.dropFirst(2)) : trimmed
         guard let colonIndex = candidate.firstIndex(of: ":") else {
             return []
@@ -298,20 +360,15 @@ private enum MemoryContractLexer {
             return []
         }
         let rawVal = trimASCIIWhitespace(candidate[candidate.index(after: colonIndex)...])
-        var pairs = [(key, unquote(rawVal))]
+        var pairs = [YAMLKeyValuePair(key: key, value: unquote(rawVal), parentCapKey: nil)]
         if rawVal.hasPrefix("{") && rawVal.hasSuffix("}") {
-            let inner = rawVal.dropFirst().dropLast()
-            for segment in inner.split(separator: ",") {
-                for nested in extractYAMLKeyValuePairs(from: trimASCIIWhitespace(segment)) {
-                    pairs.append(nested)
-                }
-            }
+            appendFlowPairs(from: rawVal, parentKey: key, to: &pairs)
         }
         return pairs
     }
 
-    static func extractJSONKeyValuePairs(from line: Substring) -> [(String, String)] {
-        var pairs: [(String, String)] = []
+    static func extractJSONKeyValuePairs(from line: Substring) -> [(String, String?)] {
+        var pairs: [(String, String?)] = []
         var cursor = line.startIndex
         while cursor < line.endIndex {
             guard let (key, afterKey) = scanJSONString(in: line, from: cursor) else { break }
@@ -332,10 +389,12 @@ private enum MemoryContractLexer {
         let chars = Array(line)
         guard chars.count >= 2 else { return false }
         for idx in 0..<(chars.count - 1) {
-            guard chars[idx] == "M" && chars[idx + 1] == "B" else { continue }
-            let prevIsIdent = idx > 0 && isASCIIIdentChar(chars[idx - 1])
+            let isM = chars[idx] == "M" || chars[idx] == "m"
+            let isB = chars[idx + 1] == "B" || chars[idx + 1] == "b"
+            guard isM && isB else { continue }
+            let prevIsWord = idx > 0 && isASCIILetterOrUnderscore(chars[idx - 1])
             let nextIsIdent = (idx + 2) < chars.count && isASCIIIdentChar(chars[idx + 2])
-            if !prevIsIdent && !nextIsIdent {
+            if !prevIsWord && !nextIsIdent {
                 return true
             }
         }
@@ -343,16 +402,18 @@ private enum MemoryContractLexer {
     }
 
     static func stripYAMLComment(_ line: Substring) -> Substring {
-        var inSingle = false
-        var inDouble = false
+        var quoteChar: Character?
         var idx = line.startIndex
         while idx < line.endIndex {
             let character = line[idx]
-            if character == "'" && !inDouble {
-                inSingle.toggle()
-            } else if character == "\"" && !inSingle {
-                inDouble.toggle()
-            } else if character == "#" && !inSingle && !inDouble {
+            let prev: Character? = idx > line.startIndex ? line[line.index(before: idx)] : nil
+            if let activeQuote = quoteChar {
+                if character == activeQuote && prev != "\\" {
+                    quoteChar = nil
+                }
+            } else if isQuoteOpener(character, precededBy: prev) {
+                quoteChar = character
+            } else if character == "#" && (prev == nil || prev.map(isWhitespace) == true) {
                 return line[..<idx]
             }
             idx = line.index(after: idx)
@@ -370,6 +431,23 @@ private enum MemoryContractLexer {
             end = text.index(before: end)
         }
         return String(text[start..<end])
+    }
+
+    private static func appendFlowPairs(
+        from rawFlow: String,
+        parentKey: String,
+        to pairs: inout [YAMLKeyValuePair]
+    ) {
+        let inner = rawFlow.dropFirst().dropLast()
+        for segment in inner.split(separator: ",") {
+            let trimmed = trimASCIIWhitespace(segment)
+            guard let colon = trimmed.firstIndex(of: ":") else { continue }
+            let nestedKey = unquote(trimASCIIWhitespace(trimmed[..<colon]))
+            guard isValidYAMLKeyToken(nestedKey) else { continue }
+            let nestedVal = unquote(trimASCIIWhitespace(trimmed[trimmed.index(after: colon)...]))
+            let capOwner = nestedKey == "value" ? parentKey : nil
+            pairs.append(YAMLKeyValuePair(key: nestedKey, value: nestedVal, parentCapKey: capOwner))
+        }
     }
 
     private static func scanJSONString(
@@ -397,9 +475,13 @@ private enum MemoryContractLexer {
     private static func scanJSONValue(
         in line: Substring,
         from start: String.Index
-    ) -> (String, String.Index) {
-        guard start < line.endIndex else { return ("", start) }
-        if line[start] == "\"", let (text, afterText) = scanJSONString(in: line, from: start) {
+    ) -> (String?, String.Index) {
+        guard start < line.endIndex else { return (nil, start) }
+        let first = line[start]
+        if first == "{" || first == "[" {
+            return (nil, line.index(after: start))
+        }
+        if first == "\"", let (text, afterText) = scanJSONString(in: line, from: start) {
             return (text, afterText)
         }
         var idx = start
@@ -420,8 +502,18 @@ private enum MemoryContractLexer {
         return idx
     }
 
+    private static func isQuoteOpener(_ character: Character, precededBy prev: Character?) -> Bool {
+        guard character == "\"" || character == "'" else { return false }
+        guard let prev else { return true }
+        return isWhitespace(prev) || prev == ":" || prev == "," || prev == "[" || prev == "{"
+    }
+
     private static func isValidYAMLKeyToken(_ key: String) -> Bool {
         !key.isEmpty && key.allSatisfy { isASCIIIdentChar($0) || $0 == "-" || $0 == "." }
+    }
+
+    private static func isASCIILetterOrUnderscore(_ character: Character) -> Bool {
+        character.isLetter || character == "_"
     }
 
     private static func isASCIIIdentChar(_ character: Character) -> Bool {

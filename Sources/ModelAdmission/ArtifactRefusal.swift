@@ -41,14 +41,6 @@ public struct AdmittedArtifact: Equatable, Hashable, Sendable {
     public let ledgerLoadIncrement: UInt64
     public let basalBase: BasalBaseEntry
 
-    public var modelMiB: MiB {
-        MiB(bytes: modelBytes)
-    }
-
-    public var ledgerLoadIncrementMiB: MiB {
-        MiB(bytes: ledgerLoadIncrement)
-    }
-
     public init(
         releaseID: String,
         releaseKind: ReleaseKind,
