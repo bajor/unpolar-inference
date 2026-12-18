@@ -46,7 +46,10 @@ pool are listed in
 [`engine-perf-matrix.example.yaml`](https://github.com/bajor/unpolar-architecture/blob/main/docs/specs/engine-perf-matrix.example.yaml).
 Gate `PERF-13` measures every configuration with a device in the pool after
 each engine change in this repository, compares each only with its own
-baseline, and fails when any one regresses; card
+baseline, and fails when any `required` configuration (owned devices)
+regresses; `optional` ones (an extra mobile device, rented pods) are
+reported, and `build-only` ones (no device yet) are reported as not
+measured. Card
 [`PERF-R2-02`](https://github.com/bajor/unpolar-architecture/blob/main/docs/r2-delivery/tasks/PERF-R2-02-engine-configuration-performance-matrix.md)
 adds `cargo xtask perf-matrix` and the local `engine-perf-matrix` skill
 before `ENG-05`.
