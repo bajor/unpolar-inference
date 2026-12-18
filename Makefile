@@ -22,7 +22,11 @@ skills-sync:
 	fi
 
 check-skills:
-	@$(PYTHON) tools/inference check-skills
+	@if [ -n "$(SKILLS_SOURCE)" ]; then \
+		$(PYTHON) tools/inference check-skills --verify-source --source "$(SKILLS_SOURCE)"; \
+	else \
+		$(PYTHON) tools/inference check-skills --verify-source; \
+	fi
 
 check-fast-portable:
 	@if [ -n "$(BASE_SHA)" ]; then \
