@@ -436,6 +436,48 @@ struct MemoryYAMLContractValidatorTests {
         let violations = MemoryContractValidator.validateProfilesYAML(yaml)
         #expect(violations == [.missingBinaryMemoryUnitDeclaration])
     }
+
+    @Test("@task-066m @REQ-EFFICIENCY rejects over-cap entry after apostrophe in flow mapping")
+    func rejectsOverCapAfterApostropheInFlowMappingYAML() {
+        let yaml = """
+            memory_unit: MiB
+            profiles:
+              ios-decision: {note: pico's budget, peak_handler_footprint_mib: 999}
+            """
+
+        let violations = MemoryContractValidator.validateProfilesYAML(yaml)
+        #expect(
+            violations == [
+                .capExceedsStandardR1Limit(
+                    profile: .iosDecision,
+                    key: "peak_handler_footprint_mib",
+                    actualMiB: 999.0,
+                    maxAllowedMiB: 124.0
+                )
+            ]
+        )
+    }
+
+    @Test("@task-066m @REQ-EFFICIENCY rejects quoted flow-mapping string as profile value")
+    func rejectsQuotedFlowMappingProfileInYAML() {
+        let yaml = """
+            memory_unit: MiB
+            profiles:
+              ios-decision: "{peak_handler_footprint_mib: 999}"
+            """
+
+        let violations = MemoryContractValidator.validateProfilesYAML(yaml)
+        #expect(
+            violations == [
+                .invalidMemoryMetricValue(
+                    key: "ios-decision",
+                    rawValue: "{peak_handler_footprint_mib: 999}",
+                    line: 3
+                ),
+                .missingRequiredField(field: "profiles"),
+            ]
+        )
+    }
 }
 
 @Suite("066m Bench report validator checks", .tags(.task066m, .reqEfficiency))
