@@ -9,3 +9,22 @@ fi
 
 cd "$REPO_ROOT"
 make check-fast-staged
+
+# Hosted macos-26 CI runners are optional/advisory; enforce Swift build and tests
+# locally on macOS whenever Swift sources, contracts, or workflow files are staged.
+if [ "$(uname -s)" = "Darwin" ] && [ "${UNPOLAR_IN_SWIFT_TEST:-0}" != "1" ]; then
+  if git diff --cached --name-only -- 'Sources/' 'Tests/' 'bench/Sources/' 'contract/' 'Package.swift' 'Package.resolved' '.github/workflows/' | grep -q .; then
+    (
+      # Clear Git hook local environment variables (GIT_DIR, GIT_INDEX_FILE, etc.)
+      # so Swift tests that initialize disposable repos cannot touch the outer repo.
+      git_local_vars="$(git rev-parse --local-env-vars)"
+      while IFS= read -r git_var; do
+        [ -n "$git_var" ] && unset "$git_var"
+      done <<EOF
+$git_local_vars
+EOF
+      env -u BASE_SHA -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u STAGED swift build -Xswiftc -warnings-as-errors
+      env -u BASE_SHA -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u STAGED UNPOLAR_IN_SWIFT_TEST=1 swift test -Xswiftc -warnings-as-errors
+    )
+  fi
+fi

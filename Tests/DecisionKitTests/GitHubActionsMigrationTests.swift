@@ -126,7 +126,7 @@ struct GitHubActionsMigrationTests {
         #expect(violations.isEmpty, "Found legacy references: \(summary)")
     }
 
-    @Test("@task-M05 A1 CI workflow gates Stage 2 macos-26 behind Stage 1 and protected-paths")
+    @Test("@task-M05 A1 CI workflow gates Stage 1 + protected-paths; macos-26 is advisory")
     func workflowDefinesFailFastStage2AndProtectedPathsGate() throws {
         let jobs = try RepositoryFixture.parseWorkflowJobBlocks().mapValues {
             $0.joined(separator: "\n")
@@ -151,12 +151,23 @@ struct GitHubActionsMigrationTests {
 
         let checkSwift = try #require(jobs["check-swift"])
         #expect(checkSwift.contains("    needs: [plan, check-fast-portable, hygiene]"))
-        #expect(checkSwift.contains("    if: needs.plan.outputs.run_swift == 'true'"))
+        #expect(
+            checkSwift.contains(
+                "    if: github.event_name == 'workflow_dispatch' "
+                    + "&& needs.plan.outputs.run_swift == 'true'"
+            )
+        )
         #expect(checkSwift.contains("    runs-on: macos-26"))
 
         let ciGate = try #require(jobs["ci-gate"])
         #expect(ciGate.contains("    name: \"ci-gate\""))
         #expect(ciGate.contains("    if: always()"))
+        #expect(!ciGate.contains("check-swift"))
+
+        let preCommitURL = RepositoryFixture.repoRoot.appendingPathComponent(".githooks/pre-commit")
+        let preCommit = try String(contentsOf: preCommitURL, encoding: .utf8)
+        #expect(preCommit.contains("swift build -Xswiftc -warnings-as-errors"))
+        #expect(preCommit.contains("swift test -Xswiftc -warnings-as-errors"))
     }
 
     @Test("@task-M05 A1 disposable fixture commands remain isolated from outer BASE_SHA")
