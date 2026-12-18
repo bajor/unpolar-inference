@@ -4,11 +4,13 @@ STAGED ?= 0
 BASE_SHA ?=
 REF ?=
 SKILLS_SOURCE ?=
+PERF_REPO ?= $(UNPOLAR_PERFORMANCE_REPO)
+REPORT_COMMIT ?= HEAD
 
-.PHONY: help install-hooks skills-sync check-skills gen-arch-diagram check-arch-diagram check-fast-portable check-fast-staged check-hygiene check-format-swift check-lint-swift check-fast check-swift check test
+.PHONY: help install-hooks skills-sync check-skills gen-arch-diagram check-arch-diagram check-perf-reports check-fast-portable check-fast-staged check-hygiene check-format-swift check-lint-swift check-fast check-swift check test
 
 help:
-	@echo "Targets: install-hooks, skills-sync REF=<commit>, check-skills, gen-arch-diagram, check-arch-diagram, check-fast, check-fast-portable, check-swift, check, test"
+	@echo "Targets: install-hooks, skills-sync REF=<commit>, check-skills, gen-arch-diagram, check-arch-diagram, check-perf-reports, check-fast, check-fast-portable, check-swift, check, test"
 
 install-hooks:
 	@sh tools/install-hooks.sh
@@ -37,6 +39,29 @@ gen-arch-diagram:
 
 check-arch-diagram:
 	@$(PYTHON) tools/inference check-arch-diagram
+
+# Advisory/weekly PERF-12 performance report check (ADR-0064 decision 16).
+# Kept out of check-fast, check, .githooks/pre-push, and GitHub Actions PR builds by design.
+check-perf-reports:
+	@set -eu; \
+	perf_repo="$(PERF_REPO)"; \
+	if [ -z "$$perf_repo" ]; then \
+		perf_repo="$${UNPOLAR_PERFORMANCE_REPO:-}"; \
+	fi; \
+	if [ -z "$$perf_repo" ]; then \
+		common_dir="$$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"; \
+		if [ -n "$$common_dir" ]; then \
+			perf_repo="$$(dirname "$$(dirname "$$common_dir")")/unpolar-performance"; \
+		else \
+			perf_repo="../unpolar-performance"; \
+		fi; \
+	fi; \
+	if [ ! -f "$$perf_repo/scripts/check_reports.py" ]; then \
+		echo "PERF-12: missing unpolar-performance checkout at '$$perf_repo' (clone https://github.com/bajor/unpolar-performance or set UNPOLAR_PERFORMANCE_REPO / PERF_REPO)." >&2; \
+		exit 1; \
+	fi; \
+	target_sha="$$(git rev-parse --verify "$(REPORT_COMMIT)^{commit}")"; \
+	$(PYTHON) "$$perf_repo/scripts/check_reports.py" --covers unpolar-inference "$$target_sha" --source .
 
 check-fast-portable:
 	@if [ -n "$(BASE_SHA)" ]; then \

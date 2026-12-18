@@ -135,7 +135,16 @@ same device (MODEL-05), each with its measurement record.
     `Package.swift` whenever targets or dependencies change — regenerate,
     compare, and commit in the same change before pushing; never hand-edit the
     SVG or modify the generator to silence drift.
-  - `perf-report` (once added by task `066g`, advisory/post-push `PERF-12`).
+  - `.agents/skills/perf-report/SKILL.md`
+    (`make check-perf-reports`, advisory/weekly post-push `PERF-12`; never
+    blocks `.githooks/pre-push` or GitHub Actions PR builds per `ADR-0064`
+    decision 16): records each pushed range of `unpolar-inference` in
+    `github.com/bajor/unpolar-performance` using its shared helpers with
+    `--repo unpolar-inference`, citing every value of every
+    `docs/measurements/history/` entry (or `no record: no metrics history yet`
+    before `069a`) and naming `contract/profiles.yaml` budget-cited records in
+    `## Path`; never runs benchmarks and carries no copy of
+    `unpolar-performance` helpers.
   - `metrics-history` (once added by task `069a`) records the current metrics
     with the UTC time and measured commit under `docs/measurements/history/`
     (`HIST-01`, checked alongside `PERF-11` by `make check-device-perf`, keeping
