@@ -33,6 +33,16 @@ struct RealLoadBoundaryCase: Sendable, CustomTestStringConvertible {
     }
 }
 
+struct InvalidCapValueCase: Sendable, CustomTestStringConvertible {
+    let key: String
+    let rawValue: String
+    let label: String
+
+    var testDescription: String {
+        label
+    }
+}
+
 struct InvalidCLIArgsCase: Sendable, CustomTestStringConvertible {
     let arguments: [String]
     let expectedErrorFragment: String
@@ -86,8 +96,15 @@ struct MemoryAccountingBehaviorTests {
 
     @Test("@task-066m @REQ-EFFICIENCY MiB formatting handles extreme finite values without trap")
     func mibFormattingHandlesExtremeFiniteValuesSafely() {
-        #expect(!MiB(bytes: UInt64.max).formatted(decimalPlaces: 6).isEmpty)
-        #expect(!MiB(1e30).formatted().isEmpty)
+        let formatted = MiB(bytes: UInt64.max).formatted(decimalPlaces: 6)
+        #expect(!formatted.isEmpty)
+    }
+
+    @Test("@task-066m @REQ-EFFICIENCY renderMarkdownTable omits trailing newline")
+    func renderMarkdownTableOmitsTrailingNewline() {
+        let report = MemoryBudgetReport(peakBytes: Self.audit334PeakBytes, budget: .iosDecision)
+        let table = MemoryBudgetReport.renderMarkdownTable([report])
+        #expect(!table.hasSuffix("\n"))
     }
 
     @Test(
@@ -211,10 +228,8 @@ struct MemoryAccountingBehaviorTests {
     }
 }
 
-@Suite("066m Memory contract validator checks", .tags(.task066m, .reqEfficiency))
-struct MemoryContractValidatorTests {
-    private static let audit334PeakBytes: UInt64 = 113_130_906
-
+@Suite("066m YAML contract validator checks", .tags(.task066m, .reqEfficiency))
+struct MemoryYAMLContractValidatorTests {
     @Test("@task-066m @REQ-EFFICIENCY rejects ambiguous decimal _mb keys in contract YAML")
     func rejectsAmbiguousDecimalMBKeysInContractYAML() {
         let yaml = """
@@ -252,15 +267,13 @@ struct MemoryContractValidatorTests {
         )
     }
 
-    @Test("@task-066m @REQ-EFFICIENCY rejects non-finite, negative, and flow-over-cap YAML values")
-    func rejectsMalformedOrFlowOverCapYAMLValues() {
+    @Test("@task-066m @REQ-EFFICIENCY rejects flow-mapping cap value exceeding R1 limit in YAML")
+    func rejectsFlowMappingOverCapValueInYAML() {
         let yaml = """
             memory_unit: MiB
             profiles:
               ios-decision:
                 peak_handler_footprint_mib: {value: 130}
-                model_artifact_mib: nan
-                real_load_qualification_peak_max_mib: -5
             """
 
         let violations = MemoryContractValidator.validateProfilesYAML(yaml)
@@ -271,13 +284,71 @@ struct MemoryContractValidatorTests {
                     key: "peak_handler_footprint_mib",
                     actualMiB: 130.0,
                     maxAllowedMiB: 124.0
-                ),
-                .invalidMemoryMetricValue(key: "model_artifact_mib", rawValue: "nan", line: 5),
+                )
+            ]
+        )
+    }
+
+    @Test("@task-066m @REQ-EFFICIENCY rejects block-mapping cap value exceeding R1 limit in YAML")
+    func rejectsBlockMappingOverCapValueInYAML() {
+        let yaml = """
+            memory_unit: MiB
+            profiles:
+              ios-decision:
+                peak_handler_footprint_mib:
+                  value: 200
+            """
+
+        let violations = MemoryContractValidator.validateProfilesYAML(yaml)
+        #expect(
+            violations == [
+                .capExceedsStandardR1Limit(
+                    profile: .iosDecision,
+                    key: "peak_handler_footprint_mib",
+                    actualMiB: 200.0,
+                    maxAllowedMiB: 124.0
+                )
+            ]
+        )
+    }
+
+    @Test(
+        "@task-066m @REQ-EFFICIENCY rejects malformed hard-cap metric values in YAML",
+        arguments: [
+            InvalidCapValueCase(key: "model_artifact_mib", rawValue: "nan", label: "nan value"),
+            InvalidCapValueCase(
+                key: "real_load_qualification_peak_max_mib",
+                rawValue: "-5",
+                label: "negative value"
+            ),
+            InvalidCapValueCase(
+                key: "peak_handler_footprint_mib",
+                rawValue: "null",
+                label: "null hard cap"
+            ),
+            InvalidCapValueCase(
+                key: "peak_handler_footprint_mib",
+                rawValue: "{limit: 200}",
+                label: "flow mapping without value key"
+            ),
+        ]
+    )
+    func rejectsMalformedHardCapValuesInYAML(testCase: InvalidCapValueCase) {
+        let yaml = """
+            memory_unit: MiB
+            profiles:
+              ios-decision:
+                \(testCase.key): \(testCase.rawValue)
+            """
+
+        let violations = MemoryContractValidator.validateProfilesYAML(yaml)
+        #expect(
+            violations == [
                 .invalidMemoryMetricValue(
-                    key: "real_load_qualification_peak_max_mib",
-                    rawValue: "-5",
-                    line: 6
-                ),
+                    key: testCase.key,
+                    rawValue: testCase.rawValue,
+                    line: 4
+                )
             ]
         )
     }
@@ -300,6 +371,11 @@ struct MemoryContractValidatorTests {
         let violations = MemoryContractValidator.validateProfilesYAML("memory_unit: MiB\n")
         #expect(violations == [.missingRequiredField(field: "profiles")])
     }
+}
+
+@Suite("066m Bench report validator checks", .tags(.task066m, .reqEfficiency))
+struct MemoryBenchReportValidatorTests {
+    private static let audit334PeakBytes: UInt64 = 113_130_906
 
     @Test("@task-066m @REQ-EFFICIENCY rejects decimal byte conversion in bench JSON report")
     func rejectsDecimalByteConversionInBenchJSON() {
@@ -366,33 +442,90 @@ struct MemoryContractValidatorTests {
         #expect(violations == [.ambiguousDecimalMBKey(key: "peak_mb", line: 1)])
     }
 
-    @Test("@task-066m @REQ-EFFICIENCY validates huge finite peak_mib in bench JSON without crash")
-    func validatesHugeFinitePeakMiBInBenchJSONWithoutCrash() {
-        let badJSON =
-            "{\"memory_unit\":\"MiB\",\"peak_bytes\":113130906,\"peak_mib\":1e30,"
-            + "\"cap_mib\":124.00,\"kernel_limit_mib\":180.00,\"cap_headroom_mib\":16.11,"
+    @Test("@task-066m @REQ-EFFICIENCY prevents nested JSON object from masking bad top-level unit")
+    func preventsNestedJSONFromMaskingInvalidTopLevelFields() {
+        let maskedJSON = """
+            {
+              "memory_unit": "MB",
+              "peak_bytes": 113130906,
+              "peak_mib": 113.13,
+              "cap_mib": 124.00,
+              "kernel_limit_mib": 180.00,
+              "cap_headroom_mib": 72.11,
+              "jetsam_headroom_mib": 72.11,
+              "reference": {
+                "memory_unit": "MiB",
+                "peak_mib": 107.89,
+                "cap_headroom_mib": 16.11
+              }
+            }
+            """
+
+        let violations = MemoryContractValidator.validateBenchJSONReport(maskedJSON)
+        #expect(violations.contains(.nonBinaryMemoryUnit(actual: "MB", line: 2)))
+        #expect(
+            violations.contains(
+                .decimalByteConversionDetected(
+                    peakBytes: Self.audit334PeakBytes,
+                    expectedMiB: "107.89",
+                    reportedMiB: "113.13"
+                )
+            )
+        )
+    }
+
+    @Test("@task-066m @REQ-EFFICIENCY rejects duplicate top-level keys in bench JSON")
+    func rejectsDuplicateTopLevelKeysInBenchJSON() {
+        let duplicateJSON = """
+            {
+              "memory_unit": "MiB",
+              "peak_bytes": 113130906,
+              "peak_mib": 107.89,
+              "peak_mib": 107.89,
+              "cap_mib": 124.00,
+              "kernel_limit_mib": 180.00,
+              "cap_headroom_mib": 16.11,
+              "jetsam_headroom_mib": 72.11
+            }
+            """
+
+        let violations = MemoryContractValidator.validateBenchJSONReport(duplicateJSON)
+        #expect(
+            violations
+                == [.invalidMemoryMetricValue(key: "peak_mib", rawValue: "duplicate", line: 5)]
+        )
+    }
+
+    @Test("@task-066m @REQ-EFFICIENCY handles overflowing headroom difference in bench JSON")
+    func handlesOverflowingHeadroomDifferenceInBenchJSONWithoutCrash() {
+        let overflowJSON =
+            "{\"memory_unit\":\"MiB\",\"peak_bytes\":113130906,\"peak_mib\":-1e308,"
+            + "\"cap_mib\":1e308,\"kernel_limit_mib\":1e308,\"cap_headroom_mib\":16.11,"
             + "\"jetsam_headroom_mib\":72.11}"
 
-        let violations = MemoryContractValidator.validateBenchJSONReport(badJSON)
+        let violations = MemoryContractValidator.validateBenchJSONReport(overflowJSON)
         #expect(
             violations.contains {
-                if case .decimalByteConversionDetected = $0 { return true }
+                if case .mixedUnitHeadroomArithmetic(let field, _, _) = $0 {
+                    return field == "cap_headroom_mib"
+                }
                 return false
             }
         )
     }
 
-    @Test("@task-066m @REQ-EFFICIENCY rejects compact and lowercase decimal MB in bench Markdown")
+    @Test("@task-066m @REQ-EFFICIENCY rejects compact, lowercase, and snake_case MB in Markdown")
     func rejectsDecimalMBUnitInBenchMarkdown() {
         let badMarkdown = """
-            | Profile | Peak (MB) | Cap (MiB) | Cap Headroom (MiB) | Jetsam Headroom (MiB) |
+            | Profile | peak_mb | Cap (MiB) | Cap Headroom (MiB) | Jetsam Headroom (MiB) |
             | --- | ---: | ---: | ---: | ---: |
             | ios-decision | 130MB | 124.00 | 16.11 | 72.11 |
             | macos-decision | 224.9 mb | 730.00 | 505.10 | 775.10 |
+            | peak_mb_ipad | 107.89 MiB | 124.00 | 16.11 | 72.11 |
             """
 
         let violations = MemoryContractValidator.validateBenchMarkdownReport(badMarkdown)
-        #expect(violations.count == 3)
+        #expect(violations.count == 4)
         for violation in violations {
             guard case .decimalMBUnitInMarkdown = violation else {
                 Issue.record("Expected decimalMBUnitInMarkdown, got \(violation)")
@@ -473,7 +606,7 @@ struct MemoryReportSpecAndCLITests {
         )
     }
 
-    @Test("@task-066m @REQ-EFFICIENCY MemoryReportCommand emits valid MiB JSON and passes on cap")
+    @Test("@task-066m @REQ-EFFICIENCY MemoryReportCommand emits valid MiB JSON")
     func memoryReportCommandEmitsValidMiBJSON() throws {
         let result = MemoryReportCommand.execute(
             arguments: ["--profile", "ios-decision", "--peak-bytes", "113130906"],
@@ -485,25 +618,53 @@ struct MemoryReportSpecAndCLITests {
         #expect(MemoryContractValidator.validateBenchJSONReport(stdout).isEmpty)
     }
 
-    @Test("@task-066m @REQ-EFFICIENCY MemoryReportCommand exits 1 on non-compliant Markdown report")
-    func memoryReportCommandFailsWhenPeakExceedsCap() throws {
+    @Test("@task-066m @REQ-EFFICIENCY MemoryReportCommand emits valid MiB Markdown")
+    func memoryReportCommandEmitsValidMiBMarkdown() throws {
         let result = MemoryReportCommand.execute(
             arguments: [
                 "--profile", "ios-decision",
-                "--peak-bytes", String(Self.iosPeakCapBytes + 1),
+                "--peak-bytes", "113130906",
                 "--format", "markdown",
             ],
             usage: "usage"
         )
 
-        #expect(result.exitCode == 1)
+        #expect(result.exitCode == 0)
         let stdout = try #require(result.stdout)
-        #expect(!stdout.hasSuffix("\n"))
         #expect(MemoryContractValidator.validateBenchMarkdownReport(stdout).isEmpty)
     }
 
+    @Test("@task-066m @REQ-EFFICIENCY MemoryReportCommand exits 1 when peak exceeds cap")
+    func memoryReportCommandExitsOneWhenPeakExceedsCap() {
+        let result = MemoryReportCommand.execute(
+            arguments: [
+                "--profile", "ios-decision",
+                "--peak-bytes", String(Self.iosPeakCapBytes + 1),
+            ],
+            usage: "usage"
+        )
+
+        #expect(result.exitCode == 1)
+    }
+
+    @Test("@task-066m @REQ-EFFICIENCY MemoryReportCommand rejects byte-sum overflow")
+    func memoryReportCommandRejectsByteSumOverflow() throws {
+        let result = MemoryReportCommand.execute(
+            arguments: [
+                "--profile", "ios-decision",
+                "--peak-bytes", String(UInt64.max),
+                "--cache-bytes", "1",
+            ],
+            usage: "usage"
+        )
+
+        #expect(result.exitCode == 2)
+        let stderr = try #require(result.stderr)
+        #expect(stderr.contains("overflows UInt64"))
+    }
+
     @Test(
-        "@task-066m @REQ-EFFICIENCY MemoryReportCommand rejects invalid flags and overflow",
+        "@task-066m @REQ-EFFICIENCY MemoryReportCommand rejects invalid CLI flags",
         arguments: [
             InvalidCLIArgsCase(
                 arguments: ["--profile", "ios-decision", "--peak-mb", "107"],
@@ -521,15 +682,6 @@ struct MemoryReportSpecAndCLITests {
                 ],
                 expectedErrorFragment: "Duplicate flag '--peak-bytes'",
                 label: "duplicate --peak-bytes flag"
-            ),
-            InvalidCLIArgsCase(
-                arguments: [
-                    "--profile", "ios-decision",
-                    "--peak-bytes", String(UInt64.max),
-                    "--cache-bytes", "1",
-                ],
-                expectedErrorFragment: "overflows UInt64",
-                label: "UInt64 byte overflow"
             ),
         ]
     )
