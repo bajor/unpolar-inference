@@ -6,10 +6,10 @@ struct OverCapArtifactCase: Sendable, CustomTestStringConvertible {
     let profile: ModelProfileKind
     let overCapBytes: UInt64
     let expectedCapBytes: UInt64
-    let expectedCapMiB: UInt64
+    let label: String
 
     var testDescription: String {
-        "\(profile.rawValue) (\(expectedCapMiB) MiB + 1 B)"
+        "\(profile.rawValue) (\(label))"
     }
 }
 
@@ -23,13 +23,33 @@ struct FootprintBoundaryCase: Sendable, CustomTestStringConvertible {
     }
 }
 
+struct RealLoadBoundaryCase: Sendable, CustomTestStringConvertible {
+    let peakBytes: UInt64
+    let expectedCompliant: Bool
+    let label: String
+
+    var testDescription: String {
+        label
+    }
+}
+
+struct InvalidCLIArgsCase: Sendable, CustomTestStringConvertible {
+    let arguments: [String]
+    let expectedErrorFragment: String
+    let label: String
+
+    var testDescription: String {
+        label
+    }
+}
+
 @Suite("066m Binary MiB memory accounting behavior checks", .tags(.task066m, .reqEfficiency))
 struct MemoryAccountingBehaviorTests {
     private static let audit334PeakBytes: UInt64 = 113_130_906
-    private static let iosPeakCapBytes: UInt64 = 124 * MiB.bytesPerMiB
-    private static let macosPeakCapBytes: UInt64 = 730 * MiB.bytesPerMiB
-    private static let iosArtifactCapBytes: UInt64 = 572 * MiB.bytesPerMiB
-    private static let macosArtifactCapBytes: UInt64 = 858 * MiB.bytesPerMiB
+    private static let iosPeakCapBytes: UInt64 = 130_023_424
+    private static let macosPeakCapBytes: UInt64 = 765_460_480
+    private static let iosArtifactCapBytes: UInt64 = 599_785_472
+    private static let macosArtifactCapBytes: UInt64 = 899_678_208
 
     @Test("@task-066m @REQ-EFFICIENCY B1 computes binary MiB peak and headrooms for 33.4 fixture")
     func computesBinaryMiBHeadroomsForAudit334Fixture() {
@@ -41,42 +61,49 @@ struct MemoryAccountingBehaviorTests {
         #expect(abs(report.peakMiB.rawValue - 107.89) < 0.01)
         #expect(abs(report.capHeadroomMiB.rawValue - 16.11) < 0.01)
         #expect(abs(report.jetsamHeadroomMiB.rawValue - 72.11) < 0.01)
-        #expect(report.capHeadroomMiB != report.jetsamHeadroomMiB)
-        #expect(report.isCapCompliant)
-        #expect(report.isWithinKernelLimit)
     }
 
     @Test("@task-066m @REQ-EFFICIENCY 33.4 fixture with 2.0 MiB result cache yields 14.11 MiB")
-    func audit334FixtureWithResultCacheReducesCapHeadroomByTwoMiB() {
+    func audit334FixtureWithResultCacheReducesCapHeadroomByTwoMiB() throws {
         let baseReport = MemoryBudgetReport(
             peakBytes: Self.audit334PeakBytes,
             budget: .iosDecision
         )
-        let withCache = baseReport.addingAllocationBytes(
-            ProfileMemoryBudget.standardResultCacheBytes
+        let withCache = try #require(
+            baseReport.addingAllocationBytes(ProfileMemoryBudget.standardResultCacheBytes)
         )
 
         #expect(abs(withCache.peakMiB.rawValue - 109.89) < 0.01)
         #expect(abs(withCache.capHeadroomMiB.rawValue - 14.11) < 0.01)
         #expect(abs(withCache.jetsamHeadroomMiB.rawValue - 70.11) < 0.01)
-        #expect(withCache.isCapCompliant)
-        #expect(withCache.isRealLoadQualificationCompliant)
+    }
+
+    @Test("@task-066m @REQ-EFFICIENCY addingAllocationBytes returns nil on UInt64 overflow")
+    func addingAllocationBytesReturnsNilOnOverflow() {
+        let report = MemoryBudgetReport(peakBytes: UInt64.max, budget: .iosDecision)
+        #expect(report.addingAllocationBytes(1) == nil)
+    }
+
+    @Test("@task-066m @REQ-EFFICIENCY MiB formatting handles extreme finite values without trap")
+    func mibFormattingHandlesExtremeFiniteValuesSafely() {
+        #expect(!MiB(bytes: UInt64.max).formatted(decimalPlaces: 6).isEmpty)
+        #expect(!MiB(1e30).formatted().isEmpty)
     }
 
     @Test(
-        "@task-066m @REQ-EFFICIENCY B2 refuses artifact one byte over binary MiB cap",
+        "@task-066m @REQ-EFFICIENCY B2 refuses artifact one byte over literal binary MiB cap",
         arguments: [
             OverCapArtifactCase(
                 profile: .iosDecision,
                 overCapBytes: iosArtifactCapBytes + 1,
                 expectedCapBytes: iosArtifactCapBytes,
-                expectedCapMiB: 572
+                label: "572 MiB + 1 B"
             ),
             OverCapArtifactCase(
                 profile: .macosDecision,
                 overCapBytes: macosArtifactCapBytes + 1,
                 expectedCapBytes: macosArtifactCapBytes,
-                expectedCapMiB: 858
+                label: "858 MiB + 1 B"
             ),
         ]
     )
@@ -88,13 +115,29 @@ struct MemoryAccountingBehaviorTests {
         }
 
         let result = ArtifactValidation.validate(input, against: spec)
-        let expectedReason = ArtifactRefusalReason.artifactBytesOverCap(
-            profile: testCase.profile,
-            actualBytes: testCase.overCapBytes,
-            capBytes: testCase.expectedCapBytes
+        #expect(
+            result
+                == .refused([
+                    .artifactBytesOverCap(
+                        profile: testCase.profile,
+                        actualBytes: testCase.overCapBytes,
+                        capBytes: testCase.expectedCapBytes
+                    )
+                ])
         )
-        #expect(result == .refused([expectedReason]))
-        #expect(expectedReason.overCapMiB?.cap == MiB(exactMiB: testCase.expectedCapMiB))
+    }
+
+    @Test("@task-066m @REQ-EFFICIENCY overCapMiB converts refusal byte counts to binary MiB")
+    func overCapMiBConvertsRefusalBytesToBinaryMiB() throws {
+        let reason = ArtifactRefusalReason.artifactBytesOverCap(
+            profile: .iosDecision,
+            actualBytes: Self.iosArtifactCapBytes + MiB.bytesPerMiB,
+            capBytes: Self.iosArtifactCapBytes
+        )
+        let mib = try #require(reason.overCapMiB)
+
+        #expect(mib.actual == MiB(573.0))
+        #expect(mib.cap == MiB(572.0))
     }
 
     @Test(
@@ -147,16 +190,30 @@ struct MemoryAccountingBehaviorTests {
         #expect(report.isCapCompliant)
     }
 
-    @Test("@task-066m @REQ-EFFICIENCY fails iOS real-load qualification at 115 MiB ceiling")
-    func failsIOSRealLoadQualificationAt115MiB() {
-        let report = MemoryBudgetReport(
-            peakBytes: 115 * MiB.bytesPerMiB,
-            budget: .iosDecision
-        )
-
-        #expect(report.isCapCompliant)
-        #expect(!report.isRealLoadQualificationCompliant)
+    @Test(
+        "@task-066m @REQ-EFFICIENCY evaluates iOS real-load qualification against 115 MiB ceiling",
+        arguments: [
+            RealLoadBoundaryCase(
+                peakBytes: 115 * MiB.bytesPerMiB - 1,
+                expectedCompliant: true,
+                label: "115 MiB - 1 B passes"
+            ),
+            RealLoadBoundaryCase(
+                peakBytes: 115 * MiB.bytesPerMiB,
+                expectedCompliant: false,
+                label: "exact 115 MiB fails"
+            ),
+        ]
+    )
+    func evaluatesIOSRealLoadQualificationBoundary(testCase: RealLoadBoundaryCase) {
+        let report = MemoryBudgetReport(peakBytes: testCase.peakBytes, budget: .iosDecision)
+        #expect(report.isRealLoadQualificationCompliant == testCase.expectedCompliant)
     }
+}
+
+@Suite("066m Memory contract validator checks", .tags(.task066m, .reqEfficiency))
+struct MemoryContractValidatorTests {
+    private static let audit334PeakBytes: UInt64 = 113_130_906
 
     @Test("@task-066m @REQ-EFFICIENCY rejects ambiguous decimal _mb keys in contract YAML")
     func rejectsAmbiguousDecimalMBKeysInContractYAML() {
@@ -172,7 +229,7 @@ struct MemoryAccountingBehaviorTests {
         #expect(violations == [.ambiguousDecimalMBKey(key: "model_artifact_mb", line: 4)])
     }
 
-    @Test("@task-066m @REQ-EFFICIENCY rejects raising iOS footprint cap above 124 MiB")
+    @Test("@task-066m @REQ-EFFICIENCY rejects raising iOS footprint cap above 124 MiB in YAML")
     func rejectsRaisingIOSFootprintCapAbove124MiB() {
         let yaml = """
             memory_unit: MiB
@@ -193,6 +250,55 @@ struct MemoryAccountingBehaviorTests {
                 )
             ]
         )
+    }
+
+    @Test("@task-066m @REQ-EFFICIENCY rejects non-finite, negative, and flow-over-cap YAML values")
+    func rejectsMalformedOrFlowOverCapYAMLValues() {
+        let yaml = """
+            memory_unit: MiB
+            profiles:
+              ios-decision:
+                peak_handler_footprint_mib: {value: 130}
+                model_artifact_mib: nan
+                real_load_qualification_peak_max_mib: -5
+            """
+
+        let violations = MemoryContractValidator.validateProfilesYAML(yaml)
+        #expect(
+            violations == [
+                .capExceedsStandardR1Limit(
+                    profile: .iosDecision,
+                    key: "peak_handler_footprint_mib",
+                    actualMiB: 130.0,
+                    maxAllowedMiB: 124.0
+                ),
+                .invalidMemoryMetricValue(key: "model_artifact_mib", rawValue: "nan", line: 5),
+                .invalidMemoryMetricValue(
+                    key: "real_load_qualification_peak_max_mib",
+                    rawValue: "-5",
+                    line: 6
+                ),
+            ]
+        )
+    }
+
+    @Test("@task-066m @REQ-EFFICIENCY ignores apostrophes before comments in contract YAML")
+    func ignoresApostrophesBeforeHashCommentsInYAML() {
+        let yaml = """
+            memory_unit: MiB
+            profiles:
+              ios-decision:
+                source: pico's 40,000 tokens # model_artifact_mb: 600 in comment
+                model_artifact_mib: 572
+            """
+
+        #expect(MemoryContractValidator.validateProfilesYAML(yaml).isEmpty)
+    }
+
+    @Test("@task-066m @REQ-EFFICIENCY rejects profiles YAML missing profile sections")
+    func rejectsProfilesYAMLWithNoProfileSections() {
+        let violations = MemoryContractValidator.validateProfilesYAML("memory_unit: MiB\n")
+        #expect(violations == [.missingRequiredField(field: "profiles")])
     }
 
     @Test("@task-066m @REQ-EFFICIENCY rejects decimal byte conversion in bench JSON report")
@@ -249,16 +355,44 @@ struct MemoryAccountingBehaviorTests {
         )
     }
 
-    @Test("@task-066m @REQ-EFFICIENCY rejects decimal MB unit in bench Markdown report")
+    @Test("@task-066m @REQ-EFFICIENCY rejects nested _mb keys inside single-line bench JSON")
+    func rejectsNestedDecimalMBKeyInSingleLineBenchJSON() {
+        let nestedJSON =
+            "{\"memory_unit\":\"MiB\",\"peak_bytes\":113130906,\"peak_mib\":107.89,"
+            + "\"cap_mib\":124.00,\"kernel_limit_mib\":180.00,\"cap_headroom_mib\":16.11,"
+            + "\"jetsam_headroom_mib\":72.11,\"nested\":{\"peak_mb\":113.13}}"
+
+        let violations = MemoryContractValidator.validateBenchJSONReport(nestedJSON)
+        #expect(violations == [.ambiguousDecimalMBKey(key: "peak_mb", line: 1)])
+    }
+
+    @Test("@task-066m @REQ-EFFICIENCY validates huge finite peak_mib in bench JSON without crash")
+    func validatesHugeFinitePeakMiBInBenchJSONWithoutCrash() {
+        let badJSON =
+            "{\"memory_unit\":\"MiB\",\"peak_bytes\":113130906,\"peak_mib\":1e30,"
+            + "\"cap_mib\":124.00,\"kernel_limit_mib\":180.00,\"cap_headroom_mib\":16.11,"
+            + "\"jetsam_headroom_mib\":72.11}"
+
+        let violations = MemoryContractValidator.validateBenchJSONReport(badJSON)
+        #expect(
+            violations.contains {
+                if case .decimalByteConversionDetected = $0 { return true }
+                return false
+            }
+        )
+    }
+
+    @Test("@task-066m @REQ-EFFICIENCY rejects compact and lowercase decimal MB in bench Markdown")
     func rejectsDecimalMBUnitInBenchMarkdown() {
         let badMarkdown = """
             | Profile | Peak (MB) | Cap (MiB) | Cap Headroom (MiB) | Jetsam Headroom (MiB) |
             | --- | ---: | ---: | ---: | ---: |
-            | ios-decision | 113.13 MB | 124.00 | 16.11 | 72.11 |
+            | ios-decision | 130MB | 124.00 | 16.11 | 72.11 |
+            | macos-decision | 224.9 mb | 730.00 | 505.10 | 775.10 |
             """
 
         let violations = MemoryContractValidator.validateBenchMarkdownReport(badMarkdown)
-        #expect(violations.count == 2)
+        #expect(violations.count == 3)
         for violation in violations {
             guard case .decimalMBUnitInMarkdown = violation else {
                 Issue.record("Expected decimalMBUnitInMarkdown, got \(violation)")
@@ -266,6 +400,11 @@ struct MemoryAccountingBehaviorTests {
             }
         }
     }
+}
+
+@Suite("066m Profile spec cap and CLI command checks", .tags(.task066m, .reqEfficiency))
+struct MemoryReportSpecAndCLITests {
+    private static let iosPeakCapBytes: UInt64 = 130_023_424
 
     @Test("@task-066m @REQ-EFFICIENCY refuses ProfileContractSpec raising binary artifact cap")
     func refusesSpecRaisingArtifactCapAboveR1Limit() {
@@ -295,5 +434,110 @@ struct MemoryAccountingBehaviorTests {
                 return false
             }
         )
+    }
+
+    @Test("@task-066m @REQ-EFFICIENCY refuses ProfileContractSpec raising iOS footprint cap")
+    func refusesSpecRaisingIOSPeakFootprintCapAbove124MiB() {
+        let baseSpec = ProfileContractSpec.defaultR1Spec(for: .iosDecision)
+        let inflatedBudget = ProfileMemoryBudget(
+            profile: .iosDecision,
+            peakFootprintCapMiB: 125,
+            kernelLimitMiB: MiB(180.0),
+            realLoadQualificationPeakMaxMiB: 115,
+            modelArtifactCapMiB: 572
+        )
+        let inflatedSpec = ProfileContractSpec(
+            profile: .iosDecision,
+            contractVersion: baseSpec.contractVersion,
+            memoryBudget: inflatedBudget,
+            engineLoadIncrementBytes: nil,
+            inputContract: baseSpec.inputContract,
+            envelope: baseSpec.envelope
+        )
+        let input = ModelArtifactFixture.makeBundledInput(targetProfile: .iosDecision) {
+            $0.spec = inflatedSpec
+        }
+
+        let result = ArtifactValidation.validate(input, against: inflatedSpec)
+        guard case .refused(let reasons) = result else {
+            Issue.record("Expected refusal for inflated 125 MiB iOS footprint cap")
+            return
+        }
+        #expect(
+            reasons.contains {
+                if case .missingOrContradictingContractField(let field, _) = $0 {
+                    return field == "peak_handler_footprint_mib"
+                }
+                return false
+            }
+        )
+    }
+
+    @Test("@task-066m @REQ-EFFICIENCY MemoryReportCommand emits valid MiB JSON and passes on cap")
+    func memoryReportCommandEmitsValidMiBJSON() throws {
+        let result = MemoryReportCommand.execute(
+            arguments: ["--profile", "ios-decision", "--peak-bytes", "113130906"],
+            usage: "usage"
+        )
+
+        #expect(result.exitCode == 0)
+        let stdout = try #require(result.stdout)
+        #expect(MemoryContractValidator.validateBenchJSONReport(stdout).isEmpty)
+    }
+
+    @Test("@task-066m @REQ-EFFICIENCY MemoryReportCommand exits 1 on non-compliant Markdown report")
+    func memoryReportCommandFailsWhenPeakExceedsCap() throws {
+        let result = MemoryReportCommand.execute(
+            arguments: [
+                "--profile", "ios-decision",
+                "--peak-bytes", String(Self.iosPeakCapBytes + 1),
+                "--format", "markdown",
+            ],
+            usage: "usage"
+        )
+
+        #expect(result.exitCode == 1)
+        let stdout = try #require(result.stdout)
+        #expect(!stdout.hasSuffix("\n"))
+        #expect(MemoryContractValidator.validateBenchMarkdownReport(stdout).isEmpty)
+    }
+
+    @Test(
+        "@task-066m @REQ-EFFICIENCY MemoryReportCommand rejects invalid flags and overflow",
+        arguments: [
+            InvalidCLIArgsCase(
+                arguments: ["--profile", "ios-decision", "--peak-mb", "107"],
+                expectedErrorFragment: "Unknown argument '--peak-mb'",
+                label: "unknown --peak-mb flag"
+            ),
+            InvalidCLIArgsCase(
+                arguments: ["--profile", "ios-decision", "--peak-bytes", "100", "--format"],
+                expectedErrorFragment: "Missing value for '--format'",
+                label: "dangling --format flag"
+            ),
+            InvalidCLIArgsCase(
+                arguments: [
+                    "--profile", "ios-decision", "--peak-bytes", "100", "--peak-bytes", "200",
+                ],
+                expectedErrorFragment: "Duplicate flag '--peak-bytes'",
+                label: "duplicate --peak-bytes flag"
+            ),
+            InvalidCLIArgsCase(
+                arguments: [
+                    "--profile", "ios-decision",
+                    "--peak-bytes", String(UInt64.max),
+                    "--cache-bytes", "1",
+                ],
+                expectedErrorFragment: "overflows UInt64",
+                label: "UInt64 byte overflow"
+            ),
+        ]
+    )
+    func memoryReportCommandRejectsInvalidFlags(testCase: InvalidCLIArgsCase) throws {
+        let result = MemoryReportCommand.execute(arguments: testCase.arguments, usage: "usage")
+
+        #expect(result.exitCode == 2)
+        let stderr = try #require(result.stderr)
+        #expect(stderr.contains(testCase.expectedErrorFragment))
     }
 }

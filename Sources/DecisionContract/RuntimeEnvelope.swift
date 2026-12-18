@@ -264,10 +264,6 @@ public struct ProfileContractSpec: Equatable, Hashable, Sendable {
         self.envelope = envelope
     }
 
-    public var modelArtifactCapMiB: MiB {
-        MiB(bytes: modelArtifactCapBytes)
-    }
-
     public var expectedInputContractSHA256: SHA256Digest {
         inputContract.canonicalSHA256()
     }
