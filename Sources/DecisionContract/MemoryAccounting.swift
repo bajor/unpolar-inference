@@ -245,11 +245,6 @@ public struct MemoryBudgetReport: Equatable, Hashable, Sendable {
         capHeadroomMiB.rawValue >= 0.0
     }
 
-    /// True when peak `phys_footprint` stays strictly below `kernel_limit_mib`.
-    public var isWithinKernelLimit: Bool {
-        jetsamHeadroomMiB.rawValue > 0.0
-    }
-
     /// True when peak stays under both the product cap and optional real-load ceiling.
     public var isRealLoadQualificationCompliant: Bool {
         guard let maxMiB = realLoadQualificationPeakMaxMiB else {

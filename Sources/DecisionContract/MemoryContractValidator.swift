@@ -409,7 +409,7 @@ private struct YAMLScanState {
             seenProfiles.insert(profile)
             return
         }
-        if pair.value.hasPrefix("{") && pair.value.hasSuffix("}") {
+        if pair.isFlowMapping {
             seenProfiles.insert(profile)
             return
         }
@@ -435,7 +435,7 @@ private struct YAMLScanState {
             )
             return
         }
-        if pair.parentCapKey == nil && pair.value.hasPrefix("{") {
+        if pair.parentCapKey == nil && pair.isFlowMapping {
             if !pair.hasNestedFlowValue {
                 violations.append(
                     .invalidMemoryMetricValue(
@@ -501,6 +501,7 @@ private struct YAMLKeyValuePair {
     let value: String
     let parentCapKey: String?
     let hasNestedFlowValue: Bool
+    let isFlowMapping: Bool
     let isFlowEntry: Bool
     let explicitProfile: ModelProfileKind?
 }
@@ -516,8 +517,9 @@ private enum MemoryContractLexer {
             return []
         }
         let rawVal = trimASCIIWhitespace(candidate[candidate.index(after: colonIndex)...])
+        let isFlow = rawVal.hasPrefix("{") && rawVal.hasSuffix("}")
         let flowPairs =
-            rawVal.hasPrefix("{") && rawVal.hasSuffix("}")
+            isFlow
             ? extractFlowPairs(
                 from: rawVal,
                 parentKey: key,
@@ -530,6 +532,7 @@ private enum MemoryContractLexer {
             value: unquote(rawVal),
             parentCapKey: nil,
             hasNestedFlowValue: hasFlowValue,
+            isFlowMapping: isFlow,
             isFlowEntry: false,
             explicitProfile: nil
         )
@@ -650,39 +653,48 @@ private enum MemoryContractLexer {
         var result: [YAMLKeyValuePair] = []
         let inner = String(rawFlow.dropFirst().dropLast())
         for segment in splitTopLevelFlowSegments(inner) {
-            let trimmed = trimASCIIWhitespace(segment)
-            guard let colon = trimmed.firstIndex(of: ":") else { continue }
-            let nestedKey = unquote(trimASCIIWhitespace(trimmed[..<colon]))
-            guard isValidYAMLKeyToken(nestedKey) else { continue }
-            let rawNestedVal = trimASCIIWhitespace(trimmed[trimmed.index(after: colon)...])
-            let nestedProfile = ModelProfileKind(rawValue: nestedKey) ?? explicitProfile
-            let nestedFlow =
-                rawNestedVal.hasPrefix("{") && rawNestedVal.hasSuffix("}")
-                ? extractFlowPairs(
-                    from: rawNestedVal,
-                    parentKey: nestedKey,
-                    explicitProfile: nestedProfile
-                )
-                : []
-            let hasNestedValue = nestedFlow.contains {
-                $0.parentCapKey == nestedKey && $0.key == "value"
-            }
-            let capOwner = nestedKey == "value" ? parentKey : nil
-            result.append(
-                YAMLKeyValuePair(
-                    key: nestedKey,
-                    value: unquote(rawNestedVal),
-                    parentCapKey: capOwner,
-                    hasNestedFlowValue: hasNestedValue,
-                    isFlowEntry: true,
-                    explicitProfile: explicitProfile
-                )
+            result += parseFlowSegment(
+                segment,
+                parentKey: parentKey,
+                explicitProfile: explicitProfile
             )
-            for child in nestedFlow {
-                result.append(child)
-            }
         }
         return result
+    }
+
+    private static func parseFlowSegment(
+        _ segment: String,
+        parentKey: String,
+        explicitProfile: ModelProfileKind?
+    ) -> [YAMLKeyValuePair] {
+        let trimmed = trimASCIIWhitespace(segment)
+        guard let colon = trimmed.firstIndex(of: ":") else { return [] }
+        let nestedKey = unquote(trimASCIIWhitespace(trimmed[..<colon]))
+        guard isValidYAMLKeyToken(nestedKey) else { return [] }
+        let rawVal = trimASCIIWhitespace(trimmed[trimmed.index(after: colon)...])
+        let isFlow = rawVal.hasPrefix("{") && rawVal.hasSuffix("}")
+        let nestedProfile = ModelProfileKind(rawValue: nestedKey) ?? explicitProfile
+        let nestedFlow =
+            isFlow
+            ? extractFlowPairs(
+                from: rawVal,
+                parentKey: nestedKey,
+                explicitProfile: nestedProfile
+            )
+            : []
+        let hasNestedValue = nestedFlow.contains {
+            $0.parentCapKey == nestedKey && $0.key == "value"
+        }
+        let pair = YAMLKeyValuePair(
+            key: nestedKey,
+            value: unquote(rawVal),
+            parentCapKey: nestedKey == "value" ? parentKey : nil,
+            hasNestedFlowValue: hasNestedValue,
+            isFlowMapping: isFlow,
+            isFlowEntry: true,
+            explicitProfile: explicitProfile
+        )
+        return [pair] + nestedFlow
     }
 
     private static func splitTopLevelFlowSegments(_ text: String) -> [String] {
@@ -690,31 +702,29 @@ private enum MemoryContractLexer {
         var current = ""
         var braceDepth = 0
         var quoteChar: Character?
+        var prev: Character?
         for character in text {
-            if let activeQuote = quoteChar {
+            let isClosingQuote =
+                quoteChar != nil && character == quoteChar
+                && !(quoteChar == "\"" && prev == "\\")
+            if isClosingQuote {
+                quoteChar = nil
                 current.append(character)
-                if character == activeQuote { quoteChar = nil }
-                continue
-            }
-            if character == "\"" || character == "'" {
+            } else if quoteChar != nil {
+                current.append(character)
+            } else if isQuoteOpener(character, precededBy: prev) {
                 quoteChar = character
-                current.append(character)
-            } else if character == "{" {
-                braceDepth += 1
-                current.append(character)
-            } else if character == "}" {
-                braceDepth = max(0, braceDepth - 1)
                 current.append(character)
             } else if character == "," && braceDepth == 0 {
                 segments.append(current)
                 current = ""
             } else {
+                braceDepth += character == "{" ? 1 : (character == "}" ? -min(1, braceDepth) : 0)
                 current.append(character)
             }
+            prev = character
         }
-        if !current.isEmpty {
-            segments.append(current)
-        }
+        if !current.isEmpty { segments.append(current) }
         return segments
     }
 
