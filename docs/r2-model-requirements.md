@@ -35,6 +35,22 @@ on each floor device are frozen under `contract/`; afterwards the engine is
 compared with them. Without `llama_vocab`, Single Vocab Ownership holds by
 construction, and `TOK-02` keeps the rule for every build.
 
+**Amended on 2026-12-18 UTC by [ADR-0076](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0076-r2-engine-platforms-and-per-configuration-performance-matrix.md):**
+the engine is modular so it can later be built natively for platforms
+beyond Apple's (Windows, Android, Linux) and for many device classes, each
+from its own profile; a new platform adds a profile and, at most, an
+adapter over an existing kernel library, and never changes
+`unpolar-core`. R2 still ships the Apple app only. The supported engine
+configurations (profile, backend, tokenizer, model, device) and the device
+pool are listed in
+[`engine-perf-matrix.example.yaml`](https://github.com/bajor/unpolar-architecture/blob/main/docs/specs/engine-perf-matrix.example.yaml).
+Gate `PERF-13` measures every configuration with a device in the pool after
+each engine change in this repository, compares each only with its own
+baseline, and fails when any one regresses; card
+[`PERF-R2-02`](https://github.com/bajor/unpolar-architecture/blob/main/docs/r2-delivery/tasks/PERF-R2-02-engine-configuration-performance-matrix.md)
+adds `cargo xtask perf-matrix` and the local `engine-perf-matrix` skill
+before `ENG-05`.
+
 ## 1. Why `unpolar-inference` co-determines which models can be imported
 
 In R2 (`ADR-0071`), the decision engine must evolve from a `basal`-only runtime
