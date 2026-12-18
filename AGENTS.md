@@ -102,11 +102,14 @@ same device (MODEL-05), each with its measurement record.
 - Before any push, run every applicable local verification skill in
   `.agents/skills/` once added by its task:
   - `.agents/skills/verify-inference-contract/SKILL.md`
-    (`verify_inference_contract.py all`, once added by task `066k`):
-    **mandatory before every push** — enforces `MODEL-08` `contract/VERSION`
+    (`python3 .agents/skills/verify-inference-contract/scripts/verify_inference_contract.py all --evidence-dir /tmp/verify-inference-contract-proof`,
+    and `--self-test` for 1:1 guardrail verification):
+    **mandatory before every push** (and enforced automatically by
+    `.githooks/pre-push`) — enforces `MODEL-08` `contract/VERSION`
     parity, iOS Metal-free slices (`PERF-08`), `PURE-01` core purity,
-    `PreparationStamp` / runtime envelope rules, zero consumer coupling, and
-    `HYG-01` / no-HF-upload hygiene.
+    `PreparationStamp` / runtime envelope rules, zero consumer coupling,
+    zero `.gguf` weights / R1 HF uploads (`HYG-01`, `ADR-0067`), and zero
+    inline suppressions (`LINT-01`).
   - `.agents/skills/verify-performance-sync/SKILL.md`
     (`python3 .agents/skills/verify-performance-sync/scripts/verify_performance_sync.py all --branch-safe`
     on feature branches; strict
