@@ -132,11 +132,13 @@ jobs:
           fi
           "$tmp_dir/actionlint" -color "${files[@]}"
 
-  # Stage 2 (macos-26, fail-fast gated on Stage 1; skipped on docs/Python-only PRs).
+  # Optional manual macos-26 Swift verification (non-mandatory in CI due to limited
+  # GitHub-hosted macos-26 runner capacity; enforced locally by .githooks/pre-commit
+  # and .githooks/pre-push on macOS).
   check-swift:
-    name: "make check-swift (FMT-01 LINT-01 PURE-01 TYPE-01 TEST-01 BDD-01)"
+    name: "make check-swift (manual macos-26 advisory)"
     needs: [plan, check-fast-portable, hygiene]
-    if: needs.plan.outputs.run_swift == 'true'
+    if: github.event_name == 'workflow_dispatch' && needs.plan.outputs.run_swift == 'true'
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -163,7 +165,6 @@ jobs:
       - policy-gate
       - policy-approval
       - actionlint
-      - check-swift
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -211,7 +212,6 @@ jobs:
 
           selected = {
               "actionlint": "run_actionlint",
-              "check-swift": "run_swift",
           }
           for job_name, flag_name in selected.items():
               if plan_outputs.get(flag_name) == "true" and needs[job_name]["result"] != "success":

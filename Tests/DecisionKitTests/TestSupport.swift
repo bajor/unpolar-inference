@@ -37,6 +37,33 @@ enum RepositoryFixture {
         return URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
     }()
 
+    private static let scrubbedEnvironmentVariables = [
+        "BASE_SHA",
+        "MAKEFLAGS",
+        "MFLAGS",
+        "MAKELEVEL",
+        "STAGED",
+        "GITHUB_EVENT_NAME",
+        "GITHUB_REF",
+        "GITHUB_STEP_SUMMARY",
+        "GITHUB_OUTPUT",
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_PREFIX",
+        "GIT_IMPLICIT_WORK_TREE",
+        "GIT_GRAFT_FILE",
+        "GIT_SHALLOW_FILE",
+        "GIT_CONFIG",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_CONFIG_COUNT",
+        "GIT_NO_REPLACE_OBJECTS",
+        "GIT_REPLACE_REF_BASE",
+    ]
+
     static func run(
         _ executable: String,
         arguments: [String],
@@ -49,20 +76,10 @@ enum RepositoryFixture {
         process.currentDirectoryURL = directory
 
         var mergedEnv = ProcessInfo.processInfo.environment
-        let leakedVars = [
-            "BASE_SHA",
-            "MAKEFLAGS",
-            "MFLAGS",
-            "MAKELEVEL",
-            "STAGED",
-            "GITHUB_EVENT_NAME",
-            "GITHUB_REF",
-            "GITHUB_STEP_SUMMARY",
-            "GITHUB_OUTPUT",
-        ]
-        for leakedVar in leakedVars {
+        for leakedVar in scrubbedEnvironmentVariables {
             mergedEnv.removeValue(forKey: leakedVar)
         }
+        mergedEnv["UNPOLAR_IN_SWIFT_TEST"] = "1"
         for (key, value) in environment {
             mergedEnv[key] = value
         }
