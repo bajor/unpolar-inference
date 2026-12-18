@@ -29,18 +29,21 @@ R1 runs only bundled `basal` defaults (`basal-omni-pico` on macOS, `pico-t` on
 iOS/iPadOS) on Swift 6 `DecisionKit` over `llama.cpp b12110`. In R2
 (`ADR-0071`, `ADR-0074`), `unpolar-inference` will evolve into a shared Rust
 core with compile-time-selectable pluggable backend adapters (Apple CPU/Accelerate,
-macOS Metal, Windows/Linux CUDA, `ANE-01` Core ML slot; no custom kernels from
-scratch), an independent selectable tokenizer enforcing Single Vocab Ownership
+macOS Metal, Windows/Linux CUDA, `ANE-01` Core ML slot; existing kernels
+only, none of the project's own), an independent selectable tokenizer enforcing Single Vocab Ownership
 and 3-tier deterministic checks (`TOK-02`), and a declarative `cargo xtask`
 build configurator (`BUILD-01`), gated by the physical `floor-ipad` Rust memory
 spike (`ENG-01`), to run **any compliant user-imported model** that satisfies
 the joint requirements of `unpolar-performance`, this inference engine, and the
-host application.
+host application. This Rust core is the project's own engine on existing
+kernels: R2 ships before the June 2027 talk and is its subject, and `ENG-05`
+removes llama.cpp and `BasalRuntime` in R2
+([ADR-0075](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0075-r2-before-the-talk-and-one-rust-engine.md)).
 
 - **Hard pre-implementation blocker (`BYOM-01`):** see
   [docs/r2-model-requirements.md](docs/r2-model-requirements.md) for the
   engine-determined model qualification criteria, modular Rust core / pluggable
-  backend / tokenizer requirements (`ENG-01`..`ENG-04`), and open design
+  backend / tokenizer requirements (`ENG-01`..`ENG-05`), and open design
   questions that must be completed and owner-approved before any R2 engine
   implementation starts.
 
