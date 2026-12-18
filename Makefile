@@ -5,10 +5,10 @@ BASE_SHA ?=
 REF ?=
 SKILLS_SOURCE ?=
 
-.PHONY: help install-hooks skills-sync check-skills check-fast-portable check-fast-staged check-hygiene check-format-swift check-lint-swift check-fast check-swift check test
+.PHONY: help install-hooks skills-sync check-skills gen-arch-diagram check-arch-diagram check-fast-portable check-fast-staged check-hygiene check-format-swift check-lint-swift check-fast check-swift check test
 
 help:
-	@echo "Targets: install-hooks, skills-sync REF=<commit>, check-skills, check-fast, check-fast-portable, check-swift, check, test"
+	@echo "Targets: install-hooks, skills-sync REF=<commit>, check-skills, gen-arch-diagram, check-arch-diagram, check-fast, check-fast-portable, check-swift, check, test"
 
 install-hooks:
 	@sh tools/install-hooks.sh
@@ -29,6 +29,14 @@ check-skills:
 	else \
 		$(PYTHON) tools/inference check-skills --verify-source; \
 	fi
+
+# Advisory/nightly architecture diagram generator and DIAG-01 drift check (ADR-0064).
+# Kept out of check-fast and pre-commit by design.
+gen-arch-diagram:
+	@$(PYTHON) tools/inference gen-arch-diagram
+
+check-arch-diagram:
+	@$(PYTHON) tools/inference check-arch-diagram
 
 check-fast-portable:
 	@if [ -n "$(BASE_SHA)" ]; then \

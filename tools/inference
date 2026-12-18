@@ -7,6 +7,12 @@ import argparse
 import sys
 from pathlib import Path
 
+from lib.arch_diagram import (
+    DEFAULT_DIAGRAM_REL_PATH,
+    check_architecture_diagram,
+    render_repo_architecture_svg,
+    write_architecture_diagram,
+)
 from lib.governance_checks import check_hygiene, check_licenses, check_open_source
 from lib.policy_and_release import run_plan, run_policy_gate, run_tag_contract_version
 from lib.skills_lock import check_skills, sync_skills
@@ -45,6 +51,13 @@ def _build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("check-licenses")
     sub.add_parser("check-open-source")
+
+    gen_diag_cmd = sub.add_parser("gen-arch-diagram")
+    gen_diag_cmd.add_argument("--output", default=DEFAULT_DIAGRAM_REL_PATH)
+    gen_diag_cmd.add_argument("--stdout", action="store_true")
+
+    check_diag_cmd = sub.add_parser("check-arch-diagram")
+    check_diag_cmd.add_argument("--diagram", default=DEFAULT_DIAGRAM_REL_PATH)
 
     hyg_cmd = sub.add_parser("check-hygiene")
     hyg_cmd.add_argument("--staged", action="store_true")
@@ -105,6 +118,22 @@ def main(argv: list[str] | None = None) -> int:
         return _print_result("check-licenses", check_licenses(root))
     if args.command == "check-open-source":
         return _print_result("check-open-source", check_open_source(root))
+    if args.command == "gen-arch-diagram":
+        try:
+            if args.stdout:
+                sys.stdout.write(render_repo_architecture_svg(root))
+                return 0
+            out_path = write_architecture_diagram(root, output_rel=args.output)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        print(f"gen-arch-diagram: wrote {out_path.relative_to(root).as_posix()}")
+        return 0
+    if args.command == "check-arch-diagram":
+        return _print_result(
+            "check-arch-diagram",
+            check_architecture_diagram(root, diagram_rel=args.diagram),
+        )
     if args.command == "check-hygiene":
         return _print_result(
             "check-hygiene",
