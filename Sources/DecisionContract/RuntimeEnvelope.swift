@@ -289,7 +289,6 @@ public struct ProfileContractSpec: Equatable, Hashable, Sendable {
         ProfileContractSpec(
             profile: .iosDecision,
             contractVersion: contractVersion,
-            modelArtifactCapBytes: iosArtifactCapMiB * bytesPerMiB,
             engineLoadIncrementBytes: nil,
             inputContract: InputContractDescriptor(
                 contractVersion: contractVersion,
@@ -329,7 +328,6 @@ public struct ProfileContractSpec: Equatable, Hashable, Sendable {
         ProfileContractSpec(
             profile: .macosDecision,
             contractVersion: contractVersion,
-            modelArtifactCapBytes: macosArtifactCapMiB * bytesPerMiB,
             engineLoadIncrementBytes: nil,
             inputContract: InputContractDescriptor(
                 contractVersion: contractVersion,
