@@ -21,6 +21,14 @@ public enum ArtifactRefusalReason: Equatable, Hashable, Sendable {
         derivation: ModelDerivationKind
     )
     case mismatchedParentArchitecture(expected: String, actual: String)
+
+    /// Binary-MiB view of the over-cap artifact size when this refusal is `.artifactBytesOverCap`.
+    public var overCapMiB: (actual: MiB, cap: MiB)? {
+        guard case .artifactBytesOverCap(_, let actualBytes, let capBytes) = self else {
+            return nil
+        }
+        return (MiB(bytes: actualBytes), MiB(bytes: capBytes))
+    }
 }
 
 /// Summary returned when `ArtifactValidation` admits a model manifest without loading weights.
@@ -32,6 +40,14 @@ public struct AdmittedArtifact: Equatable, Hashable, Sendable {
     public let modelBytes: UInt64
     public let ledgerLoadIncrement: UInt64
     public let basalBase: BasalBaseEntry
+
+    public var modelMiB: MiB {
+        MiB(bytes: modelBytes)
+    }
+
+    public var ledgerLoadIncrementMiB: MiB {
+        MiB(bytes: ledgerLoadIncrement)
+    }
 
     public init(
         releaseID: String,

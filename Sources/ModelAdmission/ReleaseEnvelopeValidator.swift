@@ -10,6 +10,21 @@ enum ReleaseEnvelopeValidator {
         if spec.profile != targetProfile {
             reasons.append(.wrongProfile(expected: targetProfile, actual: spec.profile.rawValue))
         }
+        let standardBudget = ProfileMemoryBudget.defaultR1(for: targetProfile)
+        if spec.memoryBudget.profile != targetProfile {
+            appendField(
+                "memory_budget.profile",
+                "memory budget profile must match \(targetProfile.rawValue)",
+                to: &reasons
+            )
+        }
+        if spec.modelArtifactCapBytes > standardBudget.modelArtifactCapBytes {
+            appendField(
+                "model_artifact_mib",
+                "artifact cap exceeds binary R1 limit \(standardBudget.modelArtifactCapMiB) MiB",
+                to: &reasons
+            )
+        }
         let env = spec.envelope
         let validFixedFlags =
             env.loadMode == "mmap" && !env.useExtraBufts && env.kvUnified
