@@ -56,10 +56,11 @@ enum ReleaseEnvelopeValidator {
         let exceedsArtifactCap =
             spec.modelArtifactCapBytes > maxArtifactBytes
             || spec.memoryBudget.modelArtifactCapBytes > maxArtifactBytes
+            || spec.modelArtifactCapBytes != spec.memoryBudget.modelArtifactCapBytes
         if exceedsArtifactCap {
             appendField(
                 "model_artifact_mib",
-                "artifact cap exceeds binary R1 limit \(standardBudget.modelArtifactCapMiB) MiB",
+                "artifact cap must match budget and stay within \(standardBudget.modelArtifactCapMiB) MiB",
                 to: &reasons
             )
         }

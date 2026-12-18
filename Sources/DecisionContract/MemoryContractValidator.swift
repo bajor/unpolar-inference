@@ -157,8 +157,14 @@ public enum MemoryContractValidator: Sendable {
         ]
         var parsed: [Double] = []
         for name in names {
-            guard let raw = fields[name]?.value, let value = Double(raw), value.isFinite else {
+            guard let entry = fields[name] else {
                 violations.append(.missingRequiredField(field: name))
+                return nil
+            }
+            guard let value = Double(entry.value), value.isFinite else {
+                violations.append(
+                    .invalidMemoryMetricValue(key: name, rawValue: entry.value, line: entry.line)
+                )
                 return nil
             }
             parsed.append(value)
@@ -171,8 +177,14 @@ public enum MemoryContractValidator: Sendable {
         fields: [String: (value: String, line: Int)],
         violations: inout [MemoryContractViolation]
     ) -> UInt64? {
-        guard let raw = fields[name]?.value, let parsed = UInt64(raw) else {
+        guard let entry = fields[name] else {
             violations.append(.missingRequiredField(field: name))
+            return nil
+        }
+        guard let parsed = UInt64(entry.value) else {
+            violations.append(
+                .invalidMemoryMetricValue(key: name, rawValue: entry.value, line: entry.line)
+            )
             return nil
         }
         return parsed
@@ -307,8 +319,18 @@ private struct YAMLScanState {
 
         let indent = content.prefix { $0 == " " }.count
         closeEndedScopes(atIndent: indent)
+        var inlineProfileScope = false
         for pair in MemoryContractLexer.extractYAMLKeyValuePairs(from: trimmed) {
-            inspectPair(pair, indent: indent, lineNumber: lineNumber)
+            inspectPair(
+                pair,
+                indent: indent,
+                lineNumber: lineNumber,
+                inlineProfileScope: &inlineProfileScope
+            )
+        }
+        if inlineProfileScope {
+            activeProfile = nil
+            profileIndent = nil
         }
     }
 
@@ -348,21 +370,28 @@ private struct YAMLScanState {
     private mutating func inspectPair(
         _ pair: YAMLKeyValuePair,
         indent: Int,
-        lineNumber: Int
+        lineNumber: Int,
+        inlineProfileScope: inout Bool
     ) {
         if MemoryContractValidator.isAmbiguousDecimalMBKey(pair.key) {
             violations.append(.ambiguousDecimalMBKey(key: pair.key, line: lineNumber))
         }
         if pair.key == "memory_unit" {
-            sawMemoryUnit = true
+            if indent == 0 {
+                sawMemoryUnit = true
+            }
             if pair.value != ProfileMemoryBudget.binaryMemoryUnit {
                 violations.append(.nonBinaryMemoryUnit(actual: pair.value, line: lineNumber))
             }
         }
-        if let matchedProfile = ModelProfileKind(rawValue: pair.key), pair.value.isEmpty {
-            activeProfile = matchedProfile
-            profileIndent = indent
-            seenProfiles.insert(matchedProfile)
+        if let matchedProfile = ModelProfileKind(rawValue: pair.key) {
+            enterProfileScope(
+                matchedProfile,
+                pair: pair,
+                indent: indent,
+                lineNumber: lineNumber,
+                inlineProfileScope: &inlineProfileScope
+            )
             return
         }
         if var pending = pendingCap, indent > pending.indent, pair.key == "value" {
@@ -379,6 +408,31 @@ private struct YAMLScanState {
         if let profile = activeProfile {
             validateProfileCapEntry(pair, profile: profile, indent: indent, lineNumber: lineNumber)
         }
+    }
+
+    private mutating func enterProfileScope(
+        _ profile: ModelProfileKind,
+        pair: YAMLKeyValuePair,
+        indent: Int,
+        lineNumber: Int,
+        inlineProfileScope: inout Bool
+    ) {
+        if pair.value.isEmpty {
+            activeProfile = profile
+            profileIndent = indent
+            seenProfiles.insert(profile)
+            return
+        }
+        if pair.value.hasPrefix("{") && pair.value.hasSuffix("}") {
+            activeProfile = profile
+            profileIndent = indent
+            seenProfiles.insert(profile)
+            inlineProfileScope = true
+            return
+        }
+        violations.append(
+            .invalidMemoryMetricValue(key: pair.key, rawValue: pair.value, line: lineNumber)
+        )
     }
 
     private mutating func validateProfileCapEntry(

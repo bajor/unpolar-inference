@@ -43,6 +43,15 @@ struct InvalidCapValueCase: Sendable, CustomTestStringConvertible {
     }
 }
 
+struct MarkdownDecimalMBCase: Sendable, CustomTestStringConvertible {
+    let rowText: String
+    let label: String
+
+    var testDescription: String {
+        label
+    }
+}
+
 struct InvalidCLIArgsCase: Sendable, CustomTestStringConvertible {
     let arguments: [String]
     let expectedErrorFragment: String
@@ -371,6 +380,29 @@ struct MemoryYAMLContractValidatorTests {
         let violations = MemoryContractValidator.validateProfilesYAML("memory_unit: MiB\n")
         #expect(violations == [.missingRequiredField(field: "profiles")])
     }
+
+    @Test("@task-066m @REQ-EFFICIENCY rejects flow-mapping profile exceeding R1 caps in YAML")
+    func rejectsFlowMappingProfileOverCapInYAML() {
+        let yaml = """
+            memory_unit: MiB
+            profiles:
+              macos-decision:
+                model_artifact_mib: 858
+              ios-decision: {peak_handler_footprint_mib: 999, model_artifact_mib: 572}
+            """
+
+        let violations = MemoryContractValidator.validateProfilesYAML(yaml)
+        #expect(
+            violations == [
+                .capExceedsStandardR1Limit(
+                    profile: .iosDecision,
+                    key: "peak_handler_footprint_mib",
+                    actualMiB: 999.0,
+                    maxAllowedMiB: 124.0
+                )
+            ]
+        )
+    }
 }
 
 @Suite("066m Bench report validator checks", .tags(.task066m, .reqEfficiency))
@@ -442,35 +474,72 @@ struct MemoryBenchReportValidatorTests {
         #expect(violations == [.ambiguousDecimalMBKey(key: "peak_mb", line: 1)])
     }
 
-    @Test("@task-066m @REQ-EFFICIENCY prevents nested JSON object from masking bad top-level unit")
-    func preventsNestedJSONFromMaskingInvalidTopLevelFields() {
+    @Test("@task-066m @REQ-EFFICIENCY rejects nested memory_unit when top-level unit is missing")
+    func rejectsNestedMemoryUnitWhenTopLevelUnitMissing() {
         let maskedJSON = """
             {
-              "memory_unit": "MB",
               "peak_bytes": 113130906,
-              "peak_mib": 113.13,
+              "peak_mib": 107.89,
               "cap_mib": 124.00,
               "kernel_limit_mib": 180.00,
-              "cap_headroom_mib": 72.11,
+              "cap_headroom_mib": 16.11,
               "jetsam_headroom_mib": 72.11,
               "reference": {
-                "memory_unit": "MiB",
-                "peak_mib": 107.89,
-                "cap_headroom_mib": 16.11
+                "memory_unit": "MiB"
               }
             }
             """
 
         let violations = MemoryContractValidator.validateBenchJSONReport(maskedJSON)
-        #expect(violations.contains(.nonBinaryMemoryUnit(actual: "MB", line: 2)))
+        #expect(violations == [.missingBinaryMemoryUnitDeclaration])
+    }
+
+    @Test("@task-066m @REQ-EFFICIENCY prevents nested peak_mib from overwriting top-level peak")
+    func preventsNestedPeakMiBFromOverwritingTopLevelPeak() {
+        let maskedJSON = """
+            {
+              "memory_unit": "MiB",
+              "peak_bytes": 113130906,
+              "peak_mib": 113.13,
+              "cap_mib": 124.00,
+              "kernel_limit_mib": 180.00,
+              "cap_headroom_mib": 10.87,
+              "jetsam_headroom_mib": 66.87,
+              "reference": {
+                "peak_mib": 107.89
+              }
+            }
+            """
+
+        let violations = MemoryContractValidator.validateBenchJSONReport(maskedJSON)
         #expect(
-            violations.contains(
+            violations == [
                 .decimalByteConversionDetected(
                     peakBytes: Self.audit334PeakBytes,
                     expectedMiB: "107.89",
                     reportedMiB: "113.13"
                 )
-            )
+            ]
+        )
+    }
+
+    @Test("@task-066m @REQ-EFFICIENCY rejects malformed numeric metric in bench JSON")
+    func rejectsMalformedNumericMetricInBenchJSON() {
+        let badJSON = """
+            {
+              "memory_unit": "MiB",
+              "peak_bytes": 113130906,
+              "peak_mib": "NaN",
+              "cap_mib": 124.00,
+              "kernel_limit_mib": 180.00,
+              "cap_headroom_mib": 16.11,
+              "jetsam_headroom_mib": 72.11
+            }
+            """
+
+        let violations = MemoryContractValidator.validateBenchJSONReport(badJSON)
+        #expect(
+            violations == [.invalidMemoryMetricValue(key: "peak_mib", rawValue: "NaN", line: 4)]
         )
     }
 
@@ -514,24 +583,32 @@ struct MemoryBenchReportValidatorTests {
         )
     }
 
-    @Test("@task-066m @REQ-EFFICIENCY rejects compact, lowercase, and snake_case MB in Markdown")
-    func rejectsDecimalMBUnitInBenchMarkdown() {
+    @Test(
+        "@task-066m @REQ-EFFICIENCY rejects decimal MB token in bench Markdown",
+        arguments: [
+            MarkdownDecimalMBCase(rowText: "| ios-decision | peak_mb |", label: "snake_case _mb"),
+            MarkdownDecimalMBCase(rowText: "| ios-decision | 130MB |", label: "compact 130MB"),
+            MarkdownDecimalMBCase(rowText: "| macos-decision | 224.9 mb |", label: "lowercase mb"),
+            MarkdownDecimalMBCase(
+                rowText: "| peak_mb_ipad | 107.89 MiB |",
+                label: "snake_case _mb_"
+            ),
+        ]
+    )
+    func rejectsDecimalMBUnitInBenchMarkdown(testCase: MarkdownDecimalMBCase) {
         let badMarkdown = """
-            | Profile | peak_mb | Cap (MiB) | Cap Headroom (MiB) | Jetsam Headroom (MiB) |
-            | --- | ---: | ---: | ---: | ---: |
-            | ios-decision | 130MB | 124.00 | 16.11 | 72.11 |
-            | macos-decision | 224.9 mb | 730.00 | 505.10 | 775.10 |
-            | peak_mb_ipad | 107.89 MiB | 124.00 | 16.11 | 72.11 |
+            | Profile | Cap Headroom (MiB) | Jetsam Headroom (MiB) |
+            | --- | ---: | ---: |
+            \(testCase.rowText)
             """
 
         let violations = MemoryContractValidator.validateBenchMarkdownReport(badMarkdown)
-        #expect(violations.count == 4)
-        for violation in violations {
-            guard case .decimalMBUnitInMarkdown = violation else {
-                Issue.record("Expected decimalMBUnitInMarkdown, got \(violation)")
-                return
-            }
+        #expect(violations.count == 1)
+        guard case .decimalMBUnitInMarkdown(let line, _) = violations.first else {
+            Issue.record("Expected decimalMBUnitInMarkdown, got \(violations)")
+            return
         }
+        #expect(line == 3)
     }
 }
 
