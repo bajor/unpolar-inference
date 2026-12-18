@@ -32,6 +32,10 @@ Before pushing changes to `Sources/ModelPreparation/**`,
 python3 .agents/skills/verify-inference-contract/scripts/verify_inference_contract.py envelope
 ```
 
+Expected passing output: `[envelope] OK (errors=0)`. On a forbidden stamp field
+or runtime setting, exits `1` with `ERROR: MODEL-03: <path>:<line>: ...` or
+`ERROR: PERF-08: <path>:<line>: ...`.
+
 ## Gotchas
 
 - **Validation comparisons vs assignments:** defensive checks such as

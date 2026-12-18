@@ -6,6 +6,7 @@ import ast
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -38,6 +39,7 @@ STDLIB_IMPORTS_ALLOWED = frozenset(
         "collections",
         "dataclasses",
         "datetime",
+        "fcntl",
         "fnmatch",
         "importlib",
         "json",
@@ -151,12 +153,18 @@ def _create_fixture_repo(tmp: Path, *, with_contract: bool = True, with_ios_scri
             "    public let useExtraBufts: Bool = false\n"
             "    public let useMlock: Bool = false\n"
             "    public let useMmap: Bool = true\n"
+            "    public let n_seq_max: Int = 2\n"
             "    public let sequencesPerDecode: Int = 1\n"
             "    public func validate() -> Bool {\n"
             "        if useExtraBufts == true { return false }\n"
             "        return true\n"
             "    }\n"
             "}\n",
+        )
+        _write_file(
+            repo,
+            "Sources/BasalRuntime/Readout.swift",
+            "public func hasOptionCode(_ s: String) -> Bool { s.contains(/[A-D]/) }\n",
         )
         _write_file(repo, "contract/VERSION", "1\n")
         _write_file(
@@ -169,12 +177,14 @@ def _create_fixture_repo(tmp: Path, *, with_contract: bool = True, with_ios_scri
             "      use_extra_bufts: false\n"
             "      flash_attn_type: disabled\n"
             "      lazy_mode: off\n"
+            "      n_seq_max: 2\n"
             "      n_rs_seq: 0\n"
             "      ggml_metal: false\n"
             "  macos-decision:\n"
             "    envelope:\n"
             "      load_mode: MMAP\n"
             "      use_extra_bufts: false\n"
+            "      n_seq_max: 2\n"
             "      ggml_metal: true\n",
         )
     if with_ios_script:
@@ -212,7 +222,8 @@ class VerifyInferenceContractStructureTests(unittest.TestCase):
         readme = (features_dir / "README.md").read_text(encoding="utf-8")
         for fname in ("contract-version.md", "ios-no-metal.md", "purity.md", "envelope.md", "isolation.md"):
             self.assertIn(fname, readme)
-            h2s = [ln for ln in (features_dir / fname).read_text(encoding="utf-8").splitlines() if ln.startswith("## ")]
+            content = (features_dir / fname).read_text(encoding="utf-8")
+            h2s = [ln for ln in content.splitlines() if ln.startswith("## ")]
             self.assertEqual(
                 h2s,
                 [
@@ -223,6 +234,7 @@ class VerifyInferenceContractStructureTests(unittest.TestCase):
                 ],
                 msg=f"{fname} has unexpected H2 headings: {h2s}",
             )
+            self.assertIn("Expected passing output:", content)
 
     def test_script_and_reused_libs_are_executable_stdlib_only_and_within_size_limit(self) -> None:
         self.assertTrue(bool(SCRIPT_PATH.stat().st_mode & stat.S_IXUSR))
@@ -231,6 +243,7 @@ class VerifyInferenceContractStructureTests(unittest.TestCase):
             SKILL_DIR / "scripts/contract_rules.py",
             REPO_ROOT / "tools/lib/source_checks.py",
             REPO_ROOT / "tools/lib/git_utils.py",
+            REPO_ROOT / "tools/lib/governance_checks.py",
         ):
             source = path.read_text(encoding="utf-8")
             self.assertLessEqual(len(source.splitlines()), 1000, msg=f"{path} exceeds SIZE-01")
@@ -292,32 +305,33 @@ class VerifyInferenceContractBehaviorTests(unittest.TestCase):
             self.assertNotEqual(bad_init.returncode, 0)
             self.assertIn("MODEL-08:", bad_init.stdout)
 
-    def test_b1_initialized_clean_fixture_with_bumped_contract_and_scenarios_target_passes(self) -> None:
-        """@task-066k B1 initialized fixture with .MMAP, bumped VERSION, and Makefile scenarios: passes."""
+    def test_b1_initialized_clean_fixture_with_bare_regex_n_seq_max_2_and_scenarios_passes(self) -> None:
+        """@task-066k B1 initialized fixture with Swift 6 bare regex in BasalRuntime, n_seq_max=2, and bumped VERSION passes."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = _create_fixture_repo(Path(tmp), with_contract=True)
             _write_file(repo, "contract/VERSION", "2\n")
             _write_file(
                 repo,
                 "contract/profiles.yaml",
-                "profiles:\n  ios-decision:\n    envelope:\n      load_mode: MMAP\n      use_extra_bufts: false\n      ggml_metal: false\n",
+                "profiles:\n  ios-decision:\n    envelope:\n      load_mode: MMAP\n      use_extra_bufts: false\n      n_seq_max: 2\n      ggml_metal: false\n",
             )
             proc = _run_verifier("all", "--repo-root", str(repo))
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             self.assertIn("Overall: PASS (total_errors=0)", proc.stdout)
 
     def test_b2_unbumped_contract_and_format2_diffs_fail(self) -> None:
-        """@task-066k B2 unbumped contract/, camelCase format-2 Swift, and BasalRuntime resource diffs fail MODEL-08."""
+        """@task-066k B2 unbumped contract/, camelCase format-2, Renderer.swift, and BasalRuntime resource diffs fail MODEL-08."""
         cases = (
             ("contract/profiles.yaml", "profiles:\n  ios-decision:\n    envelope:\n      load_mode: MMAP\n      use_extra_bufts: false\n"),
             ("Sources/BasalRuntime/Engine.swift", "public func renderFormat2Header() { let optionCodes = [\"A\"] }\n"),
+            ("Sources/BasalRuntime/Renderer.swift", "public let prompt = \"hello\"\n"),
             ("Sources/BasalRuntime/Resources/format2.json", "{\"template\": \"v2\"}\n"),
         )
         for rel, content in cases:
             with self.subTest(rel=rel), tempfile.TemporaryDirectory() as tmp:
                 repo = _create_fixture_repo(Path(tmp), with_contract=True)
                 _write_file(repo, rel, content)
-                proc = _run_verifier("contract-version", "--repo-root", str(repo))
+                proc = _run_verifier("all", "--repo-root", str(repo))
                 self.assertNotEqual(proc.returncode, 0, proc.stdout)
                 self.assertRegex(proc.stdout, rf"ERROR: MODEL-08:.*{re.escape(rel)}")
 
@@ -333,43 +347,69 @@ class VerifyInferenceContractBehaviorTests(unittest.TestCase):
             assert _git(repo, "add", "contract/profiles.yaml").returncode == 0
             assert _git(repo, "commit", "-m", "unbumped contract change").returncode == 0
             _write_file(repo, "contract/VERSION", "2\n")
-            proc = _run_verifier("contract-version", "--repo-root", str(repo))
+            proc = _run_verifier("all", "--repo-root", str(repo))
             self.assertNotEqual(proc.returncode, 0, proc.stdout)
             self.assertRegex(proc.stdout, r"ERROR: MODEL-08: contract/VERSION in HEAD.*contract/profiles\.yaml")
 
     def test_b2_ios_metal_variants_fail(self) -> None:
-        """@task-066k B2 quoted flags, CMake set(), JSON presets, shared bash arrays, nested fi, YAML, and Package.swift fail PERF-08."""
+        """@task-066k B2 quoted flags, CMake set(), JSON presets, bash arrays, if/else/fi macos blocks, workflow YAML, Sources .metallib, and Package.swift fail PERF-08."""
         cases = (
             ("scripts/build-ios.sh", '#!/bin/sh\ncmake -B build -DGGML_METAL="ON"\n'),
+            ("scripts/build-ios.sh", "#!/bin/sh\nclang -framework Metal foo.c\n"),
+            ("scripts/build-ios.sh", "#!/bin/sh\ncmake -DGGML_METAL_EMBED_LIBRARY=ON\n"),
             ("cmake/ios.toolchain.cmake", 'set(GGML_METAL ON CACHE BOOL "" FORCE)\n'),
-            (
-                "CMakePresets.json",
-                '{"configurePresets":[{"name":"ios-arm64","cacheVariables":{"GGML_METAL":"ON"}}]}\n',
-            ),
-            (
-                "scripts/build-all.sh",
-                '#!/bin/sh\nCOMMON=(\n  -DGGML_METAL=ON\n)\ncmake "${COMMON[@]}" -DCMAKE_SYSTEM_NAME=iOS\n',
-            ),
-            (
-                "scripts/build-xc.sh",
-                '#!/bin/sh\nbuild_ios() {\n  if [ "$X" = "1" ]; then echo ok; fi\n  cmake -DGGML_METAL=ON\n}\n',
-            ),
+            ("CMakePresets.json", '{"configurePresets":[{"name":"ios-arm64","cacheVariables":{"GGML_METAL":"ON"}}]}\n'),
+            ("scripts/build-all.sh", '#!/bin/sh\nCOMMON=(\n  -DGGML_METAL=ON\n)\ncmake "${COMMON[@]}" -DCMAKE_SYSTEM_NAME=iOS\n'),
+            ("scripts/build-branch.sh", '#!/bin/sh\nif [ "$P" = "macos" ]; then echo mac; else export GGML_METAL=ON; fi\ncmake -DCMAKE_SYSTEM_NAME=iOS\n'),
+            ("scripts/build-darwin.sh", '#!/bin/sh\nif [ "$(uname -s)" = "Darwin" ]; then echo d; fi\nMETAL_FLAGS="-DGGML_METAL=ON"\ncmake -DCMAKE_SYSTEM_NAME=iOS\n'),
+            (".github/workflows/release.yml", "jobs:\n  release:\n    steps:\n      - run: cmake -B build -DCMAKE_SYSTEM_NAME=iOS -DGGML_METAL=ON\n"),
             ("contract/profiles.yaml", "profiles:\n  iphone-decision: {ggml_metal: on}\n"),
             ("Package.swift", 'let p = Package(targets: [.target(name: "BasalRuntime", linkerSettings: [.linkedFramework("Metal")])])\n'),
+            ("Package.swift", 'let p = Package(targets: [.target(name: "BasalRuntime", cSettings: [.define("GGML_USE_METAL")])])\n'),
+            ("Package.swift", 'let p = Package(targets: [.target(name: "BasalRuntime", linkerSettings: [.unsafeFlags(["-framework", "Metal"])])])\n'),
+            ("Sources/BasalRuntime/Resources/default.metallib", "MTLB"),
             ("build/LlamaRuntime.xcframework/ios-arm64/default.metallib", "MTLB"),
         )
         for rel, content in cases:
-            with self.subTest(rel=rel), tempfile.TemporaryDirectory() as tmp:
+            with self.subTest(rel=rel, sample=content.strip()[:45]), tempfile.TemporaryDirectory() as tmp:
                 repo = _create_fixture_repo(Path(tmp), with_contract=True)
                 _write_file(repo, rel, content)
-                proc = _run_verifier("ios-no-metal", "--repo-root", str(repo))
+                proc = _run_verifier("all", "--repo-root", str(repo))
                 self.assertNotEqual(proc.returncode, 0, proc.stdout)
                 self._assert_error_line(proc.stdout, "PERF-08", rel)
 
-    def test_b2_purity_foundation_date_task_sleep_and_admission_metal_fail(self) -> None:
-        """@task-066k B2 Foundation/Date/Task.sleep in DecisionContract, Metal in ModelAdmission, and Package deps fail PURE-01."""
+    def test_b2_ios_xcframework_macho_metal_symbol_detected_in_wt_and_head(self) -> None:
+        """@task-066k B2 compiled Mach-O object with ggml_backend_metal symbol in ios-* slice fails PERF-08 (WT & HEAD)."""
+        cc = shutil.which("cc") or shutil.which("clang")
+        if cc is None or shutil.which("nm") is None:
+            self.skipTest("cc/nm unavailable")
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _create_fixture_repo(Path(tmp), with_contract=True)
+            bad_c = Path(tmp) / "bad.c"
+            ok_c = Path(tmp) / "ok.c"
+            bad_c.write_text("void ggml_backend_metal_init(void) {}\n", encoding="utf-8")
+            ok_c.write_text("void ggml_backend_cpu_init(void) {}\n", encoding="utf-8")
+            rel = "build/LlamaRuntime.xcframework/ios-arm64/LlamaRuntime.framework/LlamaRuntime"
+            bin_path = repo / rel
+            bin_path.parent.mkdir(parents=True, exist_ok=True)
+            assert subprocess.run([cc, "-c", str(bad_c), "-o", str(bin_path)], check=False).returncode == 0
+            proc = _run_verifier("all", "--repo-root", str(repo))
+            self.assertNotEqual(proc.returncode, 0, proc.stdout)
+            self._assert_error_line(proc.stdout, "PERF-08", rel)
+
+            # Commit bad binary, overwrite WT with clean object -> HEAD inspection must still catch it!
+            assert _git(repo, "add", rel).returncode == 0
+            assert _git(repo, "commit", "-m", "commit bad slice").returncode == 0
+            assert subprocess.run([cc, "-c", str(ok_c), "-o", str(bin_path)], check=False).returncode == 0
+            masked = _run_verifier("ios-no-metal", "--repo-root", str(repo))
+            self.assertNotEqual(masked.returncode, 0, masked.stdout)
+            self._assert_error_line(masked.stdout, "PERF-08", f"{rel} (HEAD)")
+
+    def test_b2_purity_foundation_date_urlsession_task_sleep_and_admission_metal_fail(self) -> None:
+        """@task-066k B2 Foundation/Date/URLSession/Task.sleep in DecisionContract and Metal in ModelAdmission fail PURE-01."""
         cases = (
             ("Sources/DecisionContract/Contract.swift", "import Foundation\npublic func ts() -> Date { Date() }\n"),
+            ("Sources/DecisionContract/Contract.swift", "public func fetch() { _ = URLSession.shared }\n"),
             ("Sources/DecisionContract/Contract.swift", "public func wait() async throws { try await Task.sleep(nanoseconds: 1) }\n"),
             ("Sources/ModelAdmission/Admission.swift", "import Metal\npublic struct Bad {}\n"),
             ("Package.swift", 'let p = Package(targets: [.target(name: "DecisionContract", dependencies: ["BasalRuntime"])])\n'),
@@ -378,83 +418,102 @@ class VerifyInferenceContractBehaviorTests(unittest.TestCase):
             with self.subTest(rel=rel, content=content[:40]), tempfile.TemporaryDirectory() as tmp:
                 repo = _create_fixture_repo(Path(tmp), with_contract=True)
                 _write_file(repo, rel, content)
-                proc = _run_verifier("purity", "--repo-root", str(repo))
+                proc = _run_verifier("all", "--repo-root", str(repo))
                 self.assertNotEqual(proc.returncode, 0, proc.stdout)
                 self._assert_error_line(proc.stdout, "PURE-01", rel)
 
     def test_b2_preparation_stamp_violations_fail(self) -> None:
-        """@task-066k B2 PreparationStamp camelCase forbidden names, semicolon/comma/private(set) >5 fields fail MODEL-03."""
+        """@task-066k B2 PreparationStamp forbidden names, semicolon/comma/private(set)/@attr/nonisolated(unsafe)/didSet >5 fields fail MODEL-03."""
+        five = "".join(f"  let f{i}: String\n" for i in range(5))
         cases = (
             "public struct PreparationStamp { let osBuildVersion: String }\n",
             "public struct PreparationStamp { let appBuildNumberString: String }\n",
             "public struct PreparationStamp {\n  let a: Int; let b: Int; let c: Int; let d: Int; let e: Int; let f: Int\n}\n",
             "public struct PreparationStamp {\n  let a, b, c, d, e, f: String\n}\n",
-            "public struct PreparationStamp {\n"
-            + "".join(f"  public private(set) var f{i}: String\n" for i in range(6))
-            + "}\n",
+            "public struct PreparationStamp {\n" + "".join(f"  public private(set) var f{i}: String\n" for i in range(6)) + "}\n",
+            f"public struct PreparationStamp {{\n{five}  @usableFromInline let extra: Int\n}}\n",
+            f"public struct PreparationStamp {{\n{five}  nonisolated(unsafe) var extra: Int\n}}\n",
+            f"public struct PreparationStamp {{\n{five}  var extra: Int {{ didSet {{ }} }}\n}}\n",
         )
         for idx, body in enumerate(cases):
             with self.subTest(case=idx), tempfile.TemporaryDirectory() as tmp:
                 repo = _create_fixture_repo(Path(tmp), with_contract=True)
                 _write_file(repo, "Sources/ModelPreparation/PreparationStamp.swift", body)
-                proc = _run_verifier("envelope", "--repo-root", str(repo))
+                proc = _run_verifier("all", "--repo-root", str(repo))
                 self.assertNotEqual(proc.returncode, 0, proc.stdout)
                 self._assert_error_line(proc.stdout, "MODEL-03", "Sources/ModelPreparation/PreparationStamp.swift")
 
-    def test_b2_runtime_settings_typed_props_load_mode_auto_and_missing_yaml_keys_fail(self) -> None:
-        """@task-066k B2 typed Swift props, LLAMA_LOAD_MODE_AUTO, repacking, multi-seq, and missing YAML keys fail PERF-08."""
+    def test_b2_runtime_settings_typed_props_batch_init_flow_yaml_and_missing_keys_fail(self) -> None:
+        """@task-066k B2 typed Swift props, LLAMA_LOAD_MODE_AUTO, llama_batch_init, n_seq_max>2, flow YAML, and missing keys fail PERF-08."""
         cases = (
             ("Sources/BasalRuntime/RuntimeSettings.swift", "public let useExtraBufts: Bool = true\n"),
             ("Sources/BasalRuntime/RuntimeSettings.swift", "public let useMlock: Bool = true\n"),
             ("Sources/BasalRuntime/RuntimeSettings.swift", "public let useMmap: Bool = false\n"),
             ("Sources/BasalRuntime/RuntimeSettings.swift", "public let sequencesPerDecode: Int = 4\n"),
+            ("Sources/BasalRuntime/RuntimeSettings.swift", "ctxParams.n_seq_max = 4\n"),
+            ("Sources/BasalRuntime/RuntimeSettings.swift", "let b = llama_batch_init(512, 0, 2)\n"),
             ("Sources/BasalRuntime/RuntimeSettings.swift", "params.load_mode = LLAMA_LOAD_MODE_AUTO\n"),
             ("Sources/BasalRuntime/RuntimeSettings.swift", "params.no_extra_bufts = false\n"),
             ("Sources/BasalRuntime/RuntimeSettings.swift", "let weightRepacking: Bool = true\n"),
             ("Sources/BasalRuntime/RuntimeSettings.swift", "batch.n_seq_id[0] = 2\n"),
             ("scripts/build-llamacpp.sh", '#!/bin/sh\ncmake -DGGML_CPU_REPACK="ON"\n'),
             ("contract/profiles.yaml", "profiles:\n  ios-decision:\n    envelope:\n      ggml_metal: false\n"),
+            ("contract/profiles.yaml", "profiles:\n  ios-decision:\n    envelope:\n      load_mode: MMAP\n      use_extra_bufts: false\n      n_seq_max: 4\n"),
+            ("contract/profiles.yaml", "profiles:\n  ios-decision: {envelope: {load_mode: AUTO, use_extra_bufts: true}}\n"),
         )
         for rel, content in cases:
             with self.subTest(rel=rel, content=content.strip()[:45]), tempfile.TemporaryDirectory() as tmp:
                 repo = _create_fixture_repo(Path(tmp), with_contract=True)
                 _write_file(repo, rel, content)
-                proc = _run_verifier("envelope", "--repo-root", str(repo))
+                proc = _run_verifier("all", "--repo-root", str(repo))
                 self.assertNotEqual(proc.returncode, 0, proc.stdout)
                 self._assert_error_line(proc.stdout, "PERF-08", rel)
 
-    def test_b2_isolation_consumer_gguf_head_masking_hf_uploads_and_suppressions_fail(self) -> None:
-        """@task-066k B2 consumer imports (incl Tests), .gguf, HF write APIs, and suppressions fail with exact rule+file."""
+    def test_b2_isolation_consumer_gguf_history_hf_uploads_and_suppressions_fail(self) -> None:
+        """@task-066k B2 consumer refs, .gguf (WT/HEAD/history), HF writes, and suppressions/bypasses fail with exact rule+file."""
         cases = (
             ("Sources/BasalRuntime/Note.swift", "// https://github.com/bajor/unpolar\n", "ADR-0052"),
+            ("Package.swift", '// .package(path: "../unpolar")\n', "ADR-0052"),
+            ("scripts/clone.sh", "#!/bin/sh\ngh repo clone bajor/unpolar\n", "ADR-0052"),
             ("Tests/DecisionKitTests/BadImport.swift", "import UnpolarDomain\n", "ADR-0052"),
             ("fixtures/tiny.gguf", "GGUF", "HYG-01"),
             ("scripts/upload.sh", "#!/bin/sh\nhf upload bajor/pico pico.gguf\n", "ADR-0067"),
+            ("scripts/upload.sh", "#!/bin/sh\nhuggingface-cli upload bajor/pico pico.gguf\n", "ADR-0067"),
+            ("scripts/upload.sh", "#!/bin/sh\ngit push https://huggingface.co/bajor/pico main\n", "ADR-0067"),
             ("scripts/push.py", "model.push_to_hub('bajor/pico')\n", "ADR-0067"),
             ("scripts/commit.py", "from huggingface_hub import HfApi\nHfApi().create_commit(repo_id='x')\n", "ADR-0067"),
             ("scripts/curl.sh", "#!/bin/sh\ncurl -F file=@x https://huggingface.co/api/models\n", "ADR-0067"),
             ("Sources/BasalRuntime/Bad.swift", "// " + "swiftlint" + ":disable line_length\n", "LINT-01"),
+            ("scripts/lint.py", "x = 1  # " + "type: ignore\n", "LINT-01"),
             ("scripts/lint.py", "# " + "ruff: " + "noqa\n", "LINT-01"),
-            ("scripts/push.sh", "#!/bin/sh\ngit commit -" + "n -m bypass\n", "LINT-01"),
+            ("scripts/push.sh", "#!/bin/sh\ngit push --" + "no-verify\n", "LINT-01"),
+            ("scripts/push.sh", "#!/bin/sh\ngit commit -" + "nm bypass\n", "LINT-01"),
+            ("scripts/push.sh", "#!/bin/sh\ngit -c core." + "hooksPath=/dev/null push\n", "LINT-01"),
         )
         for rel, content, expected_rule in cases:
-            with self.subTest(rel=rel, rule=expected_rule), tempfile.TemporaryDirectory() as tmp:
+            with self.subTest(rel=rel, rule=expected_rule, sample=content.strip()[:40]), tempfile.TemporaryDirectory() as tmp:
                 repo = _create_fixture_repo(Path(tmp), with_contract=True)
                 _write_file(repo, rel, content)
-                proc = _run_verifier("isolation", "--repo-root", str(repo))
+                proc = _run_verifier("all", "--repo-root", str(repo))
                 self.assertNotEqual(proc.returncode, 0, proc.stdout)
                 self._assert_error_line(proc.stdout, expected_rule, rel)
 
-        # M2: committed .gguf deleted only in working tree still fails HYG-01 via HEAD check
+        # M2 + R2-3: committed .gguf deleted only in WT (HEAD check) and deleted in later commit (history check)
         with tempfile.TemporaryDirectory() as tmp:
             repo = _create_fixture_repo(Path(tmp), with_contract=True)
             _write_file(repo, "fixtures/committed.gguf", "GGUF")
             assert _git(repo, "add", "fixtures/committed.gguf").returncode == 0
             assert _git(repo, "commit", "-m", "add gguf").returncode == 0
             (repo / "fixtures/committed.gguf").unlink()
-            proc = _run_verifier("isolation", "--repo-root", str(repo))
-            self.assertNotEqual(proc.returncode, 0, proc.stdout)
-            self._assert_error_line(proc.stdout, "HYG-01", "fixtures/committed.gguf (HEAD)")
+            head_proc = _run_verifier("isolation", "--repo-root", str(repo))
+            self.assertNotEqual(head_proc.returncode, 0, head_proc.stdout)
+            self._assert_error_line(head_proc.stdout, "HYG-01", "fixtures/committed.gguf (HEAD)")
+
+            assert _git(repo, "add", "-u").returncode == 0
+            assert _git(repo, "commit", "-m", "remove gguf").returncode == 0
+            hist_proc = _run_verifier("isolation", "--repo-root", str(repo))
+            self.assertNotEqual(hist_proc.returncode, 0, hist_proc.stdout)
+            self._assert_error_line(hist_proc.stdout, "HYG-01", "fixtures/committed.gguf (commit history)")
 
 
 class VerifyInferenceContractArchitectureTests(unittest.TestCase):

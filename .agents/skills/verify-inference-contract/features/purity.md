@@ -28,6 +28,10 @@ core remains safe for `model-management` Domain import.
 python3 .agents/skills/verify-inference-contract/scripts/verify_inference_contract.py purity
 ```
 
+Expected passing output: `[purity] OK (errors=0)`. On an impure import or API
+in `DecisionContract` / `ModelAdmission`, exits `1` with
+`ERROR: PURE-01: <path>:<line>: ...`.
+
 ## Gotchas
 
 - **Doc comments vs live code:** mentioning `Date()` or `Metal` inside Swift
