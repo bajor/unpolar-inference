@@ -115,10 +115,18 @@ public enum MemoryContractValidator: Sendable {
         fields: [String: (value: String, line: Int)],
         violations: inout [MemoryContractViolation]
     ) -> BenchNumericMetrics? {
-        guard hasAllRequiredNumericFields(fields: fields, violations: &violations),
-            let peakBytes = parseUInt64Field("peak_bytes", fields: fields, violations: &violations),
-            let doubles = parseBenchDoubleFields(fields: fields, violations: &violations)
-        else {
+        let peakBytes = parseUInt64Field("peak_bytes", fields: fields, violations: &violations)
+        let names = [
+            "peak_mib", "cap_mib", "kernel_limit_mib",
+            "cap_headroom_mib", "jetsam_headroom_mib",
+        ]
+        var doubles: [Double] = []
+        for name in names {
+            if let value = parseDoubleField(name, fields: fields, violations: &violations) {
+                doubles.append(value)
+            }
+        }
+        guard let peakBytes, doubles.count == names.count else {
             return nil
         }
         return BenchNumericMetrics(
@@ -131,45 +139,22 @@ public enum MemoryContractValidator: Sendable {
         )
     }
 
-    private static func hasAllRequiredNumericFields(
+    private static func parseDoubleField(
+        _ name: String,
         fields: [String: (value: String, line: Int)],
         violations: inout [MemoryContractViolation]
-    ) -> Bool {
-        let required = [
-            "peak_bytes", "peak_mib", "cap_mib", "kernel_limit_mib",
-            "cap_headroom_mib", "jetsam_headroom_mib",
-        ]
-        var allPresent = true
-        for field in required where fields[field] == nil {
-            violations.append(.missingRequiredField(field: field))
-            allPresent = false
+    ) -> Double? {
+        guard let entry = fields[name] else {
+            violations.append(.missingRequiredField(field: name))
+            return nil
         }
-        return allPresent
-    }
-
-    private static func parseBenchDoubleFields(
-        fields: [String: (value: String, line: Int)],
-        violations: inout [MemoryContractViolation]
-    ) -> [Double]? {
-        let names = [
-            "peak_mib", "cap_mib", "kernel_limit_mib",
-            "cap_headroom_mib", "jetsam_headroom_mib",
-        ]
-        var parsed: [Double] = []
-        for name in names {
-            guard let entry = fields[name] else {
-                violations.append(.missingRequiredField(field: name))
-                return nil
-            }
-            guard let value = Double(entry.value), value.isFinite else {
-                violations.append(
-                    .invalidMemoryMetricValue(key: name, rawValue: entry.value, line: entry.line)
-                )
-                return nil
-            }
-            parsed.append(value)
+        guard let value = Double(entry.value), value.isFinite else {
+            violations.append(
+                .invalidMemoryMetricValue(key: name, rawValue: entry.value, line: entry.line)
+            )
+            return nil
         }
-        return parsed
+        return value
     }
 
     private static func parseUInt64Field(
@@ -319,18 +304,8 @@ private struct YAMLScanState {
 
         let indent = content.prefix { $0 == " " }.count
         closeEndedScopes(atIndent: indent)
-        var inlineProfileScope = false
         for pair in MemoryContractLexer.extractYAMLKeyValuePairs(from: trimmed) {
-            inspectPair(
-                pair,
-                indent: indent,
-                lineNumber: lineNumber,
-                inlineProfileScope: &inlineProfileScope
-            )
-        }
-        if inlineProfileScope {
-            activeProfile = nil
-            profileIndent = nil
+            inspectPair(pair, indent: indent, lineNumber: lineNumber)
         }
     }
 
@@ -370,64 +345,72 @@ private struct YAMLScanState {
     private mutating func inspectPair(
         _ pair: YAMLKeyValuePair,
         indent: Int,
-        lineNumber: Int,
-        inlineProfileScope: inout Bool
+        lineNumber: Int
     ) {
         if MemoryContractValidator.isAmbiguousDecimalMBKey(pair.key) {
             violations.append(.ambiguousDecimalMBKey(key: pair.key, line: lineNumber))
         }
         if pair.key == "memory_unit" {
-            if indent == 0 {
-                sawMemoryUnit = true
-            }
-            if pair.value != ProfileMemoryBudget.binaryMemoryUnit {
-                violations.append(.nonBinaryMemoryUnit(actual: pair.value, line: lineNumber))
-            }
+            recordMemoryUnit(pair, indent: indent, lineNumber: lineNumber)
         }
         if let matchedProfile = ModelProfileKind(rawValue: pair.key) {
-            enterProfileScope(
-                matchedProfile,
-                pair: pair,
-                indent: indent,
-                lineNumber: lineNumber,
-                inlineProfileScope: &inlineProfileScope
-            )
+            enterProfileScope(matchedProfile, pair: pair, indent: indent, lineNumber: lineNumber)
             return
         }
-        if var pending = pendingCap, indent > pending.indent, pair.key == "value" {
-            pending.sawValue = true
-            pendingCap = pending
-            validateCapScalar(
-                key: pending.key,
-                rawValue: pair.value,
-                profile: pending.profile,
-                lineNumber: lineNumber
-            )
+        if recordPendingCapValue(pair, indent: indent, lineNumber: lineNumber) {
             return
         }
-        if let profile = activeProfile {
+        if let profile = pair.explicitProfile ?? activeProfile {
             validateProfileCapEntry(pair, profile: profile, indent: indent, lineNumber: lineNumber)
         }
+    }
+
+    private mutating func recordMemoryUnit(
+        _ pair: YAMLKeyValuePair,
+        indent: Int,
+        lineNumber: Int
+    ) {
+        if indent == 0 && !pair.isFlowEntry {
+            sawMemoryUnit = true
+        }
+        if pair.value != ProfileMemoryBudget.binaryMemoryUnit {
+            violations.append(.nonBinaryMemoryUnit(actual: pair.value, line: lineNumber))
+        }
+    }
+
+    private mutating func recordPendingCapValue(
+        _ pair: YAMLKeyValuePair,
+        indent: Int,
+        lineNumber: Int
+    ) -> Bool {
+        guard var pending = pendingCap, indent > pending.indent, pair.key == "value" else {
+            return false
+        }
+        pending.sawValue = true
+        pendingCap = pending
+        validateCapScalar(
+            key: pending.key,
+            rawValue: pair.value,
+            profile: pending.profile,
+            lineNumber: lineNumber
+        )
+        return true
     }
 
     private mutating func enterProfileScope(
         _ profile: ModelProfileKind,
         pair: YAMLKeyValuePair,
         indent: Int,
-        lineNumber: Int,
-        inlineProfileScope: inout Bool
+        lineNumber: Int
     ) {
-        if pair.value.isEmpty {
+        if pair.value.isEmpty && !pair.isFlowEntry {
             activeProfile = profile
             profileIndent = indent
             seenProfiles.insert(profile)
             return
         }
         if pair.value.hasPrefix("{") && pair.value.hasSuffix("}") {
-            activeProfile = profile
-            profileIndent = indent
             seenProfiles.insert(profile)
-            inlineProfileScope = true
             return
         }
         violations.append(
@@ -442,9 +425,7 @@ private struct YAMLScanState {
         lineNumber: Int
     ) {
         let effectiveKey = pair.parentCapKey ?? pair.key
-        guard standardCapLimit(for: effectiveKey, profile: profile) != nil else {
-            return
-        }
+        guard standardCapLimit(for: effectiveKey, profile: profile) != nil else { return }
         if pair.parentCapKey == nil && pair.value.isEmpty {
             pendingCap = PendingBlockCap(
                 profile: profile,
@@ -458,10 +439,7 @@ private struct YAMLScanState {
             if !pair.hasNestedFlowValue {
                 violations.append(
                     .invalidMemoryMetricValue(
-                        key: effectiveKey,
-                        rawValue: pair.value,
-                        line: lineNumber
-                    )
+                        key: effectiveKey, rawValue: pair.value, line: lineNumber)
                 )
             }
             return
@@ -523,6 +501,8 @@ private struct YAMLKeyValuePair {
     let value: String
     let parentCapKey: String?
     let hasNestedFlowValue: Bool
+    let isFlowEntry: Bool
+    let explicitProfile: ModelProfileKind?
 }
 
 private enum MemoryContractLexer {
@@ -538,14 +518,20 @@ private enum MemoryContractLexer {
         let rawVal = trimASCIIWhitespace(candidate[candidate.index(after: colonIndex)...])
         let flowPairs =
             rawVal.hasPrefix("{") && rawVal.hasSuffix("}")
-            ? extractFlowPairs(from: rawVal, parentKey: key)
+            ? extractFlowPairs(
+                from: rawVal,
+                parentKey: key,
+                explicitProfile: ModelProfileKind(rawValue: key)
+            )
             : []
-        let hasFlowValue = flowPairs.contains { $0.key == "value" }
+        let hasFlowValue = flowPairs.contains { $0.parentCapKey == key && $0.key == "value" }
         let topPair = YAMLKeyValuePair(
             key: key,
             value: unquote(rawVal),
             parentCapKey: nil,
-            hasNestedFlowValue: hasFlowValue
+            hasNestedFlowValue: hasFlowValue,
+            isFlowEntry: false,
+            explicitProfile: nil
         )
         return [topPair] + flowPairs
     }
@@ -658,27 +644,78 @@ private enum MemoryContractLexer {
 
     private static func extractFlowPairs(
         from rawFlow: String,
-        parentKey: String
+        parentKey: String,
+        explicitProfile: ModelProfileKind?
     ) -> [YAMLKeyValuePair] {
         var result: [YAMLKeyValuePair] = []
-        let inner = rawFlow.dropFirst().dropLast()
-        for segment in inner.split(separator: ",") {
+        let inner = String(rawFlow.dropFirst().dropLast())
+        for segment in splitTopLevelFlowSegments(inner) {
             let trimmed = trimASCIIWhitespace(segment)
             guard let colon = trimmed.firstIndex(of: ":") else { continue }
             let nestedKey = unquote(trimASCIIWhitespace(trimmed[..<colon]))
             guard isValidYAMLKeyToken(nestedKey) else { continue }
-            let nestedVal = unquote(trimASCIIWhitespace(trimmed[trimmed.index(after: colon)...]))
+            let rawNestedVal = trimASCIIWhitespace(trimmed[trimmed.index(after: colon)...])
+            let nestedProfile = ModelProfileKind(rawValue: nestedKey) ?? explicitProfile
+            let nestedFlow =
+                rawNestedVal.hasPrefix("{") && rawNestedVal.hasSuffix("}")
+                ? extractFlowPairs(
+                    from: rawNestedVal,
+                    parentKey: nestedKey,
+                    explicitProfile: nestedProfile
+                )
+                : []
+            let hasNestedValue = nestedFlow.contains {
+                $0.parentCapKey == nestedKey && $0.key == "value"
+            }
             let capOwner = nestedKey == "value" ? parentKey : nil
             result.append(
                 YAMLKeyValuePair(
                     key: nestedKey,
-                    value: nestedVal,
+                    value: unquote(rawNestedVal),
                     parentCapKey: capOwner,
-                    hasNestedFlowValue: false
+                    hasNestedFlowValue: hasNestedValue,
+                    isFlowEntry: true,
+                    explicitProfile: explicitProfile
                 )
             )
+            for child in nestedFlow {
+                result.append(child)
+            }
         }
         return result
+    }
+
+    private static func splitTopLevelFlowSegments(_ text: String) -> [String] {
+        var segments: [String] = []
+        var current = ""
+        var braceDepth = 0
+        var quoteChar: Character?
+        for character in text {
+            if let activeQuote = quoteChar {
+                current.append(character)
+                if character == activeQuote { quoteChar = nil }
+                continue
+            }
+            if character == "\"" || character == "'" {
+                quoteChar = character
+                current.append(character)
+            } else if character == "{" {
+                braceDepth += 1
+                current.append(character)
+            } else if character == "}" {
+                braceDepth = max(0, braceDepth - 1)
+                current.append(character)
+            } else if character == "," && braceDepth == 0 {
+                segments.append(current)
+                current = ""
+            } else {
+                current.append(character)
+            }
+        }
+        if !current.isEmpty {
+            segments.append(current)
+        }
+        return segments
     }
 
     private static func isQuoteOpener(_ character: Character, precededBy prev: Character?) -> Bool {
