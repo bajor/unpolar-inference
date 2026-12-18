@@ -36,21 +36,26 @@ struct MemoryAccountingArchitectureTests {
         #expect(MemoryContractValidator.validateProfilesYAML(yaml).isEmpty)
     }
 
-    @Test("@task-066m @REQ-EFFICIENCY default R1 profile memory budgets match ADR-0072 caps")
-    func defaultR1ProfileMemoryBudgetsMatchADR0072Caps() {
-        let ios = ProfileMemoryBudget.iosDecision
-        #expect(ios.peakFootprintCapKey == "peak_handler_footprint_mib")
-        #expect(ios.peakFootprintCapMiB == 124)
-        #expect(ios.kernelLimitMiB == MiB(180.0))
-        #expect(ios.realLoadQualificationPeakMaxMiB == 115)
-        #expect(ios.modelArtifactCapMiB == 572)
-
-        let mac = ProfileMemoryBudget.macosDecision
-        #expect(mac.peakFootprintCapKey == "peak_service_footprint_mib")
-        #expect(mac.peakFootprintCapMiB == 730)
-        #expect(mac.kernelLimitMiB == MiB(1000.0))
-        #expect(mac.realLoadQualificationPeakMaxMiB == nil)
-        #expect(mac.modelArtifactCapMiB == 858)
+    @Test(
+        "@task-066m @REQ-EFFICIENCY default R1 profile memory budget matches ADR-0072 caps",
+        arguments: ModelProfileKind.allCases
+    )
+    func defaultR1ProfileMemoryBudgetsMatchADR0072Caps(profile: ModelProfileKind) {
+        let budget = ProfileMemoryBudget.defaultR1(for: profile)
+        switch profile {
+        case .iosDecision:
+            #expect(budget.peakFootprintCapKey == "peak_handler_footprint_mib")
+            #expect(budget.peakFootprintCapMiB == 124)
+            #expect(budget.kernelLimitMiB == MiB(180.0))
+            #expect(budget.realLoadQualificationPeakMaxMiB == 115)
+            #expect(budget.modelArtifactCapMiB == 572)
+        case .macosDecision:
+            #expect(budget.peakFootprintCapKey == "peak_service_footprint_mib")
+            #expect(budget.peakFootprintCapMiB == 730)
+            #expect(budget.kernelLimitMiB == MiB(1000.0))
+            #expect(budget.realLoadQualificationPeakMaxMiB == nil)
+            #expect(budget.modelArtifactCapMiB == 858)
+        }
     }
 
     @Test(
