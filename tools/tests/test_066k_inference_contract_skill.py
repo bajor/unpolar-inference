@@ -200,6 +200,18 @@ def _create_fixture_repo(tmp: Path, *, with_contract: bool = True, with_ios_scri
             "Makefile",
             "scenarios:\n\tcmake -B build-macos -DGGML_METAL=ON\n",
         )
+        _write_file(
+            repo,
+            ".github/workflows/release.yml",
+            "jobs:\n"
+            "  build-macos:\n"
+            "    steps:\n"
+            "      - run: cmake -B build-macos -DGGML_METAL=ON\n"
+            "  build-ios:\n"
+            "    steps:\n"
+            "      - name: Build iOS XCFramework\n"
+            "        run: cmake -B build-ios -DCMAKE_SYSTEM_NAME=iOS -DGGML_METAL=OFF\n",
+        )
     assert _git(repo, "add", "-A").returncode == 0
     assert _git(repo, "commit", "-m", "init fixture").returncode == 0
     assert _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD").returncode == 0
@@ -400,6 +412,18 @@ class VerifyInferenceContractBehaviorTests(unittest.TestCase):
             (
                 ".github/workflows/release.yml",
                 "jobs:\n  release:\n    steps:\n      - run: |\n          cmake -B build-ios \\\n            -DCMAKE_SYSTEM_NAME=iOS \\\n            -DGGML_METAL=ON\n",
+            ),
+            (
+                ".github/workflows/release.yml",
+                "jobs:\n  release:\n    steps:\n      - run: |\n          METAL_FLAGS=\"-DGGML_METAL=ON\"\n          cmake -B build-ios -DCMAKE_SYSTEM_NAME=iOS $METAL_FLAGS\n",
+            ),
+            (
+                ".github/workflows/release.yml",
+                "jobs:\n  release:\n    steps:\n      - name: Build iOS XCFramework\n        run: cmake -B build -DGGML_METAL=ON\n",
+            ),
+            (
+                ".github/workflows/release.yml",
+                "jobs:\n  release:\n    env:\n      CMAKE_ARGS: -DGGML_METAL=ON\n    steps:\n      - run: cmake -B build-ios -DCMAKE_SYSTEM_NAME=iOS $CMAKE_ARGS\n",
             ),
             ("contract/profiles.yaml", "profiles:\n  iphone-decision: {ggml_metal: on}\n"),
             ("Package.swift", 'let p = Package(targets: [.target(name: "BasalRuntime", linkerSettings: [.linkedFramework("Metal")])])\n'),
