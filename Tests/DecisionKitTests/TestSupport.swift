@@ -2,10 +2,16 @@ import Foundation
 import Testing
 
 extension Tag {
+    @Tag static var task066: Self
     @Tag static var task066c: Self
     @Tag static var taskM05: Self
+    @Tag static var reqBasalModels: Self
     @Tag static var reqCommercialUse: Self
+    @Tag static var reqModelAtomic: Self
+    @Tag static var reqModelChoice: Self
+    @Tag static var reqOneTraining: Self
     @Tag static var reqOpenSource: Self
+    @Tag static var reqRuntimePrompts: Self
 }
 
 struct CommandResult: Sendable {

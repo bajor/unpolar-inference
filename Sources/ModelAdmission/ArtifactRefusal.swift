@@ -1,0 +1,59 @@
+import DecisionContract
+
+/// Distinct typed refusal reasons produced by `ArtifactValidation` (`MODEL-01/03/04`, `DEC-02`, `PERF-08`).
+public enum ArtifactRefusalReason: Equatable, Hashable, Sendable {
+    case artifactBytesOverCap(profile: ModelProfileKind, actualBytes: UInt64, capBytes: UInt64)
+    case wrongProfile(expected: ModelProfileKind, actual: String)
+    case duplicateProfile(profile: ModelProfileKind)
+    case missingOrContradictingContractField(field: String, detail: String)
+    case optionCodeNotSingleToken(code: String, detail: String)
+    case invalidCalibrationFormat(detail: String)
+    case categoryHeadForbidden(name: String)
+    case bakedQuestionListForbidden(count: Int)
+    case ownPromptTextForbidden
+    case unsupportedRuntime(runtime: String)
+    case runtimeEnvelopeMismatch(expected: SHA256Digest, actual: SHA256Digest)
+    case unregisteredBasalBase(digest: SHA256Digest)
+    case invalidDerivationForProfile(profile: ModelProfileKind, derivation: ModelDerivationKind)
+    case missingDerivationLineage(field: String)
+    case trainingDatasetForbiddenOnDerivedOrIOS(
+        profile: ModelProfileKind,
+        derivation: ModelDerivationKind
+    )
+    case mismatchedParentArchitecture(expected: String, actual: String)
+}
+
+/// Summary returned when `ArtifactValidation` admits a model manifest without loading weights.
+public struct AdmittedArtifact: Equatable, Hashable, Sendable {
+    public let releaseID: String
+    public let releaseKind: ReleaseKind
+    public let profile: ModelProfileKind
+    public let tupleSHA256: SHA256Digest
+    public let modelBytes: UInt64
+    public let ledgerLoadIncrement: UInt64
+    public let basalBase: BasalBaseEntry
+
+    public init(
+        releaseID: String,
+        releaseKind: ReleaseKind,
+        profile: ModelProfileKind,
+        tupleSHA256: SHA256Digest,
+        modelBytes: UInt64,
+        ledgerLoadIncrement: UInt64,
+        basalBase: BasalBaseEntry
+    ) {
+        self.releaseID = releaseID
+        self.releaseKind = releaseKind
+        self.profile = profile
+        self.tupleSHA256 = tupleSHA256
+        self.modelBytes = modelBytes
+        self.ledgerLoadIncrement = ledgerLoadIncrement
+        self.basalBase = basalBase
+    }
+}
+
+/// Pure result of validating a model artifact manifest against the contract and basal register.
+public enum ArtifactAdmissionResult: Equatable, Hashable, Sendable {
+    case admitted(AdmittedArtifact)
+    case refused([ArtifactRefusalReason])
+}

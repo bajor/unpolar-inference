@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "entries": [
+    {
+      "id": "basal-omni-pico-q8_0",
+      "source": "https://huggingface.co/Remek/basal-omni-pico-GGUF",
+      "revision": "f13a8cd528e446dc705131373371e0755e3ad1cf",
+      "filename": "basal-omni-pico-Q8_0.gguf",
+      "sha256": "f8ef7349c730fca055c01255cdaa5c7b94848285d634b61996bbde5835437354",
+      "bytes": 811843104,
+      "architecture": "qwen35",
+      "prompt_format": 2,
+      "option_codes": 255,
+      "license": "Apache-2.0",
+      "allowed_profiles": [
+        "macos-decision",
+        "ios-decision"
+      ]
+    }
+  ]
+}
