@@ -152,39 +152,112 @@ def _check_skill_files(
     return errors
 
 
-def _checkout_skills_source(source_url: str, ref: str, temp_dir: Path) -> tuple[Path, str]:
+def _checkout_skills_source(
+    source_url: str,
+    ref: str,
+    temp_dir: Path,
+    *,
+    require_on_main: bool = False,
+) -> tuple[Path, str]:
     """Fetch source_url (supporting local paths and GitHub bajor/skills -> bajor/agents redirect)."""
     local_candidate = Path(source_url)
     checkout_dir = temp_dir / "skills-src"
-    clone_url = str(local_candidate.resolve()) if local_candidate.exists() else source_url
-    checkout_dir.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["git", "init", "-q"], cwd=checkout_dir, check=True, capture_output=True)
-    fetch = subprocess.run(
-        ["git", "-c", "http.followRedirects=true", "fetch", "--quiet", "--depth", "1", clone_url, ref],
-        cwd=checkout_dir,
-        check=False,
-        capture_output=True,
-    )
-    if fetch.returncode == 0:
+    if local_candidate.exists():
+        local_repo = local_candidate.resolve()
+        checkout_dir.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "init", "-q"], cwd=checkout_dir, check=True, capture_output=True)
+        if require_on_main:
+            has_origin_main = (
+                subprocess.run(
+                    ["git", "-C", str(local_repo), "show-ref", "--verify", "--quiet", "refs/remotes/origin/main"],
+                    check=False,
+                    capture_output=True,
+                ).returncode
+                == 0
+            )
+            main_ref = "refs/remotes/origin/main" if has_origin_main else "refs/heads/main"
+            subprocess.run(
+                ["git", "fetch", "--quiet", str(local_repo), main_ref],
+                cwd=checkout_dir,
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "merge-base", "--is-ancestor", f"{ref}^{{commit}}", "FETCH_HEAD"],
+                cwd=checkout_dir,
+                check=True,
+                capture_output=True,
+            )
+        else:
+            subprocess.run(
+                ["git", "fetch", "--quiet", str(local_repo), ref],
+                cwd=checkout_dir,
+                check=True,
+                capture_output=True,
+            )
         subprocess.run(
-            ["git", "checkout", "--quiet", "--detach", "FETCH_HEAD"],
+            ["git", "checkout", "--quiet", "--detach", ref],
             cwd=checkout_dir,
             check=True,
             capture_output=True,
         )
+    elif require_on_main:
+        subprocess.run(
+            [
+                "git",
+                "-c",
+                "http.followRedirects=true",
+                "clone",
+                "--quiet",
+                "--no-checkout",
+                "--single-branch",
+                "--branch",
+                "main",
+                source_url,
+                str(checkout_dir),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "-C", str(checkout_dir), "merge-base", "--is-ancestor", f"{ref}^{{commit}}", "refs/remotes/origin/main"],
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "-C", str(checkout_dir), "checkout", "--quiet", "--detach", ref],
+            check=True,
+            capture_output=True,
+        )
     else:
-        full_dir = temp_dir / "skills-src-full"
-        subprocess.run(
-            ["git", "-c", "http.followRedirects=true", "clone", "--quiet", "--no-checkout", clone_url, str(full_dir)],
-            check=True,
+        checkout_dir.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "init", "-q"], cwd=checkout_dir, check=True, capture_output=True)
+        fetch = subprocess.run(
+            ["git", "-c", "http.followRedirects=true", "fetch", "--quiet", "--depth", "1", source_url, ref],
+            cwd=checkout_dir,
+            check=False,
             capture_output=True,
         )
-        subprocess.run(
-            ["git", "-C", str(full_dir), "checkout", "--quiet", "--detach", ref],
-            check=True,
-            capture_output=True,
-        )
-        checkout_dir = full_dir
+        if fetch.returncode == 0:
+            subprocess.run(
+                ["git", "checkout", "--quiet", "--detach", "FETCH_HEAD"],
+                cwd=checkout_dir,
+                check=True,
+                capture_output=True,
+            )
+        else:
+            full_dir = temp_dir / "skills-src-full"
+            subprocess.run(
+                ["git", "-c", "http.followRedirects=true", "clone", "--quiet", "--no-checkout", source_url, str(full_dir)],
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(full_dir), "checkout", "--quiet", "--detach", ref],
+                check=True,
+                capture_output=True,
+            )
+            checkout_dir = full_dir
     resolved = subprocess.run(
         ["git", "-C", str(checkout_dir), "rev-parse", "HEAD"],
         check=True,
@@ -203,13 +276,18 @@ def _verify_source_provenance(
     effective_source = source_override or repo_url
     with tempfile.TemporaryDirectory(prefix="unpolar-skills-verify-") as tmp:
         try:
-            src_dir, resolved_sha = _checkout_skills_source(effective_source, commit, Path(tmp))
+            src_dir, resolved_sha = _checkout_skills_source(
+                effective_source,
+                commit,
+                Path(tmp),
+                require_on_main=True,
+            )
         except subprocess.CalledProcessError as exc:
             stderr = (exc.stderr or b"").decode("utf-8", errors="replace").strip()
             detail = f": {stderr}" if stderr else ""
             return [
                 (
-                    f"SKL-01: skills.lock.json source.commit '{commit}' could not be verified "
+                    f"SKL-01: skills.lock.json source.commit '{commit}' could not be verified on main "
                     f"in '{effective_source}'{detail}"
                 )
             ]
@@ -309,7 +387,7 @@ def check_skills(
     links = data.get("harness_links", {})
     if isinstance(links, dict):
         errors.extend(_check_harness_links(root, links))
-    if verify_source and commit_valid:
+    if verify_source and commit_valid and repo_url in ALLOWED_SKILL_REPOS:
         errors.extend(_verify_source_provenance(repo_url, commit, skills, source_override=source_override))
     return errors
 

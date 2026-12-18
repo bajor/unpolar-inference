@@ -14,7 +14,12 @@ from pathlib import Path
 
 from lib.governance_checks import check_licenses
 from lib.policy_and_release import load_protected_paths, run_policy_gate
-from lib.skills_lock import check_skills, load_skills_lock
+from lib.skills_lock import (
+    check_skills,
+    compute_file_manifest,
+    compute_tree_sha256,
+    load_skills_lock,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 REQUIRED_066L_SKILLS = (
@@ -32,11 +37,14 @@ APPLE_SKILLS = (
 )
 
 
-def _copy_skill_sandbox(tmp_root: Path) -> None:
+def _copy_skill_sandbox(tmp_root: Path, *, include_make: bool = False) -> None:
     shutil.copy2(ROOT / "skills.lock.json", tmp_root / "skills.lock.json")
     shutil.copytree(ROOT / ".agents", tmp_root / ".agents", symlinks=True)
     (tmp_root / ".claude").mkdir()
     os.symlink("../.agents/skills", tmp_root / ".claude" / "skills")
+    if include_make:
+        shutil.copy2(ROOT / "Makefile", tmp_root / "Makefile")
+        shutil.copytree(ROOT / "tools", tmp_root / "tools")
 
 
 def _run_check_skills_cli(
@@ -62,16 +70,42 @@ def _init_git_repo(repo_dir: Path) -> None:
         subprocess.run(["git", *args], cwd=repo_dir, check=True, capture_output=True)
 
 
-def _local_skills_source_for_commit(commit: str) -> str | None:
-    sibling = ROOT.parent / "skills"
-    if not (sibling / ".git").exists():
-        return None
-    proc = subprocess.run(
-        ["git", "-C", str(sibling), "cat-file", "-e", f"{commit}^{{commit}}"],
-        capture_output=True,
-        check=False,
-    )
-    return str(sibling) if proc.returncode == 0 else None
+def _build_fake_upstream_repo(repo_dir: Path, skill_name: str = "tdd") -> str:
+    """Create a local skills repo on main containing skills/<skill_name> and return HEAD SHA."""
+    repo_dir.mkdir(parents=True, exist_ok=True)
+    _init_git_repo(repo_dir)
+    skill_dir = repo_dir / "skills" / skill_name
+    skill_dir.mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text("---\nname: tdd\ndescription: fixture\n---\n", encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=repo_dir, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "Add fixture skill"], cwd=repo_dir, check=True, capture_output=True)
+    return subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo_dir, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def _write_single_skill_sandbox(sandbox: Path, upstream_repo: Path, commit: str, skill_name: str = "tdd") -> None:
+    sandbox.mkdir(parents=True, exist_ok=True)
+    dest_skill = sandbox / ".agents" / "skills" / skill_name
+    shutil.copytree(upstream_repo / "skills" / skill_name, dest_skill, symlinks=True)
+    (sandbox / ".claude").mkdir()
+    os.symlink("../.agents/skills", sandbox / ".claude" / "skills")
+    lock_data = {
+        "schema_version": 1,
+        "source": {
+            "repository": "https://github.com/bajor/skills",
+            "commit": commit,
+        },
+        "destination": ".agents/skills",
+        "harness_links": {".claude/skills": "../.agents/skills"},
+        "skills": {
+            skill_name: {
+                "tree_sha256": compute_tree_sha256(dest_skill),
+                "files": compute_file_manifest(dest_skill),
+            }
+        },
+    }
+    (sandbox / "skills.lock.json").write_text(json.dumps(lock_data, indent=2) + "\n", encoding="utf-8")
 
 
 class Task066LSkillsSyncTests(unittest.TestCase):
@@ -79,17 +113,16 @@ class Task066LSkillsSyncTests(unittest.TestCase):
 
     def test_b1_make_check_skills_verifies_all_five_added_skills(self) -> None:
         """@task-066l B1: make check-skills passes and all 5 added skills are locked with notices."""
-        data, errors = load_skills_lock(ROOT)
-        self.assertEqual(errors, [])
-        assert data is not None
-
         cmd = ["make", "check-skills"]
-        local_source = _local_skills_source_for_commit(str(data["source"]["commit"]))
-        if local_source is not None:
-            cmd.append(f"SKILLS_SOURCE={local_source}")
+        explicit_source = os.environ.get("SKILLS_SOURCE")
+        if explicit_source:
+            cmd.append(f"SKILLS_SOURCE={explicit_source}")
         proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=False)
         self.assertEqual(proc.returncode, 0, msg=f"{proc.stdout}\n{proc.stderr}")
 
+        data, errors = load_skills_lock(ROOT)
+        self.assertEqual(errors, [])
+        assert data is not None
         skills = data["skills"]
         for name in REQUIRED_066L_SKILLS:
             self.assertIn(name, skills)
@@ -97,10 +130,6 @@ class Task066LSkillsSyncTests(unittest.TestCase):
         for apple_skill in APPLE_SKILLS:
             self.assertTrue((ROOT / ".agents" / "skills" / apple_skill / "LICENSE").is_file())
         self.assertTrue((ROOT / "LICENSES" / "dimillian-skills-MIT.txt").is_file())
-        self.assertEqual(
-            skills["simplicity-and-reuse"]["files"]["scripts/inspect_diff.py"]["mode"],
-            "100755",
-        )
 
     def test_b2_skl02_protected_paths_and_lic01_pass(self) -> None:
         """@task-066l B2: SKL-02 protected-path gating and LIC-01 pass."""
@@ -163,27 +192,28 @@ class Task066LSkillsSyncTests(unittest.TestCase):
             self.assertIn("simplicity-and-reuse", combined)
             self.assertIn("SKILL.md", combined)
 
-    def test_seeded_deviation_nonexistent_commit_fails_verify_source(self) -> None:
-        """@task-066l seeded deviation 2a: nonexistent 40-hex source.commit fails make check-skills."""
+    def test_seeded_deviation_nonexistent_commit_fails_make_check_skills(self) -> None:
+        """@task-066l seeded deviation 2a: nonexistent 40-hex commit fails make check-skills."""
         with tempfile.TemporaryDirectory(prefix="test-066l-commit-") as tmp:
             tmp_root = Path(tmp) / "sandbox"
             tmp_root.mkdir()
-            _copy_skill_sandbox(tmp_root)
-
+            _copy_skill_sandbox(tmp_root, include_make=True)
             fake_remote = Path(tmp) / "fake-skills-remote"
-            fake_remote.mkdir()
-            _init_git_repo(fake_remote)
-            (fake_remote / "README.md").write_text("# empty\n", encoding="utf-8")
-            subprocess.run(["git", "add", "README.md"], cwd=fake_remote, check=True, capture_output=True)
-            subprocess.run(["git", "commit", "-m", "init"], cwd=fake_remote, check=True, capture_output=True)
+            _build_fake_upstream_repo(fake_remote)
 
             data = json.loads((tmp_root / "skills.lock.json").read_text(encoding="utf-8"))
             data["source"]["commit"] = "deadbeef" * 5
             (tmp_root / "skills.lock.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
-            proc = _run_check_skills_cli(tmp_root, verify_source=True, source=str(fake_remote))
+            proc = subprocess.run(
+                ["make", "check-skills", f"PYTHON={sys.executable}", f"SKILLS_SOURCE={fake_remote}"],
+                cwd=tmp_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
             combined = f"{proc.stdout}\n{proc.stderr}"
-            self.assertNotEqual(proc.returncode, 0, msg="check-skills allowed nonexistent source.commit")
+            self.assertNotEqual(proc.returncode, 0, msg="make check-skills allowed nonexistent source.commit")
             self.assertIn("SKL-01", combined)
             self.assertIn("source.commit", combined)
 
@@ -203,35 +233,81 @@ class Task066LSkillsSyncTests(unittest.TestCase):
             self.assertIn("SKL-01", combined)
             self.assertIn("apple-build-verify", combined)
 
-    def test_skl01_rejects_missing_files_manifest_symlink_dir_and_mode_drift(self) -> None:
-        """@task-066l hardening: missing files map, symlinked skill dir, and chmod -x fail SKL-01."""
-        with tempfile.TemporaryDirectory(prefix="test-066l-hardening-") as tmp:
-            base = Path(tmp)
+    def test_verify_source_rejects_consistent_hand_edit_against_upstream(self) -> None:
+        """@task-066l stop condition: re-hashed hand edit still fails --verify-source vs upstream."""
+        with tempfile.TemporaryDirectory(prefix="test-066l-handedit-") as tmp:
+            upstream = Path(tmp) / "upstream"
+            commit = _build_fake_upstream_repo(upstream, skill_name="tdd")
+            sandbox = Path(tmp) / "sandbox"
+            _write_single_skill_sandbox(sandbox, upstream, commit, skill_name="tdd")
 
-            missing_files = base / "missing-files"
-            missing_files.mkdir()
-            _copy_skill_sandbox(missing_files)
-            lock_data = json.loads((missing_files / "skills.lock.json").read_text(encoding="utf-8"))
+            skill_dir = sandbox / ".agents" / "skills" / "tdd"
+            skill_md = skill_dir / "SKILL.md"
+            skill_md.write_bytes(skill_md.read_bytes() + b"\nHand edit.\n")
+            lock_data = json.loads((sandbox / "skills.lock.json").read_text(encoding="utf-8"))
+            lock_data["skills"]["tdd"]["tree_sha256"] = compute_tree_sha256(skill_dir)
+            lock_data["skills"]["tdd"]["files"] = compute_file_manifest(skill_dir)
+            (sandbox / "skills.lock.json").write_text(json.dumps(lock_data, indent=2) + "\n", encoding="utf-8")
+
+            self.assertEqual(check_skills(sandbox), [])
+            errs = check_skills(sandbox, verify_source=True, source_override=str(upstream))
+            self.assertTrue(
+                any("tdd" in err and "does not match upstream" in err for err in errs),
+                errs,
+            )
+
+    def test_verify_source_rejects_non_main_commit(self) -> None:
+        """@task-066l provenance: commit on a non-main branch fails --verify-source."""
+        with tempfile.TemporaryDirectory(prefix="test-066l-branch-") as tmp:
+            upstream = Path(tmp) / "upstream"
+            _build_fake_upstream_repo(upstream, skill_name="tdd")
+            subprocess.run(["git", "checkout", "-b", "feature/unmerged"], cwd=upstream, check=True, capture_output=True)
+            skill_md = upstream / "skills" / "tdd" / "SKILL.md"
+            skill_md.write_text(skill_md.read_text(encoding="utf-8") + "feature\n", encoding="utf-8")
+            subprocess.run(["git", "add", "-A"], cwd=upstream, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "Unmerged branch edit"], cwd=upstream, check=True, capture_output=True)
+            branch_sha = subprocess.run(
+                ["git", "rev-parse", "HEAD"], cwd=upstream, check=True, capture_output=True, text=True
+            ).stdout.strip()
+
+            sandbox = Path(tmp) / "sandbox"
+            _write_single_skill_sandbox(sandbox, upstream, branch_sha, skill_name="tdd")
+
+            errs = check_skills(sandbox, verify_source=True, source_override=str(upstream))
+            self.assertTrue(any("source.commit" in err and "main" in err for err in errs), errs)
+
+    def test_skl01_rejects_missing_files_manifest(self) -> None:
+        """@task-066l hardening: removing per-file manifest fails SKL-01."""
+        with tempfile.TemporaryDirectory(prefix="test-066l-nofiles-") as tmp:
+            sandbox = Path(tmp)
+            _copy_skill_sandbox(sandbox)
+            lock_data = json.loads((sandbox / "skills.lock.json").read_text(encoding="utf-8"))
             del lock_data["skills"]["tdd"]["files"]
-            (missing_files / "skills.lock.json").write_text(json.dumps(lock_data, indent=2) + "\n", encoding="utf-8")
-            errs = check_skills(missing_files)
+            (sandbox / "skills.lock.json").write_text(json.dumps(lock_data, indent=2) + "\n", encoding="utf-8")
+            errs = check_skills(sandbox)
             self.assertTrue(any("tdd" in err and "files" in err for err in errs), errs)
 
-            symlinked = base / "symlinked-dir"
-            symlinked.mkdir()
-            _copy_skill_sandbox(symlinked)
+    def test_skl01_rejects_symlinked_skill_directory(self) -> None:
+        """@task-066l hardening: symlinked skill directory fails SKL-01."""
+        with tempfile.TemporaryDirectory(prefix="test-066l-symlink-") as tmp:
+            base = Path(tmp)
+            sandbox = base / "sandbox"
+            sandbox.mkdir()
+            _copy_skill_sandbox(sandbox)
             outside = base / "outside-tdd"
-            shutil.move(str(symlinked / ".agents" / "skills" / "tdd"), str(outside))
-            os.symlink(str(outside), symlinked / ".agents" / "skills" / "tdd")
-            errs = check_skills(symlinked)
+            shutil.move(str(sandbox / ".agents" / "skills" / "tdd"), str(outside))
+            os.symlink(str(outside), sandbox / ".agents" / "skills" / "tdd")
+            errs = check_skills(sandbox)
             self.assertTrue(any("tdd" in err and "symlink" in err for err in errs), errs)
 
-            mode_drift = base / "mode-drift"
-            mode_drift.mkdir()
-            _copy_skill_sandbox(mode_drift)
-            script = mode_drift / ".agents" / "skills" / "simplicity-and-reuse" / "scripts" / "inspect_diff.py"
+    def test_skl01_rejects_file_mode_drift(self) -> None:
+        """@task-066l hardening: dropping executable bit on inspect_diff.py fails SKL-01."""
+        with tempfile.TemporaryDirectory(prefix="test-066l-mode-") as tmp:
+            sandbox = Path(tmp)
+            _copy_skill_sandbox(sandbox)
+            script = sandbox / ".agents" / "skills" / "simplicity-and-reuse" / "scripts" / "inspect_diff.py"
             os.chmod(script, script.stat().st_mode & ~(stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH))
-            errs = check_skills(mode_drift)
+            errs = check_skills(sandbox)
             self.assertTrue(
                 any("simplicity-and-reuse" in err and "scripts/inspect_diff.py" in err and "mode" in err for err in errs),
                 errs,
