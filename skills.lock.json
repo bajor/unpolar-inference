@@ -2,24 +2,81 @@
   "schema_version": 1,
   "source": {
     "repository": "https://github.com/bajor/skills",
-    "commit": "4fbd45cf0393898b627000fbf38b43a919e3b1a0"
+    "commit": "3eb58a32bdc836b8926422f46aec9f24bedf7afe"
   },
   "destination": ".agents/skills",
   "harness_links": {
     ".claude/skills": "../.agents/skills"
   },
   "skills": {
+    "apple-build-verify": {
+      "tree_sha256": "f7ccd116e4e26160d5f5e74f0d98e38dce9416510153259d46e638658bb75379",
+      "files": {
+        "LICENSE": "df17aae89ce4705d0a6e5f7b46eeea3b9023967ecad948f8779b47039eb55a8b",
+        "SKILL.md": "513a7cb03959c775d7fdb2979bbb674f495906c0198d3f36846a6536717f47b7"
+      }
+    },
+    "apple-debug": {
+      "tree_sha256": "d2b2f82e260674c532639c82a6f51adc717691b97a6ebefe786b5e40d2f70f3d",
+      "files": {
+        "LICENSE": "df17aae89ce4705d0a6e5f7b46eeea3b9023967ecad948f8779b47039eb55a8b",
+        "SKILL.md": "1be870f1c4c9ae4889fcb4066d6372764bf18daad186674d4114029a90a925f3",
+        "references/concurrency-triage.md": "552edce1de6604f9117257551165aad7af29dbe091ac43effab1692d6a08c737",
+        "references/debugging-workflow.md": "aebbadd0be9e3372d216042b12197adf5e272a57e8b5ca44a51864d8d7fb9e7a"
+      }
+    },
+    "apple-performance": {
+      "tree_sha256": "1030abfcda41d18dc452562f65d910435b502778b1625f7f20c7fa9723b379bc",
+      "files": {
+        "LICENSE": "df17aae89ce4705d0a6e5f7b46eeea3b9023967ecad948f8779b47039eb55a8b",
+        "SKILL.md": "003ba4dd5982ef42ec0744dd9228989661d8b61b69c56585469882eabcda4029",
+        "references/profiling-workflow.md": "e8824c747c32650cd7a804fd2ba7d7ceeee8b7c0f7bfbe931efc86f2f895f2fe"
+      }
+    },
+    "apple-smoke-test": {
+      "tree_sha256": "27d72de9889a3b57dd1c32f38cad56ab017803f2f1163786ec21f157c7d748b0",
+      "files": {
+        "LICENSE": "df17aae89ce4705d0a6e5f7b46eeea3b9023967ecad948f8779b47039eb55a8b",
+        "SKILL.md": "5f8130ec64fe687d2275a92b2361bb4141991a9096b31b62a5c9f4e86ca8cca6"
+      }
+    },
     "create-verification-skill": {
-      "tree_sha256": "132105af6c1d925f77ec8c73efdb15a3903d3b54aac9681bab692b21b3d92176"
+      "tree_sha256": "132105af6c1d925f77ec8c73efdb15a3903d3b54aac9681bab692b21b3d92176",
+      "files": {
+        "SKILL.md": "bba612e8b81a02df0f49e6f6911f3b543c8c7d9f1f3c13ae6c0e2d58cc8c3ad3",
+        "references/feature-map-example/README.md": "cb7bd782cf89968a4ba3d58a5151db837430db92d19a6f52a906973b77b516ba",
+        "references/feature-map-example/create-note.md": "644a44c74f35d38c2feb7cd05a0121fdebbb623e8dc376c185b565a581d1ccf7",
+        "references/feature-map-example/search.md": "6e87b9e7f2791a7776ba1bb83f371cd285c306c67f19d245cc4dd6ca3015c823"
+      }
     },
     "maintain-verification-skill": {
-      "tree_sha256": "e018d00f83407c67b12644e77e1876227b6f420bdb1aec6a136fc319022d6641"
+      "tree_sha256": "e018d00f83407c67b12644e77e1876227b6f420bdb1aec6a136fc319022d6641",
+      "files": {
+        "SKILL.md": "5943f7747da6aafcf5c1063c988e725c97e415866f5c7746279012f35cb49815"
+      }
+    },
+    "simplicity-and-reuse": {
+      "tree_sha256": "2723cd9d3a0064a5202b2300c26048def0068e62ac9a5232279a679760731885",
+      "files": {
+        "SKILL.md": "10f7a560ee2c1424e15da045c716925a97b5a1cd2d17376fbf4a27f8750872d4",
+        "features/README.md": "d8db803d5b53a732431447e3471bad0737bffb16d8079b624b83a447a24149a5",
+        "features/indirection-and-layers.md": "c8c1730d72077991b14345b47ab1d11a00c76dda9fbfb948688b19dbd7b7b296",
+        "features/readability-and-types.md": "19d3507d012edf3538a7c2ad6b77171ce03e25635203e5502cbdfd6770a40d9a",
+        "features/reuse-and-dry.md": "7d38e5b54803d993dc8bf69387e79538581761ae7e5d1e6f77e811ca5cbdccf1",
+        "scripts/inspect_diff.py": "f6d0f37bc03fc4e522c08a47a9b610169adf66efe9e832bec37635c4562fe756"
+      }
     },
     "tdd": {
-      "tree_sha256": "789603258b4be4298522051ee950709e2aecb9a80e645d97eacf333a02e1ef5b"
+      "tree_sha256": "789603258b4be4298522051ee950709e2aecb9a80e645d97eacf333a02e1ef5b",
+      "files": {
+        "SKILL.md": "eeb868e2dfebee528d730a67d7b17498fac4bb85dec2e38bc5c5176aca4d5d2f"
+      }
     },
     "test-unit-review": {
-      "tree_sha256": "e2b97df5c28bc8fdd6eccc9011ee45a4d67f45285881b532816d2a3d3b78064f"
+      "tree_sha256": "e2b97df5c28bc8fdd6eccc9011ee45a4d67f45285881b532816d2a3d3b78064f",
+      "files": {
+        "SKILL.md": "73b8e2f8ab081f9ec040f7c5704aa68c68f9ab8823708d04e520473db48f2b53"
+      }
     }
   }
 }

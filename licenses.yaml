@@ -65,6 +65,15 @@ inputs:
     status: approved
     uses: [create-verification-skill, maintain-verification-skill, tdd]
     notices: [LICENSES/pstack-MIT.txt]
+  - id: dimillian-skills
+    kind: skill
+    scope: inference
+    source: https://github.com/Dimillian/Skills
+    revision: 05ba982bfeb0d77d3c97d4542b0ee15034d05f84
+    license: MIT
+    status: approved
+    uses: [apple-build-verify, apple-debug, apple-smoke-test, apple-performance]
+    notices: [LICENSES/dimillian-skills-MIT.txt]
   - id: basal-2.0-mini
     kind: model
     scope: inference
