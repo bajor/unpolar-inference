@@ -21,6 +21,19 @@ ALLOWED_SKILL_REPOS = frozenset(
     }
 )
 SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
+SHA64_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def compute_file_sha256s(directory: Path) -> dict[str, str]:
+    """Compute sorted relative-path -> SHA-256 hex digests for all non-symlink files."""
+    files = sorted(
+        (path for path in directory.rglob("*") if path.is_file() and not path.is_symlink()),
+        key=lambda item: item.relative_to(directory).as_posix(),
+    )
+    return {
+        file_path.relative_to(directory).as_posix(): hashlib.sha256(file_path.read_bytes()).hexdigest()
+        for file_path in files
+    }
 
 
 def compute_tree_sha256(directory: Path) -> str:
@@ -72,6 +85,41 @@ def _check_harness_links(root: Path, links: dict[str, Any]) -> list[str]:
                 f"SKL-01: harness link {link_rel} points to '{actual_target}', "
                 f"expected '{expected_target}'"
             )
+            continue
+        if not link_path.is_dir():
+            errors.append(
+                f"SKL-01: harness link {link_rel} -> '{actual_target}' is dangling"
+            )
+    return errors
+
+
+def _check_skill_files(
+    dest_rel: str,
+    skill_name: str,
+    skill_dir: Path,
+    expected_files: Any,
+) -> list[str]:
+    if not isinstance(expected_files, dict) or not expected_files:
+        return [f"SKL-01: skill '{skill_name}' lock entry 'files' must be a non-empty mapping"]
+    actual_files = compute_file_sha256s(skill_dir)
+    errors: list[str] = []
+    for rel in sorted(set(expected_files.keys()) | set(actual_files.keys())):
+        full_rel = f"{dest_rel}/{skill_name}/{rel}"
+        exp_sha = expected_files.get(rel)
+        act_sha = actual_files.get(rel)
+        if exp_sha is None:
+            errors.append(f"SKL-01: skill '{skill_name}' has unexpected file '{full_rel}'")
+        elif not isinstance(exp_sha, str) or not SHA64_RE.match(exp_sha):
+            errors.append(
+                f"SKL-01: skill '{skill_name}' file '{full_rel}' has invalid lock sha256 '{exp_sha}'"
+            )
+        elif act_sha is None:
+            errors.append(f"SKL-01: skill '{skill_name}' missing locked file '{full_rel}'")
+        elif act_sha != exp_sha:
+            errors.append(
+                f"SKL-01: skill '{skill_name}' file '{full_rel}' drifted "
+                f"(expected {exp_sha}, got {act_sha})"
+            )
     return errors
 
 
@@ -90,9 +138,9 @@ def check_skills(root: Path) -> list[str]:
         errors.append(
             f"SKL-01: skills.lock.json source.repository '{repo_url}' is not an allowed skills repo"
         )
-    if not SHA40_RE.match(commit):
+    if not SHA40_RE.match(commit) or commit == "0" * 40:
         errors.append(
-            f"SKL-01: skills.lock.json source.commit '{commit}' must be a 40-char lowercase SHA"
+            f"SKL-01: skills.lock.json source.commit '{commit}' must be a valid 40-char lowercase SHA"
         )
 
     dest_rel = str(data.get("destination", ".agents/skills"))
@@ -110,6 +158,13 @@ def check_skills(root: Path) -> list[str]:
         if not (skill_dir / "SKILL.md").is_file():
             errors.append(f"SKL-01: locked skill '{skill_name}' missing {dest_rel}/{skill_name}/SKILL.md")
             continue
+        for symlink_path in sorted(p for p in skill_dir.rglob("*") if p.is_symlink()):
+            rel = symlink_path.relative_to(skill_dir).as_posix()
+            errors.append(
+                f"SKL-01: skill '{skill_name}' contains disallowed symlink '{dest_rel}/{skill_name}/{rel}'"
+            )
+        if isinstance(meta, dict) and "files" in meta:
+            errors.extend(_check_skill_files(dest_rel, skill_name, skill_dir, meta["files"]))
         expected_sha = meta.get("tree_sha256") if isinstance(meta, dict) else None
         actual_sha = compute_tree_sha256(skill_dir)
         if not isinstance(expected_sha, str) or actual_sha != expected_sha:
@@ -171,8 +226,13 @@ def sync_skills(root: Path, ref: str, source_override: str | None = None) -> lis
         return ["SKL-01: skills.lock.json has no skills to sync"]
 
     with tempfile.TemporaryDirectory(prefix="unpolar-skills-sync-") as tmp:
-        src_dir, resolved_sha = _checkout_skills_source(repo_url, ref, Path(tmp))
-        new_skills: dict[str, dict[str, str]] = {}
+        try:
+            src_dir, resolved_sha = _checkout_skills_source(repo_url, ref, Path(tmp))
+        except subprocess.CalledProcessError as exc:
+            stderr = (exc.stderr or b"").decode("utf-8", errors="replace").strip()
+            detail = f": {stderr}" if stderr else ""
+            return [f"SKL-01: failed to checkout '{ref}' from '{repo_url}'{detail}"]
+        new_skills: dict[str, dict[str, Any]] = {}
         for skill_name in sorted(skills.keys()):
             upstream_skill = src_dir / "skills" / skill_name
             if not upstream_skill.is_dir():
@@ -181,13 +241,18 @@ def sync_skills(root: Path, ref: str, source_override: str | None = None) -> lis
             if target_dir.exists():
                 shutil.rmtree(target_dir)
             shutil.copytree(upstream_skill, target_dir)
-            new_skills[skill_name] = {"tree_sha256": compute_tree_sha256(target_dir)}
+            new_skills[skill_name] = {
+                "tree_sha256": compute_tree_sha256(target_dir),
+                "files": compute_file_sha256s(target_dir),
+            }
 
-        pstack_license = src_dir / "LICENSES" / "pstack-MIT.txt"
-        if pstack_license.is_file():
+        upstream_licenses = src_dir / "LICENSES"
+        if upstream_licenses.is_dir():
             licenses_dir = root / "LICENSES"
             licenses_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(pstack_license, licenses_dir / "pstack-MIT.txt")
+            for notice_file in sorted(upstream_licenses.glob("*.txt")):
+                if notice_file.is_file():
+                    shutil.copy2(notice_file, licenses_dir / notice_file.name)
 
     data["source"]["commit"] = resolved_sha
     data["skills"] = new_skills
