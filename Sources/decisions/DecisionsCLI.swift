@@ -7,7 +7,9 @@ import ModelPreparation
 @main
 struct DecisionsCLI {
     private static let checkUsage =
-        "Usage: decisions check --profiles-yaml <path> | "
+        "Usage: decisions check --manifest <release.json> [--profile <ios-decision|macos-decision>] "
+        + "[--contract-dir <dir>] [--report <path>] | "
+        + "--profiles-yaml <path> | "
         + "--profile <ios-decision|macos-decision> --peak-bytes <bytes> "
         + "[--cache-bytes <bytes>] [--format json|markdown]"
 
@@ -37,6 +39,16 @@ struct DecisionsCLI {
                 return 2
             }
             return checkProfilesYAML(at: args[1])
+        }
+        if args.contains("--manifest") {
+            let outcome = ManifestReleaseChecker.run(arguments: args, usage: checkUsage)
+            if let stdout = outcome.stdout {
+                print(stdout)
+            }
+            if let stderr = outcome.stderr {
+                writeError(stderr)
+            }
+            return outcome.exitCode
         }
         let result = MemoryReportCommand.execute(arguments: args, usage: checkUsage)
         if let stdout = result.stdout {
@@ -69,5 +81,31 @@ struct DecisionsCLI {
 
     private static func writeError(_ message: String) {
         FileHandle.standardError.write(Data((message + "\n").utf8))
+    }
+}
+
+/// Strict JSON numeric helpers rejecting Darwin `NSNumber` bool/float coercion.
+enum StrictJSON {
+    static func isBool(_ number: NSNumber) -> Bool {
+        CFGetTypeID(number) == CFBooleanGetTypeID()
+    }
+
+    static func int(_ raw: Any?) -> Int? {
+        guard let num = raw as? NSNumber, !isBool(num), !CFNumberIsFloatType(num) else {
+            return nil
+        }
+        return num.intValue
+    }
+
+    static func uint64(_ raw: Any?) -> UInt64? {
+        guard
+            let num = raw as? NSNumber,
+            !isBool(num),
+            !CFNumberIsFloatType(num),
+            num.int64Value >= 0
+        else {
+            return nil
+        }
+        return num.uint64Value
     }
 }

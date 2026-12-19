@@ -13,6 +13,7 @@ from lib.arch_diagram import (
     render_repo_architecture_svg,
     write_architecture_diagram,
 )
+from lib.contract_checks import check_contract_package, check_contract_version
 from lib.governance_checks import check_hygiene, check_licenses, check_open_source
 from lib.policy_and_release import run_plan, run_policy_gate, run_tag_contract_version
 from lib.skills_lock import check_skills, sync_skills
@@ -90,6 +91,13 @@ def _build_parser() -> argparse.ArgumentParser:
     tag_cmd.add_argument("--push", action="store_true")
     tag_cmd.add_argument("--dry-run", action="store_true")
 
+    cv_cmd = sub.add_parser("check-contract-version")
+    cv_cmd.add_argument("--base", default=None)
+    cv_cmd.add_argument("--head", default="HEAD")
+    cv_cmd.add_argument("--staged", action="store_true")
+
+    sub.add_parser("check-contract-package")
+
     return parser
 
 
@@ -146,6 +154,8 @@ def main(argv: list[str] | None = None) -> int:
             *check_skills(root),
             *check_licenses(root),
             *check_open_source(root),
+            *check_contract_version(root, base=args.base, staged=args.staged),
+            *check_contract_package(root),
         ]
         return _print_result("check-fast-portable", all_errors)
     if args.command == "run-swift-tool":
@@ -179,6 +189,13 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(output, file=sys.stderr if code != 0 else sys.stdout)
         return code
+    if args.command == "check-contract-version":
+        return _print_result(
+            "check-contract-version",
+            check_contract_version(root, base=args.base, head=args.head, staged=args.staged),
+        )
+    if args.command == "check-contract-package":
+        return _print_result("check-contract-package", check_contract_package(root))
     return 1
 
 

@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "contract_version": 1,
+  "prompt_format": 2,
+  "readout": {
+    "kind": "code logits",
+    "option_codes": 255,
+    "prefill": "{\"answer\": \"",
+    "minimum_single_token_codes": ["A", "B", "C", "D", "E"]
+  },
+  "upstream_reference": {
+    "id": "basal-engine",
+    "source": "https://github.com/rkinas/basal",
+    "tag": "v2.8.1",
+    "revision": "50ce7997520b336e214d6f916aa3e0e4ed83cdc7",
+    "license": "Apache-2.0"
+  },
+  "fixtures_root": "fixtures/basal-format-2",
+  "status": "pending-067",
+  "fixture_sets": []
+}

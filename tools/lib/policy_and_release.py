@@ -15,6 +15,7 @@ REQUIRED_PROTECTED_PATTERNS = frozenset(
         "tools/**",
         "skills.lock.json",
         ".agents/skills/**",
+        "contract/**",
     }
 )
 SWIFT_TRIGGER_PATTERNS = (

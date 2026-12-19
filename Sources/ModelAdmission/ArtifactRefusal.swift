@@ -31,6 +31,48 @@ public enum ArtifactRefusalReason: Equatable, Hashable, Sendable {
     }
 }
 
+extension ArtifactRefusalReason: CustomStringConvertible {
+    public var description: String {
+        switch self {
+        case .artifactBytesOverCap(let profile, let actualBytes, let capBytes):
+            return "artifactBytesOverCap(profile: \(profile.rawValue), "
+                + "actualBytes: \(actualBytes), capBytes: \(capBytes))"
+        case .wrongProfile(let expected, let actual):
+            return "wrongProfile(expected: \(expected.rawValue), actual: \(actual))"
+        case .duplicateProfile(let profile):
+            return "duplicateProfile(profile: \(profile.rawValue))"
+        case .missingOrContradictingContractField(let field, let detail):
+            return "missingOrContradictingContractField(field: \(field), detail: \(detail))"
+        case .optionCodeNotSingleToken(let code, let detail):
+            return "optionCodeNotSingleToken(code: \(code), detail: \(detail))"
+        case .invalidCalibrationFormat(let detail):
+            return "invalidCalibrationFormat(detail: \(detail))"
+        case .categoryHeadForbidden(let name):
+            return "categoryHeadForbidden(name: \(name))"
+        case .bakedQuestionListForbidden(let count):
+            return "bakedQuestionListForbidden(count: \(count))"
+        case .ownPromptTextForbidden:
+            return "ownPromptTextForbidden"
+        case .unsupportedRuntime(let runtime):
+            return "unsupportedRuntime(runtime: \(runtime))"
+        case .runtimeEnvelopeMismatch(let expected, let actual):
+            return "runtimeEnvelopeMismatch(expected: \(expected), actual: \(actual))"
+        case .unregisteredBasalBase(let digest):
+            return "unregisteredBasalBase(digest: \(digest))"
+        case .invalidDerivationForProfile(let profile, let derivation):
+            return "invalidDerivationForProfile(profile: \(profile.rawValue), "
+                + "derivation: \(derivation.rawValue))"
+        case .missingDerivationLineage(let field):
+            return "missingDerivationLineage(field: \(field))"
+        case .trainingDatasetForbiddenOnDerivedOrIOS(let profile, let derivation):
+            return "trainingDatasetForbiddenOnDerivedOrIOS(profile: \(profile.rawValue), "
+                + "derivation: \(derivation.rawValue))"
+        case .mismatchedParentArchitecture(let expected, let actual):
+            return "mismatchedParentArchitecture(expected: \(expected), actual: \(actual))"
+        }
+    }
+}
+
 /// Summary returned when `ArtifactValidation` admits a model manifest without loading weights.
 public struct AdmittedArtifact: Equatable, Hashable, Sendable {
     public let releaseID: String
