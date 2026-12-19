@@ -35,21 +35,26 @@ on each floor device are frozen under `contract/`; afterwards the engine is
 compared with them. Without `llama_vocab`, Single Vocab Ownership holds by
 construction, and `TOK-02` keeps the rule for every build.
 
-**Amended on 2026-12-18 UTC by [ADR-0076](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0076-r2-engine-platforms-and-per-configuration-performance-matrix.md):**
+**Amended on 2026-12-18 UTC (extended 2026-12-19 UTC) by [ADR-0076](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0076-r2-engine-platforms-and-per-configuration-performance-matrix.md):**
 the engine is modular so it can later be built natively for platforms
 beyond Apple's (Windows, Android, Linux) and for many device classes, each
 from its own profile; a new platform adds a profile and, at most, an
 adapter over an existing kernel library, and never changes
 `unpolar-core`. R2 still ships the Apple app only. The supported engine
-configurations (profile, backend, tokenizer, model, device) and the device
-pool are listed in
+configurations (profile, backend, tokenizer, model, declared languages `en`/`pl`/…,
+device) and the device pool are listed in
 [`engine-perf-matrix.example.yaml`](https://github.com/bajor/unpolar-architecture/blob/main/docs/specs/engine-perf-matrix.example.yaml).
-Gate `PERF-13` measures every configuration with a device in the pool after
-each engine change in this repository, compares each only with its own
-baseline, and fails when any `required` configuration (owned devices)
-regresses; `optional` ones (an extra mobile device, rented pods) are
-reported, and `build-only` ones (no device yet) are reported as not
-measured. Card
+Gate `PERF-13` measures every `(configuration × language)` row with a device
+in the pool after each engine change in this repository using that
+configuration's tokenizer against its standalone profile/workload limits
+(`contract/profiles.yaml` `n_ctx`, mirrored `min_post_token_allowance`,
+`engine_peak_mib`, plus `engine-perf-matrix.yaml` `workload_limits`
+`storage_char_limit` and `item_latency_p95_max_ms` for decision profiles),
+compares each `(configuration × language)` row only with its own baseline,
+and fails when any `required` row regresses or breaches its config limits (so
+English never hides a Polish tokenizer/prefill regression); `optional` rows
+(an extra mobile device, rented pods) are reported per language, and
+`build-only` configurations (no device yet) are reported as not measured. Card
 [`PERF-R2-02`](https://github.com/bajor/unpolar-architecture/blob/main/docs/r2-delivery/tasks/PERF-R2-02-engine-configuration-performance-matrix.md)
 adds `cargo xtask perf-matrix` and the local `engine-perf-matrix` skill
 before `ENG-05`.
@@ -144,6 +149,47 @@ in the
 delivered by card
 [`ENG-03`](https://github.com/bajor/unpolar-architecture/blob/main/docs/r2-delivery/tasks/ENG-03-independent-tokenizer-and-deterministic-checks.md)
 item 4.
+
+### 2.2 Why tokenizer choice per language drives character capacity, prefill latency, and answer agreement
+
+The model reads **tokens**, not characters, while posts arrive in a fixed
+character/byte window (`storage_char_limit: 1,200`, `item_text_byte_cap: 2,400 B`).
+How the chosen tokenizer splits a given language therefore directly governs
+three engine properties:
+
+1. **How many characters fit inside `n_ctx`:** higher token-per-character
+   inflation consumes `n_ctx` faster and reduces usable post characters. On
+   the 1,200-character Polish post derived from
+   [M-2026-12-09 table 2.2](https://github.com/bajor/unpolar-architecture/blob/main/docs/measurements/2026-12-09-review-measurements/index.md)
+   (`evidence/33-7-real-diacritics.json`) **[verified]**, full
+   `basal-omni-pico` (248,320 tokens) needs **374 tokens**, whereas
+   global-rank `pico-t` (40,000 tokens) needs **551 tokens** (`1.47x`,
+   leaving 123 of 1,024 tokens with the 350-token Polish 5-answer filter),
+   while the equivalent English post + filter takes **452 tokens**.
+   Unsupported scripts inflate severely (Ukrainian `4.7–4.8x`, Chinese
+   `5.1–5.2x` in [M-2026-11-26](https://github.com/bajor/unpolar-architecture/blob/main/docs/measurements/2026-11-26-33-7-prompt-fit/index.md)
+   **[verified]**), collapsing usable character capacity.
+2. **State prefill latency:** every state token passes through all transformer
+   and recurrent layers during prefill (`item_ms = state_prefill(S) + N × c`).
+   More tokens for the same character-length post mean a longer prefill: in
+   [M-2026-11-24 `REPORT.md`](https://github.com/bajor/unpolar-architecture/blob/main/docs/measurements/2026-11-24-decision-runtime-spike/REPORT.md)
+   (section 7, floor iPad app process at `n_ubatch = 128`) **[verified]**,
+   142 state tokens took `279 ms` vs `1,318 ms` for 762 tokens
+   (**[assumption]** prefill cost scales roughly proportionally for 551
+   tokens; not measured separately at 551 tokens).
+3. **Answer agreement across devices/models:** when the same text splits into
+   different token pieces, calibrated probabilities shift even though
+   embedding row arithmetic is bit-identical on shared pieces. In
+   [M-2026-11-24](https://github.com/bajor/unpolar-architecture/blob/main/docs/measurements/2026-11-24-decision-runtime-spike/index.md)
+   **[verified]**, `0/10` Polish and `0/10` English prompts tokenized
+   identically between `pico-t` and `pico`, shifting calibrated probabilities
+   by up to **0.320** (Polish) and **0.384** (English).
+
+Accordingly, R2 pairs `TOK-02` clause 5 with per-`(configuration × language)`
+performance tests against each profile's standalone limits (`PERF-13` in
+`PERF-R2-02`: `state_prefill_p95_ms`, `item_latency_p95_ms`,
+`post_tokens_at_storage_char_limit`, `prompt_fit_headroom_tokens`,
+`post_token_allowance_headroom_tokens`, `model_load_ms`, `engine_peak_mib`).
 
 ## 3. Required R2 engine architecture adaptations (to design in `BYOM-01`)
 
