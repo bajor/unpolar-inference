@@ -81,7 +81,7 @@ def _create_sandbox(tmp_root: Path) -> None:
         dst = tmp_root / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)
-    for rel_dir in ("tools", "Sources", ".agents"):
+    for rel_dir in ("tools", "Sources", ".agents", "contract"):
         shutil.copytree(ROOT / rel_dir, tmp_root / rel_dir, symlinks=True)
     (tmp_root / ".claude").mkdir()
     os.symlink("../.agents/skills", tmp_root / ".claude" / "skills")

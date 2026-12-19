@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "contract_version": 1,
+  "derivation_recipe_digest_spec": {
+    "algorithm": "sha256",
+    "canonicalization": "RFC 8785",
+    "fields": [
+      "script_sha256",
+      "recipe_version",
+      "en_pl_quota_params",
+      "protected_tokens_sha256"
+    ]
+  },
+  "profiles": {
+    "macos-decision": {
+      "allowed_derivations": ["none"],
+      "required_min_os_keys": ["macos"],
+      "forbid_training_dataset": false,
+      "rules": {
+        "none": {
+          "require_fields": ["basal_base_sha256"],
+          "optional_fields": ["fused_adapter_sha256", "training_dataset_sha256", "measurement_record_sha256"],
+          "forbid_fields": ["derived_from", "derivation_recipe_sha256", "derivation_record_sha256"]
+        }
+      }
+    },
+    "ios-decision": {
+      "allowed_derivations": ["none", "trim", "student"],
+      "required_min_os_keys": ["ios", "ipados"],
+      "forbid_training_dataset": true,
+      "rules": {
+        "none": {
+          "require_fields": ["basal_base_sha256"],
+          "optional_fields": ["measurement_record_sha256"],
+          "forbid_fields": [
+            "fused_adapter_sha256",
+            "derived_from",
+            "derivation_recipe_sha256",
+            "derivation_record_sha256",
+            "training_dataset_sha256"
+          ]
+        },
+        "trim": {
+          "require_fields": [
+            "basal_base_sha256",
+            "derived_from",
+            "derivation_recipe_sha256",
+            "derivation_record_sha256"
+          ],
+          "optional_fields": ["fused_adapter_sha256", "measurement_record_sha256"],
+          "forbid_fields": ["training_dataset_sha256"]
+        },
+        "student": {
+          "require_fields": [
+            "basal_base_sha256",
+            "derived_from",
+            "derivation_recipe_sha256",
+            "derivation_record_sha256"
+          ],
+          "optional_fields": ["fused_adapter_sha256", "measurement_record_sha256"],
+          "forbid_fields": ["training_dataset_sha256"]
+        }
+      }
+    }
+  }
+}

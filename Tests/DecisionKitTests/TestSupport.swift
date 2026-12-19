@@ -3,6 +3,7 @@ import Testing
 
 extension Tag {
     @Tag static var task066: Self
+    @Tag static var task066a: Self
     @Tag static var task066c: Self
     @Tag static var task066m: Self
     @Tag static var taskM05: Self
@@ -164,6 +165,34 @@ enum RepositoryFixture {
         try run("/usr/bin/python3", arguments: ["tools/inference"] + arguments, in: directory)
     }
 
+    static func decisionsBinaryPath() throws -> String {
+        for bundle in Bundle.allBundles where bundle.bundlePath.hasSuffix(".xctest") {
+            let candidate = URL(fileURLWithPath: bundle.bundlePath)
+                .deletingLastPathComponent()
+                .appendingPathComponent("decisions").path
+            if FileManager.default.isExecutableFile(atPath: candidate) {
+                return candidate
+            }
+        }
+        let binPath = try run(
+            "/usr/bin/env",
+            arguments: ["swift", "build", "--show-bin-path"],
+            in: repoRoot
+        )
+        try #require(binPath.status == 0, "\(binPath.combinedOutput)")
+        let dir = binPath.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        let executable = URL(fileURLWithPath: dir).appendingPathComponent("decisions").path
+        if !FileManager.default.isExecutableFile(atPath: executable) {
+            let build = try run(
+                "/usr/bin/env",
+                arguments: ["swift", "build", "--product", "decisions"],
+                in: repoRoot
+            )
+            try #require(build.status == 0, "\(build.combinedOutput)")
+        }
+        return executable
+    }
+
     static func writeAndStage(
         _ relativePath: String,
         content: String,
@@ -210,7 +239,7 @@ enum RepositoryFixture {
         try body(tempRoot)
     }
 
-    private static func copyWorkingTree(from source: URL, to destination: URL) throws {
+    static func copyWorkingTree(from source: URL, to destination: URL) throws {
         let excluded: Set<String> = [".git", ".build", ".swiftpm", "build", "DerivedData"]
         let items = try FileManager.default.contentsOfDirectory(
             at: source,

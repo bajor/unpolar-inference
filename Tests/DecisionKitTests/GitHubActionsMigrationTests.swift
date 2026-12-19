@@ -81,7 +81,8 @@ struct PolicyGateCase: Sendable, CustomTestStringConvertible {
                 + "  - .github/CODEOWNERS\n"
                 + "  - tools/**\n"
                 + "  - skills.lock.json\n"
-                + "  - .agents/skills/**\n",
+                + "  - .agents/skills/**\n"
+                + "  - contract/**\n",
             requiresApproval: "true"
         ),
     ]

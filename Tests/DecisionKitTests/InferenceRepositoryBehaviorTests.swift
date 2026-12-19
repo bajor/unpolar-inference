@@ -176,14 +176,7 @@ struct ContractTaggingBehaviorTests {
     func contractVersionRaiseTagsMajor() throws {
         try RepositoryFixture.withDisposableRepo { repo in
             let tagArgs = ["tag-contract-version", "--base", "HEAD~1", "--head", "HEAD"]
-            try RepositoryFixture.commitFile(
-                "contract/VERSION",
-                content: "1\n",
-                message: "Initial contract v1",
-                in: repo
-            )
-            let firstTag = try RepositoryFixture.runInference(tagArgs, in: repo)
-            #expect(firstTag.status == 0, "\(firstTag.combinedOutput)")
+            try seedInitialContractV1Tag(in: repo)
 
             try RepositoryFixture.commitFile(
                 "contract/VERSION",
@@ -195,6 +188,24 @@ struct ContractTaggingBehaviorTests {
             #expect(secondTag.status == 0, "\(secondTag.combinedOutput)")
             #expect(try RepositoryFixture.gitTags(in: repo) == ["v1.0.0", "v2.0.0"])
         }
+    }
+
+    private func seedInitialContractV1Tag(in repo: URL) throws {
+        let versionURL = repo.appendingPathComponent("contract/VERSION")
+        let existing = try? String(contentsOf: versionURL, encoding: .utf8)
+        if existing != "1\n" {
+            try RepositoryFixture.commitFile(
+                "contract/VERSION",
+                content: "1\n",
+                message: "Seed contract v1",
+                in: repo
+            )
+        }
+        let firstTag = try RepositoryFixture.runInference(
+            ["tag-contract-version", "--base", "HEAD~1", "--head", "HEAD"],
+            in: repo
+        )
+        try #require(firstTag.status == 0, "\(firstTag.combinedOutput)")
     }
 
     @Test("@task-066c B5 tagging workflow job depends only on local inference jobs")
@@ -239,14 +250,7 @@ struct ContractTaggingBehaviorTests {
     func multiCommitRebaseMergeStillTagsMajor() throws {
         try RepositoryFixture.withDisposableRepo { repo in
             let tagArgs = ["tag-contract-version", "--base", "HEAD~1", "--head", "HEAD"]
-            try RepositoryFixture.commitFile(
-                "contract/VERSION",
-                content: "1\n",
-                message: "Seed contract v1",
-                in: repo
-            )
-            let initialTag = try RepositoryFixture.runInference(tagArgs, in: repo)
-            try #require(initialTag.status == 0, "\(initialTag.combinedOutput)")
+            try seedInitialContractV1Tag(in: repo)
 
             try RepositoryFixture.commitFile(
                 "contract/VERSION",
@@ -273,14 +277,7 @@ struct ContractTaggingBehaviorTests {
     func docsOnlyMergeTagsNothing() throws {
         try RepositoryFixture.withDisposableRepo { repo in
             let tagArgs = ["tag-contract-version", "--base", "HEAD~1", "--head", "HEAD"]
-            try RepositoryFixture.commitFile(
-                "contract/VERSION",
-                content: "1\n",
-                message: "Seed contract v1",
-                in: repo
-            )
-            let initialTag = try RepositoryFixture.runInference(tagArgs, in: repo)
-            try #require(initialTag.status == 0, "\(initialTag.combinedOutput)")
+            try seedInitialContractV1Tag(in: repo)
 
             let readmeURL = repo.appendingPathComponent("README.md")
             let existing = try String(contentsOf: readmeURL, encoding: .utf8)
@@ -302,14 +299,7 @@ struct ContractTaggingBehaviorTests {
     func shallowCloneDocsOnlyMergeTagsNothing() throws {
         try RepositoryFixture.withDisposableRepo { originRepo in
             let tagArgs = ["tag-contract-version", "--base", "HEAD~1", "--head", "HEAD"]
-            try RepositoryFixture.commitFile(
-                "contract/VERSION",
-                content: "1\n",
-                message: "Seed contract v1",
-                in: originRepo
-            )
-            let initialTag = try RepositoryFixture.runInference(tagArgs, in: originRepo)
-            try #require(initialTag.status == 0, "\(initialTag.combinedOutput)")
+            try seedInitialContractV1Tag(in: originRepo)
 
             for step in 1...4 {
                 try RepositoryFixture.commitFile(
