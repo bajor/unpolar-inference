@@ -59,6 +59,24 @@ English never hides a Polish tokenizer/prefill regression); `optional` rows
 adds `cargo xtask perf-matrix` and the local `engine-perf-matrix` skill
 before `ENG-05`.
 
+**Amended on 2026-12-21 UTC by [ADR-0080](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0080-r2-static-arena-tcb-accounting-and-pragmatic-formal-verification.md):**
+the R2 Rust engine adopts **Static Arena execution** validated by pure
+`#![no_std]` `verify_plan` (zero `unsafe`), `BoundedArenaBackend` pointer
+binding in `crates/unpolar-ffi/src/arena_bind.rs`, and `TrackingSystemAlloc`
+over `std::alloc::System` enforcing `0 B` Rust heap allocation during
+`eval_item`. Deterministic Arena bytes (`certified_arena_mib`) are separated
+from calibrated OS, driver, and upstream `ggml` residuals in protected
+[`contract/hardware-tcb.yaml`](https://github.com/bajor/unpolar-architecture/blob/main/docs/specs/hardware-tcb.example.yaml),
+enforced by blocking gate **`TCB-01`** inside `PERF-11` and `PERF-13`
+(`measured_residual_mib = engine_peak_mib - certified_arena_mib <= total_tcb_mib`).
+Gate **`FORM-02`** runs `Kani` + `Miri` + a committed `cargo-fuzz` corpus over
+`verify_plan`, `BoundedArenaBackend`, `unpolar-ffi`, `.uvocab` v1 `mmap`
+parsing / `piece_hash_table` termination / `<= 16 MiB` streaming compiler, and
+GGUF `SEC-02` overflow checks (`<= 3 min` PR fast subset; `<= 20 min` full
+Nightly/release), while `FORM-01` adds `EngineSessionIsolation.tla` via
+`/statechart` (`FV-01`..`FV-03`, with local anti-drift skill
+`verify-engine-formal`). `ENG-05` waits for `FV-03` before removing `llama.cpp`.
+
 ## 1. Why `unpolar-inference` co-determines which models can be imported
 
 In R2 (`ADR-0071`), the decision engine must evolve from a `basal`-only runtime
