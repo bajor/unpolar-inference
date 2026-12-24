@@ -144,8 +144,8 @@ Key structural and packaging rules (`ADR-0074`, `ADR-0084`, `ADR-0085`):
 |---|---|---|
 | Model layer and forward graph | `llama_model` + `llama_context` + Swift `BasalRuntime` | Two-level Rust core (`unpolar-core` `ModelExecutor` + `unpolar-ggml-runtime`), zero `LlamaRuntime` / `_llama_model_` symbols (`BUILD-01`, `REL-01`) |
 | Forward graph efficiency | Full-vocab `lm_head` (`40k`/`248k` rows) on prefill and decode | `PrefillGraph` (0 `lm_head` ops) + `QuestionGraph` slicing `lm_head` to 2–5 option rows (~8,000x–50,000x smaller matvec, ~1.89 MiB saved on Mac) + 2-slot `HybridStateSlots` |
-| Tokenizer and vocab RAM | `llama_tokenize` (`14.02 MiB` `pico-t`) + separate `PromptFitPort` | One `unpolar-tokenizer` (`tok-bpe-bytelevel`, hand-written zero-alloc `qwen2` pre-tokenizer, `encode_ordinary` special-token ban) + 128 B header `.uvocab` v1 `mmap` (2-pass `<= 16 MiB` compiler) |
-| Hot-path allocation (`eval_item`) | Dynamic C++ buffers (fragmentation and RAM spike risk) | Two-domain Static Arena (Steady State + frozen `ggml_backend_sched_reserve` Compute Scratch) + integer `verify_plan` + per-thread `TrackingSystemAlloc` (fail-open in prod, strict in tests/`TCB-01`) + backend-aware `malloc_get_all_zones` / slope guard |
+| Tokenizer and vocab RAM | `llama_tokenize` (`14.02 MiB` `pico-t`) + separate `PromptFitPort` | One `unpolar-tokenizer` (`tok-bpe-bytelevel`, hand-written zero-alloc `qwen2` pre-tokenizer, `encode_ordinary` special-token ban) + 256 B header `.uvocab` v1 `mmap` (2-pass `<= 16 MiB` compiler) |
+| Hot-path allocation (`eval_item`) | Dynamic C++ buffers (fragmentation and RAM spike risk) | Two-domain Static Arena (Steady State + frozen `ggml_backend_sched_reserve` Compute Scratch) + integer `verify_plan` + TLS fail-open `TrackingSystemAlloc` (strict in tests/`TCB-01`) + backend-aware `malloc_get_all_zones` / slope `<= 0` guard |
 | State isolation, FFI & verification | `MODEL-05 <= 0.01` probs only | Raw option-logit + `071b` corpus parity + `EngineSession<E, Idle\|Prefilled\|Dirty>` + Swift 6 `~Copyable`/`actor` + parametric Kani + Miri + `ASan`/`UBSan`/`TSan` + BPE differential fuzzing + `EngineSessionIsolation.tla` |
 
 ## 3. Two-domain Static Arena, integer `verify_plan`, and `TCB-01`
@@ -174,18 +174,20 @@ TCB, floor for caps; zero float math in `verify_plan`, `ADR-0085`):
      `compute_arena_bytes`, and frozen (zero reallocations in `eval_item`).
 - **Safe Rust + backend-aware C/C++ hot-path guards:**
   - `TrackingSystemAlloc` (feature-gated `global-tracking-alloc`) tracks only
-    the active decode thread (`pthread_self()`). It hard-fails in tests/`bench/`/
-    `TCB-01` (`strict-alloc-audit`) and runs **true fail-open** in production
-    release builds (never returning `null_mut()` -> `SIGABRT`, incrementing a
+    the calling thread via a TLS hot-path depth counter (`#[thread_local]` /
+    `pthread_getspecific`). It hard-fails in tests/`bench/`/`TCB-01`
+    (`strict-alloc-audit`) and runs **true fail-open** in production release
+    builds (never returning `null_mut()` -> `SIGABRT`, incrementing a
     diagnostic counter instead).
   - OS-scoped `MemoryTelemetry` inspects all Darwin zones
     (`malloc_get_all_zones`) plus `ledger_phys_footprint` monotonic slope
     `<= 0` across iter `10..100..200`, with `@autoreleasepool` and separate
-    calibrated jitter caps on Metal vs CPU (calibrated in `ENG-01`/`ENG-05`).
+    calibrated jitter caps on CPU (`ENG-01`) vs Metal (`ENG-04`/`ENG-05`).
   - `contract/hardware-tcb.yaml` pins `calibrated_on: { device_model,
     os_version, os_build, ggml_tag }`, runs `TCB-01` on empty-cache `bench/`
     runs (`result_cache_bytes = 0`), tightens `allocator_slack_mib` to
-    measured + `<= 2.00 MiB`, and warns on stale slack (`> 5 MiB` iOS).
+    measured + `<= 2.00 MiB`, and warns on stale slack (`> 5 MiB` iOS /
+    `> 15 MiB` macOS).
 
 ## 4. Pragmatic Rust & Swift 6 type-level design (`ENG-02a`, `ADR-0085`)
 
@@ -198,7 +200,7 @@ Track A: End-to-end integer witness chain (0 unverified allocs)
                                                  |
                                             try_alloc()
                                                  v
-        [BoundArena] (owns plan; borrows &'a mut E + &HotPathProof)
+        [BoundArena] (owns plan; with_session(&mut E, &dyn HotPathHook))
              :
              v
 Track B: Poison-proof session typestate (PhantomData<S>, 0 B marker overhead)
@@ -223,8 +225,10 @@ Key type-level guarantees (`ENG-02a`, `ADR-0085`):
    tracks `active_lang: PromptLanguage` (re-prefilling `seq 0` on EN↔PL
    transitions) and `PrefixReuseStrategy` (`DualSlotCopy` in R2;
    `SingleSlotKvTruncate` slot for R3); mid-op errors/cancellations transition
-   to `Dirty`; `Drop` unconditionally clears/marks `Dirty` KV/GDN buffers;
-   `unpolar-ffi` mirrors this FSM + monotonic `generation_id`.
+   to `Dirty`; `EngineSession` wraps its state in `Option<SessionInner<'a, E>>`
+   so consuming transitions `.take()` cleanly without `E0509` or `unsafe`,
+   while `Drop` clears KV/GDN buffers on abnormal exit; `unpolar-ffi` mirrors
+   this FSM + monotonic `generation_id`.
 3. **No cross-crate sealed-trait trap:** sibling workspace crates implement
    `ModelExecutor` and `TokenizerEngine` cleanly, guarded by Cargo features,
    `compile_error!` target guards, and `DEP-01`.
@@ -244,17 +248,19 @@ Key type-level guarantees (`ENG-02a`, `ADR-0085`):
   `Kani` proofs (`N <= 8` intervals, `capacity <= 8` hash table with induction,
   30 min CI hang guard), `Miri` over pure slice cores (`UvocabView::from_bytes`),
   **`ASan` + `UBSan` + `TSan`** over `ggml-sys` + C++ shims + `unpolar-ffi` +
-  `DecisionKit`, 6–8 focused `trybuild` compile-fail tests on pinned
-  `rust-toolchain.toml`, committed 250k `cargo-fuzz` + BPE differential fuzzing
-  against Hugging Face / `llama_tokenize`, and `EngineSessionIsolation.tla`
+  `DecisionKit`, 8 core + 1 feature-gated `ios-decision` `trybuild`
+  compile-fail tests on pinned `rust-toolchain.toml`, committed 250k
+  `cargo-fuzz` + BPE differential fuzzing against Hugging Face /
+  `llama_tokenize`, and `EngineSessionIsolation.tla`
   (`PrefillChunk`, `EvalChunk`, `AbortToDirty`, `LangSwitchReprefill`,
   `SupersedeTimeout`, `Reload`) paired with stateful `proptest` refinement.
 - **Cutover parity (`ENG-05` + `ENG-05b`):** freezes BOTH calibrated
-  probabilities AND raw pre-temperature option logits + top-16 logits across
-  `DEC-01`, `n_ubatch`/`n_batch` boundaries (`63/64/65/511/512/513`), `1/3/9`
-  questions + EN↔PL switches, and the `071b` 200–300 post PL+EN corpus (Flip
-  Rate `<= 0.5%`, `Delta ECE <= 0.005`), plus mandatory `078p` real-load Safari
-  tab-pressure re-qualification on the tightest admitted `>= 8 GB` mobile floor.
+  probabilities AND raw pre-temperature option logits (binding `max_abs_diff
+  <= 1e-2`) + top-16 logits across `DEC-01`, `n_ubatch`/`n_batch` boundaries
+  (`63/64/65/511/512/513`), `1/3/9` questions + EN↔PL switches, and the `071b`
+  200–300 post PL+EN corpus (Flip Rate `<= 0.5%`, `Delta ECE <= 0.005`), plus
+  mandatory `078p` real-load Safari tab-pressure re-qualification on the
+  tightest admitted `>= 8 GB` mobile floor.
 - **Predictable `PERF-13` (`PERF-R2-02`):** filters by `activation_release <=
   current_release`, runs on `main`/`perf/*`/`bump/*`/nightly/release/pre-`ENG-05`
   under `benchmark_protocol` (`warmup >= 3`, `measured >= 20`, 3 fresh
