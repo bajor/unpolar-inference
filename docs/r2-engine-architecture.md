@@ -36,7 +36,7 @@ Legend: --> call/data flow; : optional R3 whole-model backend (no ggml-sys).
 
 +---------------------------------------------------------------------------+
 | Apple App (Swift 6): InferencePort -> DecisionKit (~Copyable + actor)     |
-|   UnpolarEngine.xcframework (assemble-xcframework + SwiftPM linkerSettings|
+|   UnpolarEngine.xcframework (assemble-xcframework + SwiftPM link settings)|
 +-------------------------------------+-------------------------------------+
                                       | versioned extern "C" (panic=abort)
                                       v
@@ -50,7 +50,7 @@ Legend: --> call/data flow; : optional R3 whole-model backend (no ggml-sys).
                     v                     v                   v
 +----------------------+  +----------------------+  +-----------------------+
 | unpolar-core         |  | unpolar-admission    |  | unpolar-tokenizer     |
-| (#![no_std], forbid  |  | (#![no_std], forbid  |  | 128 B .uvocab v1 mmap |
+| (#![no_std], forbid  |  | (#![no_std], forbid  |  | 256 B .uvocab v1 mmap |
 | unsafe) ModelExecutor|  | unsafe) GGUF/MoE     |  | 1 vocab · 2-pass <=16M|
 | ModelFamily · Policy |  | AdmittedModel · TCB  |  | encode_ordinary (safe)|
 | verify_arena_layout  |  | verify_profile_policy|  | R2: tok-bpe-bytelevel |
@@ -120,17 +120,20 @@ Key structural and packaging rules (`ADR-0074`, `ADR-0084`, `ADR-0085`):
    `PosixFd { fd, offset, len }` for Android/sandboxes / `Win32Handle` /
    `MappedSlice`), separate `UnpolarTokenizer*` / `UnpolarEngine*` /
    `UnpolarSession*` handles, caller-owned error buffers (no shared static
-   buffer), and optional `const atomic_bool* cancel_flag` (`ggml_abort_callback`).
+   buffer), and optional `const uint8_t* cancel_flag` (read via
+   `AtomicU8::load(Ordering::Acquire)` inside `ggml_abort_callback` ->
+   `UNPOLAR_STATUS_CANCELLED`).
    Apple `PreparationStamp`, App Group, and XPC concepts stay strictly inside
    Swift `DecisionKit` / `platform-apple`, never entering Rust.
 6. **R2 / R3 / R4 delivery order (`ADR-0084`, `ADR-0085`):**
    - **R2 (Engine-first, before DSS June 2027, unblocked from `BYOM-01`):**
      start gates (`PERF-R2-01`, `POL-R2-01`, `CI-R2-01`, `DEAD-R2-01`,
-     `ARCH-SYNC-R2-01`; `ENG-01` decoupled from `DEAD-R2-01`/`ARCH-SYNC-R2-01`),
-     `ENG-01` -> `FV-01` -> `ENG-02` -> parallel `ENG-02a`/`FV-02`/`ENG-03` ->
-     `ENG-04` (GGUF loader + adapters) -> `ENG-04b` (Qwen3.5 hybrid graph +
-     sliced `lm_head` + `TelemetrySink`) -> `PERF-R2-02` -> `FV-03` + `ENG-06`
-     -> `ENG-05` -> `ENG-05b` (`unpolar` cutover), plus `O12`/`O14`/`O15` (with
+     `ARCH-SYNC-R2-01`; `ENG-01` decoupled from `DEAD-R2-01`/`ARCH-SYNC-R2-01`,
+     while `ENG-05` gates on both), `ENG-01` -> `FV-01` -> `ENG-02` ->
+     `ENG-02a` -> parallel `FV-02` / `ENG-03` -> `ENG-04` (GGUF loader +
+     adapters, after `FV-02`) -> `ENG-04b` (Qwen3.5 hybrid graph + sliced
+     `lm_head` + `TelemetrySink`) -> `PERF-R2-02` -> `FV-03` + `ENG-06` ->
+     `ENG-05` -> `ENG-05b` (`unpolar` cutover), plus `O12`/`O14`/`O15` (with
      `2027-03-01` cutoff on `llama.cpp`-only R1 experiments).
    - **R3 (BYOM, Core ML `ANE-01`, imported sites — gated by `BYOM-01` +
      `ENG-05`):** `BYOM-01`..`BYOM-06`, `077`, `FV-04`, `ANE-01`, optional
