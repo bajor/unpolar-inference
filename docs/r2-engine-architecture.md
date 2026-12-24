@@ -22,10 +22,11 @@ In R2a, `github.com/bajor/unpolar-inference` replaces `llama.cpp`'s model layer
 (`llama_model`, `llama_context`, `llama_vocab`, `llama_tokenize`, sampler) and
 Swift `BasalRuntime` with a `#![no_std]` + `alloc` Rust core built over
 existing `ggml` kernels (and an optional R2b Core ML / ANE adapter), keeping
-`DecisionKit`'s public Swift API (`DecisionEngine`, `InferencePort`) unchanged.
+`DecisionKit`'s public Swift API (`DecisionEngine`, `DecisionContract`,
+`ModelAdmission`) unchanged.
 
 ```text
-Legend: --> call/data flow; -- -> optional R2b adapter (zero ggml-sys dep).
+Legend: --> call/data flow; : optional R2b adapter (zero ggml-sys dep).
 
 +---------------------------------------------------------------------------+
 | Apple App (Swift 6): InferencePort -> DecisionKit (thin facade, same API) |
@@ -107,19 +108,24 @@ At model load, pure `#![no_std]` `verify_plan` checks non-overlapping live
 tensor intervals, alignment (`64 B` CPU / `16 KiB` GPU/page), checked `u64`
 arithmetic, and two explicit iOS thresholds (ADR-0080, ADR-0084):
 
-- **Hard reject:** `steady_arena + compute_arena + total_tcb + product_reserve > profile_cap_mib`
-  (`124.00 MiB` on `ios-decision`, `730.00 MiB` on `macos-decision`).
-- **Project-default stricter gate (`ios-decision`):** warning / stricter limit
-  `< 115.00 MiB` (`real_load_gate_mib`) for bundled project defaults (`pico-t`).
+- **Hard reject (`PlanReject::OverProfileCap`):** static plan total
+  `steady_arena + compute_arena + total_tcb + product_reserve > profile_cap_mib`
+  (`124.00 MiB` on `ios-decision`, `730.00 MiB` on `macos-decision`) for every
+  model.
+- **Project-default real-load gate (`ios-decision`, `real_load_gate_mib: 115.00 MiB`):**
+  static plan total `>= 115.00 MiB` fails with `PlanReject::OverRealLoadGate`
+  for project default models (`pico-t`) and emits a structured warning for
+  user-imported BYOM models.
 - **Tightened `allocator_slack_mib`:** `ENG-01` and `ENG-05` must cut
   `allocator_slack_mib` in `contract/hardware-tcb.yaml` from the legacy
   `13.00 MiB` (`12.78 MiB` with `llama.cpp`) down to the measured value + at
   most `2.00 MiB` margin.
 - **Rust + C/C++ hot-path guard:** `TrackingSystemAlloc` enforces `0 B` Rust
   heap allocations during `eval_item` (fail-open `UNPOLAR_ERR_OOM`), while
-  tests and `bench/` additionally enforce `malloc_zone_statistics` over the
-  default `libmalloc` zone and `ledger_phys_footprint` delta `<= 16 KiB`
-  between iteration 10 and iteration 100 of `eval_item`.
+  tests and `bench/` additionally enforce default `libmalloc` zone
+  `malloc_zone_statistics` `size_in_use` growth `<= 16 KiB` and
+  `ledger_phys_footprint` delta `<= 16 KiB` between iteration 10 and iteration
+  100 of `eval_item`.
 
 ## 4. Pragmatic Rust type-level design (`ENG-02a`, Alexander Granin)
 
@@ -128,19 +134,19 @@ session, and domain states unconstructable at compile time with zero runtime
 RAM or latency overhead (ADR-0084, `ENG-02a`):
 
 ```text
-Legend: --> linear ownership transition; -- -> borrow/reset constrained by type.
+Legend: --> linear ownership move; : borrow/reset constrained by type.
 
-Track A: Compile-time proof token for Static Arena (0 unverified allocations)
-[UnverifiedPlan] --verify_plan()--> [VerifiedPlan] --alloc_once()--> [BoundArena<'a>]
-  (GGUF + graph)                    (private ctor)                    (sole session input)
-                                                                            :
-        +------------------- borrows &'a mut BoundArena --------------------+
+Track A: Compile-time proof token for Static Arena (0 unverified allocs)
+[UnverifiedPlan] -verify_plan()-> [VerifiedPlan] -alloc_once()-> [BoundArena]
+ (GGUF + graph)                   (private ctor)                 (sole input)
+                                                                      :
+        +-------------- borrows &'a mut BoundArena -------------------+
         v
-Track B: Session-isolation typestate (PhantomData<S>, 0 B runtime overhead)
-[EngineSession<Idle>] --prefill(item)--> [EngineSession<Prefilled>] --eval_question()--> OptionProbs
-        ^                                          |
-        +---- reset_or_cancel(self) consumes ------+
-              (clears KV/GDN + drops HotPathGuard)
+Track B: Session-isolation typestate (PhantomData<S>, 0 B overhead)
+[Session<Idle>] -prefill(item)-> [Session<Prefilled>] -eval_q()-> OptionProbs
+        ^                                 |
+        +--- reset_or_cancel(self) -------+
+             (clears KV/GDN + drops HotPathGuard)
 ```
 
 Mandatory type constructs:
