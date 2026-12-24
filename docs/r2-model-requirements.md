@@ -4,13 +4,20 @@ status: Draft — R2 Pre-Implementation Blocker (BYOM-01)
 ---
 # R2 Multi-Model Engine Requirements and Design Prerequisite (`BYOM-01`)
 
-**[user requirement, 2026-12-11 UTC; design choice where marked]**
-**Hard pre-implementation blocker for R2:** no R2 multi-model engine
-implementation (`BYOM-02`..`BYOM-05`) may begin in this repository until this
-specification and the paired architecture specification in
+**[user requirement, 2026-12-11 UTC; amended 2026-12-24 by ADR-0084; design choice where marked]**
+**Hard pre-implementation blocker for R2b (BYOM, Core ML ANE, imported sites):**
+no R2b multi-model engine implementation (`BYOM-02`..`BYOM-06`, `ANE-01`) may
+begin in this repository until this specification and the paired architecture
+specification in
 [`unpolar-architecture` section 36](https://github.com/bajor/unpolar-architecture/blob/main/docs/36-custom-model-verification-and-import.md)
 are completed, approved by the owner (`BYOM-01`), and locked into `contract/`
 with a `MAJOR` bump to `contract/VERSION` (`MODEL-08`, `REL-02`).
+Per [ADR-0084](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0084-r2a-engine-first-type-design-and-hardening.md),
+**R2a engine-first work** (`ENG-01`..`ENG-06`, `ENG-02a`, `FV-01`..`FV-03`,
+`PERF-R2-02`, `ARCH-SYNC-R2-01`) is unblocked from `BYOM-01` and starts
+immediately after R1 releases; see
+[`docs/r2-engine-architecture.md`](r2-engine-architecture.md) (authoritative
+source of truth for the R2 engine architecture and diagrams).
 
 **R1 is strictly unchanged.** R1 (`ADR-0055`) remains `basal`-only
 (`BasalRuntime` format-2, `basal-omni-pico` on macOS, `pico-t` on iOS/iPadOS) with zero changes to the
@@ -69,13 +76,48 @@ from calibrated OS, driver, and upstream `ggml` residuals in protected
 [`contract/hardware-tcb.yaml`](https://github.com/bajor/unpolar-architecture/blob/main/docs/specs/hardware-tcb.example.yaml),
 enforced by blocking gate **`TCB-01`** inside `PERF-11` and `PERF-13`
 (`measured_residual_mib = engine_peak_mib - certified_arena_mib <= total_tcb_mib`).
-Gate **`FORM-02`** runs `Kani` + `Miri` + a committed `cargo-fuzz` corpus over
-`verify_plan`, `BoundedArenaBackend`, `unpolar-ffi`, `.uvocab` v1 `mmap`
+Gate **`FORM-02`** runs full `Kani` + `Miri` + `trybuild` compile-fail typestate
+tests + the committed `cargo-fuzz` corpus over dual-threshold `verify_plan`
+(`124`/`115 MiB`), `BoundedArenaBackend`, `unpolar-ffi`, `.uvocab` v1 `mmap`
 parsing / `piece_hash_table` termination / `<= 16 MiB` streaming compiler, and
-GGUF `SEC-02` overflow checks (`<= 3 min` PR fast subset; `<= 20 min` full
-Nightly/release), while `FORM-01` adds `EngineSessionIsolation.tla` via
-`/statechart` (`FV-01`..`FV-03`, with local anti-drift skill
-`verify-engine-formal`). `ENG-05` waits for `FV-03` before removing `llama.cpp`.
+GGUF `MODEL-06` overflow checks on PR Stage `B`, Nightly, and release
+(correctness-first CI, no artificial `<= 3 min` / `<= 20 min` throttling per
+[ADR-0084](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0084-r2a-engine-first-type-design-and-hardening.md)),
+while `FORM-01` adds `EngineSessionIsolation.tla` via `/statechart`
+(`FV-01`..`FV-03`, with local anti-drift skill `verify-engine-formal`).
+`TrackingSystemAlloc` is paired with default-zone `malloc_zone_statistics` and
+iteration 10..100 `ledger_phys_footprint` delta (`<= 16 KiB`) checks to cover
+C/C++ `libmalloc` calls inside `ggml` and Apple Accelerate (`ADR-0084`).
+`ENG-05` waits for `FV-03` before removing `llama.cpp`.
+
+**Amended on 2026-12-24 UTC by [ADR-0084](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0084-r2a-engine-first-type-design-and-hardening.md):**
+- **R2a / R2b split & `ENG-01` unblocked:** R2a (engine-first before DSS June
+  2027) starts immediately after R1 without waiting for `BYOM-01`; R2b (BYOM,
+  `ANE-01`, imported sites) waits for `BYOM-01` and starts after DSS 2027 (or
+  immediately if R2a finishes ahead of schedule).
+- **Mandatory pragmatic Rust type-level design (`ENG-02a`):** validated
+  newtypes (`Bytes`, `AlignedOffset`, `TokenId`, `SeqId`, `FiniteProb`,
+  `VerifiedSha256`), `UnverifiedPlan -> verify_plan -> VerifiedPlan ->
+  BoundArena<'a>`, `EngineSession<'a, Idle | Prefilled>` + RAII `HotPathGuard`,
+  and ADTs (`Provenance`, `Calibration`).
+- **Dual-threshold `verify_plan` & tightened `allocator_slack_mib`:** hard
+  reject above `124.00 MiB` plus warning / stricter limit `< 115.00 MiB` for
+  project defaults on `ios-decision`; `ENG-01`/`ENG-05` cut
+  `allocator_slack_mib` to measured + `<= 2.00 MiB`.
+- **Focused R2a scope & controlled `ggml.patches[]`:** R2a (`ENG-03`)
+  implements `tok-bpe-bytelevel` only (`tok-unigram-spm` and `tok-wordpiece`
+  defer to R2b/R3); full `windows-cuda` and `linux-cuda` builds move to R3
+  (`ENG-R3-01`; R2a checks portability via `cargo check --target
+  x86_64-unknown-linux-gnu`); `BUILD-01` permits explicit `POL-01`-protected
+  `ggml.patches[]` (`path`, `sha256`, `upstream_pr`).
+- **Enhanced `PERF-13` tracking & architecture sync (`ARCH-SYNC-R2-01`):**
+  dual-baseline slow-creep guard (`<= 5.0%` cumulative vs release/`ENG-05` +
+  reference delta vs R1 `B0`), 4-phase breakdown (`tokenize_ms`,
+  `rust_graph_and_bind_ms`, `ggml_compute_ms`, `state_copy_and_readout_ms`),
+  `ru_majflt`, `cold_to_warm_ratio`, and start-of-R2a skill
+  `verify-engine-arch-sync` (`ARCH-SYNC-01`) keeping
+  `unpolar-performance/src/silnik-r2.html` synced from
+  [`docs/r2-engine-architecture.md`](r2-engine-architecture.md).
 
 **Amended on 2026-12-24 UTC (Apple Accelerate `ggml-blas` in R2 & [ADR-0083](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0083-withdraw-deterministic-inference.md)):**
 - **Apple Accelerate `ggml-blas` stays enabled in R2 for speed:** all Apple
