@@ -5,8 +5,8 @@ status: Authoritative R2 Design (synchronized with unpolar-architecture ADR-0074
 # R2 Modular Rust Engine Architecture
 
 **Authoritative source of truth for the R2 engine architecture and diagrams
-([ADR-0084](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0084-r2a-engine-first-type-design-and-hardening.md)).**
-At the start of R2a, card `ARCH-SYNC-R2-01` adds the local pre-push skill
+([ADR-0084](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0084-r2-engine-first-type-design-and-hardening.md)).**
+At the start of R2, card `ARCH-SYNC-R2-01` adds the local pre-push skill
 `verify-engine-arch-sync` (gate `ARCH-SYNC-01`) in this repository to keep the
 public Polish explanation and diagrams in
 `github.com/bajor/unpolar-performance` (`src/silnik-r2.html`) synchronized with
@@ -18,15 +18,15 @@ This document specifies the R2 engine replacing `llama.cpp`'s model layer in
 
 ## 1. Layer topology and crate isolation
 
-In R2a, `github.com/bajor/unpolar-inference` replaces `llama.cpp`'s model layer
+In R2, `github.com/bajor/unpolar-inference` replaces `llama.cpp`'s model layer
 (`llama_model`, `llama_context`, `llama_vocab`, `llama_tokenize`, sampler) and
 Swift `BasalRuntime` with a `#![no_std]` + `alloc` Rust core built over
-existing `ggml` kernels (and an optional R2b Core ML / ANE adapter), keeping
+existing `ggml` kernels (and an optional R3 Core ML / ANE adapter), keeping
 `DecisionKit`'s public Swift API (`DecisionEngine`, `DecisionContract`,
 `ModelAdmission`) unchanged.
 
 ```text
-Legend: --> call/data flow; : optional R2b adapter (zero ggml-sys dep).
+Legend: --> call/data flow; : optional R3 adapter (zero ggml-sys dep).
 
 +---------------------------------------------------------------------------+
 | Apple App (Swift 6): InferencePort -> DecisionKit (thin facade, same API) |
@@ -38,24 +38,24 @@ Legend: --> call/data flow; : optional R2b adapter (zero ggml-sys dep).
 | crates/unpolar-ffi (thin unsafe shell)                                    |
 |   try_reserve · TrackingSystemAlloc · libmalloc check · BoundedArenaBind  |
 |   every C++ shim wrapped in try/catch -> UNPOLAR_ERR_OOM/BACKEND/UNKNOWN  |
-+-------------------+---------------------+---------------------------------+
++-------------------+---------------------+-------------------+-------------+
                     |                     |                   |
                     v                     v                   v
 +----------------------+  +----------------------+  +-----------------------+
 | unpolar-core         |  | unpolar-admission    |  | unpolar-tokenizer     |
 | (#![no_std] + alloc) |  | (#![no_std] + alloc) |  | .uvocab v1 mmap       |
 | qwen35 graph         |  | GGUF/MoE validator   |  | 1 vocab in RAM        |
-| verify_plan + types  |  | TOK-02, TCB, Prompt  |  | R2a: tok-bpe-bytelevel|
+| verify_plan + types  |  | TOK-02, TCB, Prompt  |  | R2: tok-bpe-bytelevel |
 +----------+-----------+  +----------------------+  +-----------------------+
            |
            +--------------------------------------------+
-           |                                            : (optional R2b)
+           |                                            : (optional R3)
            v                                            v
 +--------------------------------------------+  +---------------------------+
-| ONE crates/ggml-sys (Cargo features only)  |  | backend-coreml-ane (R2b)  |
+| ONE crates/ggml-sys (Cargo features only)  |  | backend-coreml-ane (R3)   |
 | features: cpu | accelerate | metal | cuda  |  | ANE-01, zero ggml-sys dep |
 | iOS: cpu+accel (Metal forbidden)           |  +---------------------------+
-| macOS: metal+cpu+accel · R3: cuda+cpu      |
+| macOS: metal+cpu+accel · R4: cuda+cpu      |
 +--------------------------------------------+
 ```
 
@@ -64,7 +64,7 @@ Key structural rules:
 1. **Single `crates/ggml-sys` crate:** profiles combining two `ggml` backends
    (such as `macos-decision` with Metal + CPU Accelerate BLAS) compile CMake
    `ggml` exactly once via Cargo features (`cpu`, `accelerate`, `metal`, and in
-   R3 `cuda`) so `ld64`/`lld` never hits duplicate `ggml_*` symbols.
+   R4 `cuda`) so `ld64`/`lld` never hits duplicate `ggml_*` symbols.
 2. **Apple Accelerate `ggml-blas` stays enabled:** `backend-ggml-cpu-accelerate`
    initializes both `ggml_backend_blas_init()` and `ggml_backend_cpu_init()`,
    wires them into `ggml_backend_sched` for ~2x CPU speedup on `floor-mobile`,
@@ -78,27 +78,27 @@ Key structural rules:
    `POL-01`-protected `ggml.patches[]` array in `engine-build-config.yaml`
    (each entry pinning `path`, `sha256`, and `upstream_pr`). Unlisted diffs
    fail `BUILD-01`.
-4. **R2a vs R2b vs R3 scope split (ADR-0084):**
-   - **R2a (Engine-first, before DSS June 2027, unblocked from `BYOM-01`):**
+4. **R2 vs R3 vs R4 scope split (ADR-0084):**
+   - **R2 (Engine-first, before DSS June 2027, unblocked from `BYOM-01`):**
      R2 start gates (`PERF-R2-01`, `POL-R2-01`, `CI-R2-01`, `DEAD-R2-01`,
      `ARCH-SYNC-R2-01`), `ENG-01`..`ENG-06`, `ENG-02a` (Rust type-level
      design), `ENG-03` (`tok-bpe-bytelevel` only), `ENG-04` (Apple builds +
      Linux `cargo check` portability), `FV-01`..`FV-03`, `PERF-R2-02`, and
      optimizations `O12`/`O14`/`O15`.
-   - **R2b (BYOM, Core ML `ANE-01`, imported sites — after DSS 2027, or
-     earlier if R2a finishes ahead of schedule; gated by `BYOM-01`):**
+   - **R3 (BYOM, Core ML `ANE-01`, imported sites — after DSS 2027, or
+     earlier if R2 finishes ahead of schedule; gated by `BYOM-01`):**
      `BYOM-01`..`BYOM-06`, `077`, `FV-04`, `ANE-01`, `tok-unigram-spm` /
      `tok-wordpiece` if needed by a BYOM model, and imported sites `080`..`082a`.
-   - **R3:** full `windows-cuda` and `linux-cuda` builds and CI CUDA runners
-     (`ENG-R3-01`) plus open model tuning (`L0`..`L5`, `D-01`..`D-02`).
+   - **R4:** full `windows-cuda` and `linux-cuda` builds and CI CUDA runners
+     (`ENG-R4-01`) plus open model tuning (`L0`..`L5`, `D-01`..`D-02`).
 
 ## 2. R1 vs R2 comparison
 
 | Area | R1 (`llama.cpp b12110`) | R2 target (after `ENG-05`) |
 |---|---|---|
 | Model layer and forward graph | `llama_model` + `llama_context` + Swift `BasalRuntime` | Own Rust core (`unpolar-core`), zero `llama_*` symbols in binaries (`BUILD-01`, `REL-01`) |
-| Compute kernels | `ggml` packaged inside `llama.cpp` XCFrameworks | Existing `ggml` kernels via one `crates/ggml-sys` (`ggml.patches[]` under `POL-01`) + optional R2b Core ML / ANE |
-| Tokenizer and vocab RAM | `llama_tokenize` in RAM (`14.02 MiB` for `pico-t`) + separate `PromptFitPort` counter | One `unpolar-tokenizer` (`tok-bpe-bytelevel` in R2a) + read-only `mmap` `.uvocab` v1 for UI, CLI, and inference (Single Vocab Ownership) |
+| Compute kernels | `ggml` packaged inside `llama.cpp` XCFrameworks | Existing `ggml` kernels via one `crates/ggml-sys` (`ggml.patches[]` under `POL-01`) + optional R3 Core ML / ANE |
+| Tokenizer and vocab RAM | `llama_tokenize` in RAM (`14.02 MiB` for `pico-t`) + separate `PromptFitPort` counter | One `unpolar-tokenizer` (`tok-bpe-bytelevel` in R2) + read-only `mmap` `.uvocab` v1 for UI, CLI, and inference (Single Vocab Ownership) |
 | Hot-path allocation (`eval_item`) | Dynamic C++ buffers (fragmentation and RAM spike risk) | Static Arena validated at load (dual-threshold `verify_plan`) + `0 B` Rust alloc (`TrackingSystemAlloc`) + C/C++ `libmalloc` & iter 10..100 delta (`<= 16 KiB`) guard |
 | State isolation & numerical validity | `MODEL-05 <= 0.01` | `MODEL-05 <= 0.01` against frozen `llama.cpp` fixtures + `EngineSession<Idle \| Prefilled>` + `EngineSessionIsolation.tla` (`FORM-01`; bit-exact `DEC-03` withdrawn by ADR-0083) |
 

@@ -23,29 +23,31 @@ Consumers resolve `DecisionKit` over public HTTPS directly from this repository 
 
 - Canonical HTTPS source: `https://github.com/bajor/unpolar-inference.git`
 
-## R2 Multi-Model & Modular Engine Roadmap (`BYOM-01`, `ADR-0071`, `ADR-0074`)
+## R2, R3 & R4 Modular Engine Roadmap (`ADR-0071`, `ADR-0074`, `ADR-0075`, `ADR-0084`)
 
 R1 runs only bundled `basal` defaults (`basal-omni-pico` on macOS, `pico-t` on
-iOS/iPadOS) on Swift 6 `DecisionKit` over `llama.cpp b12110`. In R2
-(`ADR-0071`, `ADR-0074`), `unpolar-inference` will evolve into a shared Rust
-core with compile-time-selectable pluggable backend adapters (Apple CPU/Accelerate,
-macOS Metal, Windows/Linux CUDA, `ANE-01` Core ML slot; existing kernels
-only, none of the project's own), an independent selectable tokenizer enforcing Single Vocab Ownership
-and 3-tier deterministic checks (`TOK-02`), and a declarative `cargo xtask`
-build configurator (`BUILD-01`), gated by the physical `floor-ipad` Rust memory
-spike (`ENG-01`), to run **any compliant user-imported model** that satisfies
-the joint requirements of `unpolar-performance`, this inference engine, and the
-host application. This Rust core is the project's own engine on existing
-kernels: R2 ships before the June 2027 talk and is its subject, and `ENG-05`
-removes llama.cpp and `BasalRuntime` in R2
-([ADR-0075](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0075-r2-before-the-talk-and-one-rust-engine.md)).
+iOS/iPadOS) on Swift 6 `DecisionKit` over `llama.cpp b12110`. Post-R1 delivery
+is split across three releases
+([ADR-0084](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0084-r2-engine-first-type-design-and-hardening.md)):
 
-- **Hard pre-implementation blocker (`BYOM-01`):** see
-  [docs/r2-model-requirements.md](docs/r2-model-requirements.md) for the
-  engine-determined model qualification criteria, modular Rust core / pluggable
-  backend / tokenizer requirements (`ENG-01`..`ENG-05`), and open design
-  questions that must be completed and owner-approved before any R2 engine
-  implementation starts.
+- **R2 (Engine-first, before DSS June 2027, unblocked from `BYOM-01`):**
+  evolves `unpolar-inference` into a shared Rust core with pragmatic type-level
+  design (`ENG-02a`), Static Arena + `TCB-01` + correctness-first `FORM-01`/`FORM-02`,
+  compile-time-selectable Apple CPU/Accelerate and macOS Metal adapters over
+  existing `ggml` kernels (`ggml.patches[]` under `POL-01`), independent
+  `tok-bpe-bytelevel` tokenizer enforcing Single Vocab Ownership (`TOK-02`),
+  and declarative `cargo xtask` build configurator (`BUILD-01`), gated by the
+  physical `floor-ipad` Rust memory spike (`ENG-01`). `ENG-05` removes
+  `llama.cpp` and `BasalRuntime` in R2
+  ([ADR-0075](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0075-r2-before-the-talk-and-one-rust-engine.md)).
+  See [docs/r2-engine-architecture.md](docs/r2-engine-architecture.md).
+- **R3 (BYOM & Core ML ANE, gated by `BYOM-01`):** adds **any compliant
+  user-imported dense model** (`BYOM-01`..`BYOM-06`, `ADR-0071`, `ADR-0082`)
+  and optional Core ML / ANE (`ANE-01`). See
+  [docs/r2-model-requirements.md](docs/r2-model-requirements.md) for the six
+  open R3 BYOM design questions that block R3 implementation.
+- **R4 (Full CUDA builds & open model tuning):** activates full
+  `windows-cuda`/`linux-cuda` engine builds and CI CUDA runners (`ENG-R4-01`).
 
 ## Commands
 
