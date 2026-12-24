@@ -1,19 +1,19 @@
 ---
 type: Engine Design Prerequisite
-status: Draft — R2 Pre-Implementation Blocker (BYOM-01)
+status: Draft — R3 Pre-Implementation Blocker (BYOM-01)
 ---
-# R2 Multi-Model Engine Requirements and Design Prerequisite (`BYOM-01`)
+# R3 Multi-Model (BYOM) Requirements and Design Prerequisite (`BYOM-01`)
 
 **[user requirement, 2026-12-11 UTC; amended 2026-12-24 by ADR-0084; design choice where marked]**
-**Hard pre-implementation blocker for R2b (BYOM, Core ML ANE, imported sites):**
-no R2b multi-model engine implementation (`BYOM-02`..`BYOM-06`, `ANE-01`) may
+**Hard pre-implementation blocker for R3 (BYOM, Core ML ANE, imported sites):**
+no R3 multi-model engine implementation (`BYOM-02`..`BYOM-06`, `ANE-01`) may
 begin in this repository until this specification and the paired architecture
 specification in
 [`unpolar-architecture` section 36](https://github.com/bajor/unpolar-architecture/blob/main/docs/36-custom-model-verification-and-import.md)
 are completed, approved by the owner (`BYOM-01`), and locked into `contract/`
 with a `MAJOR` bump to `contract/VERSION` (`MODEL-08`, `REL-02`).
-Per [ADR-0084](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0084-r2a-engine-first-type-design-and-hardening.md),
-**R2a engine-first work** (`ENG-01`..`ENG-06`, `ENG-02a`, `FV-01`..`FV-03`,
+Per [ADR-0084](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0084-r2-engine-first-type-design-and-hardening.md),
+**R2 engine-first work** (`ENG-01`..`ENG-06`, `ENG-02a`, `FV-01`..`FV-03`,
 `PERF-R2-02`, `ARCH-SYNC-R2-01`) is unblocked from `BYOM-01` and starts
 immediately after R1 releases; see
 [`docs/r2-engine-architecture.md`](r2-engine-architecture.md) (authoritative
@@ -82,7 +82,7 @@ tests + the committed `cargo-fuzz` corpus over dual-threshold `verify_plan`
 parsing / `piece_hash_table` termination / `<= 16 MiB` streaming compiler, and
 GGUF `MODEL-06` overflow checks on PR Stage `B`, Nightly, and release
 (correctness-first CI, no artificial `<= 3 min` / `<= 20 min` throttling per
-[ADR-0084](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0084-r2a-engine-first-type-design-and-hardening.md)),
+[ADR-0084](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0084-r2-engine-first-type-design-and-hardening.md)),
 while `FORM-01` adds `EngineSessionIsolation.tla` via `/statechart`
 (`FV-01`..`FV-03`, with local anti-drift skill `verify-engine-formal`).
 `TrackingSystemAlloc` is paired with default-zone `malloc_zone_statistics` and
@@ -90,11 +90,11 @@ iteration 10..100 `ledger_phys_footprint` delta (`<= 16 KiB`) checks to cover
 C/C++ `libmalloc` calls inside `ggml` and Apple Accelerate (`ADR-0084`).
 `ENG-05` waits for `FV-03` before removing `llama.cpp`.
 
-**Amended on 2026-12-24 UTC by [ADR-0084](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0084-r2a-engine-first-type-design-and-hardening.md):**
-- **R2a / R2b split & `ENG-01` unblocked:** R2a (engine-first before DSS June
-  2027) starts immediately after R1 without waiting for `BYOM-01`; R2b (BYOM,
+**Amended on 2026-12-24 UTC by [ADR-0084](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0084-r2-engine-first-type-design-and-hardening.md):**
+- **R2 / R3 / R4 split & `ENG-01` unblocked:** R2 (engine-first before DSS June
+  2027) starts immediately after R1 without waiting for `BYOM-01`; R3 (BYOM,
   `ANE-01`, imported sites) waits for `BYOM-01` and starts after DSS 2027 (or
-  immediately if R2a finishes ahead of schedule).
+  immediately if R2 finishes ahead of schedule).
 - **Mandatory pragmatic Rust type-level design (`ENG-02a`):** validated
   newtypes (`Bytes`, `AlignedOffset`, `TokenId`, `SeqId`, `FiniteProb`,
   `VerifiedSha256`), `UnverifiedPlan -> verify_plan -> VerifiedPlan ->
@@ -104,17 +104,17 @@ C/C++ `libmalloc` calls inside `ggml` and Apple Accelerate (`ADR-0084`).
   reject above `124.00 MiB` plus warning / stricter limit `< 115.00 MiB` for
   project defaults on `ios-decision`; `ENG-01`/`ENG-05` cut
   `allocator_slack_mib` to measured + `<= 2.00 MiB`.
-- **Focused R2a scope & controlled `ggml.patches[]`:** R2a (`ENG-03`)
+- **Focused R2 scope & controlled `ggml.patches[]`:** R2 (`ENG-03`)
   implements `tok-bpe-bytelevel` only (`tok-unigram-spm` and `tok-wordpiece`
-  defer to R2b/R3); full `windows-cuda` and `linux-cuda` builds move to R3
-  (`ENG-R3-01`; R2a checks portability via `cargo check --target
+  defer to R3/R4); full `windows-cuda` and `linux-cuda` builds move to R4
+  (`ENG-R4-01`; R2 checks portability via `cargo check --target
   x86_64-unknown-linux-gnu`); `BUILD-01` permits explicit `POL-01`-protected
   `ggml.patches[]` (`path`, `sha256`, `upstream_pr`).
 - **Enhanced `PERF-13` tracking & architecture sync (`ARCH-SYNC-R2-01`):**
   dual-baseline slow-creep guard (`<= 5.0%` cumulative vs release/`ENG-05` +
   reference delta vs R1 `B0`), 4-phase breakdown (`tokenize_ms`,
   `rust_graph_and_bind_ms`, `ggml_compute_ms`, `state_copy_and_readout_ms`),
-  `ru_majflt`, `cold_to_warm_ratio`, and start-of-R2a skill
+  `ru_majflt`, `cold_to_warm_ratio`, and start-of-R2 skill
   `verify-engine-arch-sync` (`ARCH-SYNC-01`) keeping
   `unpolar-performance/src/silnik-r2.html` synced from
   [`docs/r2-engine-architecture.md`](r2-engine-architecture.md).
@@ -145,10 +145,11 @@ C/C++ `libmalloc` calls inside `ggml` and Apple Accelerate (`ADR-0084`).
 
 ## 1. Why `unpolar-inference` co-determines which models can be imported
 
-In R2 (`ADR-0071`), the decision engine must evolve from a `basal`-only runtime
-into a general on-device decision engine capable of executing **any compliant
-user-imported model** independently on iOS/iPadOS (`ios-decision`) and macOS
-(`macos-decision`).
+In R3 (`ADR-0071`, `ADR-0084`), building on the R2 Rust engine (`ADR-0074`,
+`ADR-0075`), the decision engine evolves from a bundled-defaults runtime into a
+general on-device decision engine capable of executing **any compliant
+user-imported dense model** independently on iOS/iPadOS (`ios-decision`) and
+macOS (`macos-decision`).
 
 Which models are eligible for import is **not determined solely by platform
 performance budgets or host-app rules**. Admission is jointly determined by
@@ -188,22 +189,23 @@ performance budgets or host-app rules**. Admission is jointly determined by
    atomic `ModelTuple` swap/rollback, and fail-open governor behavior.
 
 Because `unpolar-inference` owns the compiled runtime and `DecisionKit`
-contract, **adapting the engine for R2 directly determines which non-basal
-model families, quantizations, and prompt protocols users can import**.
+contract, **adapting the R2 Rust engine for R3 BYOM directly determines which
+non-basal dense model families, quantizations, and prompt protocols users can
+import**.
 
 ## 2. Engine-determined model requirements (`unpolar-inference` authority)
 
-Every model admitted by `DecisionKit` in R2 — whether `basal`-derived or
-third-party — must satisfy all engine invariants below in addition to
+Every model admitted by `DecisionKit` from R3 onward — whether `basal`-derived
+or third-party dense — must satisfy all engine invariants below in addition to
 `unpolar-performance` platform budgets:
 
 | # | Engine requirement area | iOS / iPadOS (`ios-decision`) | macOS (`macos-decision`) | Enforcement / gate |
 |---|---|---|---|---|
 | 1 | **Format, architecture & GGML operator allowlist** | GGUF format read by the Rust core; an architecture family whose forward graph `unpolar-core` builds, and every tensor operator in the profile adapter's compiled ggml-op allowlist (no custom ops, no runtime plugins, zero executable code per App Review 2.5.2) | Same compiled-op allowlist verified against the `backend-ggml-metal` and `backend-ggml-cpu` builds of the profile (R1: the `LlamaRuntime` and `LlamaReference` XCFrameworks, removed by `ENG-05`) | `ModelAdmission` static GGUF header parser (`BYOM-02`), `PERF-08` |
 | 2 | **Quantization & zero-copy `mmap` compatibility** | Artifact `<= 572 MiB`. Read-only `mmap` mandatory; `mlock` **forbidden**; CPU weight repacking **forbidden** (no ggml `CPU_REPACK` buffer type; R1 sets `use_extra_bufts = false` — repacking raised post-load footprint to `562.7 MiB` vs `16.8 MiB` in M-2026-11-26 **[verified]**). Quantization type must run natively under Accelerate BLAS without repacking | Artifact `<= 858 MiB`. Read-only `mmap`, no `mlock`, no `CPU_REPACK` (`761.88 MiB` copy measured in M-2026-11-11 **[verified]**), no-copy Metal host buffers; quantization must be supported on Apple Silicon Metal | `ModelAdmission` + `contract/profiles.yaml`, `MODEL-01/02/03`, `PERF-08` |
-| 3 | **Backend build envelope, configurator & memory ceiling** | Built via declarative `engine-build-config.yaml` (`BUILD-01`): `backend-ggml-cpu-accelerate` (`crates/backend-ggml-cpu` + `crates/ggml-sys` features `cpu` + `accelerate`: `GGML_METAL=OFF`, `GGML_BLAS=ON`, `GGML_BLAS_VENDOR=Apple`, wiring both `ggml_backend_blas_init()` and `ggml_backend_cpu_init()` into `ggml_backend_sched` and freeing both cleanly on unload; verified via `nm` defined (`T`) `required_symbols: [ggml_backend_blas_init]` on static `.a` slices and unstripped test-linked images and `otool -L` `required_links: [Accelerate]` on linked Mach-O images; optional R2 `backend-coreml-ane`), never linking Metal/CUDA/`.metallib` on iOS (Metal adds `70.6–72.5 MiB` even at `n_gpu_layers = 0` **[verified, M-2026-11-24]**). Rust iOS embedded profile (`TrackingSystemAlloc` over `std::alloc::System`, zero `tokio`/`rayon`/`jemalloc`/`mimalloc`, zero JSON DOM, `deny(unwrap/expect/panic)` + `try_reserve`), gated by physical `floor-ipad` spike `ENG-01` (`delta_peak_mib <= +2.0 MiB` pre-dedup; target `<= 0 MiB` with Single Vocab Ownership). Total handler dirty footprint `<= 124 MiB` (`< 115 MiB` real-load gate `078p`; `68.9%` of measured `180.00 MiB` Jetsam limit **[verified, M-2026-11-11, ADR-0072]**), leaving governor headroom (`>= 34 MiB` / `>= 20 MiB` **[design choice]**) | Built via declarative `engine-build-config.yaml` (`BUILD-01`): `backend-ggml-metal` (`GGML_METAL=ON`, all layers on GPU in persistent XPC service, `<= 730 MiB` cap, bounded Metal residency for 8 GB Macs) plus `backend-ggml-cpu-accelerate` and `macos-cpu-ref` CPU+Accelerate reference (registering `Metal` + `BLAS` + `CPU` in `macos-decision` and `BLAS` + `CPU` in `macos-cpu-ref`, verified via `nm` defined (`T`) `required_symbols: [ggml_backend_blas_init]` on static `.a` slices and unstripped test-linked images and `otool -L` `required_links: [Accelerate]` on linked Mach-O images); non-Apple targets (`windows-cuda`, `linux-cuda`) defer full CUDA builds to **R3** (`ENG-R3-01`, `ADR-0084`), while R2a checks core portability via `cargo check --target x86_64-unknown-linux-gnu` (`ADR-0074`, `ADR-0084`) | `cargo xtask check-config` & `verify-artifact` (`BUILD-01`), `ENG-01`, `OnDeviceQualificationProbe` (`BYOM-03`), `PERF-01`, `PERF-03`, `PERF-08`, `PERF-11` |
-| 4 | **Single-sequence decode, context (`n_ctx`), independent tokenizer & Single Vocab Ownership** | `sequences_per_decode = 1`, `n_outputs_max >= n_seq_max`, bounded `n_ubatch`. Context fit: `rendered template + filter + prefill <= n_ctx - 600`, checked for every tokenizer in every configuration ([2.1](#21-prompt-fit-is-a-property-of-each-tokenizer)) (`min_post_token_allowance >= 600` active-tokenizer tokens over `storage_char_limit: 1,200` / `item_text_byte_cap: 2,400 B`). Independent Rust tokenizer (R2a implements `tok-bpe-bytelevel` only; `tok-unigram-spm` and `tok-wordpiece` defer to R2b/R3 behind `TokenizerEngine`, `ADR-0084`) enforces **Single Vocab Ownership** (canonical `.uvocab` v1 read-only `mmap` binary index compiled from GGUF/`tokenizer.json` by a `<= 16 MiB` bounded-RAM streaming compiler in `ModelPreparation`/`decisions qualify`, never JSON DOM in `.appex`; the Rust tokenizer owns the only vocabulary and R2 holds no `llama_vocab`, so the vocabulary RAM measured in R1 (`14.02 MiB` `pico-t` / `68.7 MiB` `pico` **[verified, M-2026-11-24]**) is never doubled **[design choice, ADR-0075]**) and passes **3-tier deterministic model-tokenizer verification** (`TOK-02`: Tier 1 structural/embedding-shape/pre-tokenizer/single-token codes; Tier 2 canonical SHA-256 binding; Tier 3 golden-vector + semantic sanity probe) | Same single-sequence decode, `n_ctx - 600` context-fit invariants (`PromptFitPort`), Single Vocab Ownership, `.uvocab` v1 streaming compilation, and 3-tier deterministic tokenizer compatibility checks (`TOK-01`, `TOK-02`, `ADR-0074`). Supported scripts/languages declared explicitly in bundle manifest | `unpolar-tokenizer` + `unpolar-admission`, `PromptFitPort`, `TOK-01`, `TOK-02`, `BUDGET-04` |
-| 5 | **Declarative decision semantics & numerical validity** | Zero free-text generation and zero baked-in questions or category heads (`DEC-02`). Must conform to a **declarative decision protocol** (`basal-format-2` or a generalized R2 declarative prompt + single-token option-logit adapter) producing a finite probability vector over 2–5 user answers summing to `1.0` (zero `NaN`/`Inf`; `MODEL-05`). Optional temperature calibration (`T = 1.0` + *Uncalibrated* warning if absent) | Identical declarative decision protocol, numerical invariants, and calibration semantics across platforms | `DecisionContract` + `ModelAdmission` + probe fixture suite (`BYOM-02`/`BYOM-03`), `DEC-01`, `DEC-02`, `MODEL-05` |
+| 3 | **Backend build envelope, configurator & memory ceiling** | Built via declarative `engine-build-config.yaml` (`BUILD-01`): `backend-ggml-cpu-accelerate` (`crates/backend-ggml-cpu` + `crates/ggml-sys` features `cpu` + `accelerate`: `GGML_METAL=OFF`, `GGML_BLAS=ON`, `GGML_BLAS_VENDOR=Apple`, wiring both `ggml_backend_blas_init()` and `ggml_backend_cpu_init()` into `ggml_backend_sched` and freeing both cleanly on unload; verified via `nm` defined (`T`) `required_symbols: [ggml_backend_blas_init]` on static `.a` slices and unstripped test-linked images and `otool -L` `required_links: [Accelerate]` on linked Mach-O images; optional R3 `backend-coreml-ane`), never linking Metal/CUDA/`.metallib` on iOS (Metal adds `70.6–72.5 MiB` even at `n_gpu_layers = 0` **[verified, M-2026-11-24]**). Rust iOS embedded profile (`TrackingSystemAlloc` over `std::alloc::System`, zero `tokio`/`rayon`/`jemalloc`/`mimalloc`, zero JSON DOM, `deny(unwrap/expect/panic)` + `try_reserve`), gated by physical `floor-ipad` spike `ENG-01` (`delta_peak_mib <= +2.0 MiB` pre-dedup; target `<= 0 MiB` with Single Vocab Ownership). Total handler dirty footprint `<= 124 MiB` (`< 115 MiB` real-load gate `078p`; `68.9%` of measured `180.00 MiB` Jetsam limit **[verified, M-2026-11-11, ADR-0072]**), leaving governor headroom (`>= 34 MiB` / `>= 20 MiB` **[design choice]**) | Built via declarative `engine-build-config.yaml` (`BUILD-01`): `backend-ggml-metal` (`GGML_METAL=ON`, all layers on GPU in persistent XPC service, `<= 730 MiB` cap, bounded Metal residency for 8 GB Macs) plus `backend-ggml-cpu-accelerate` and `macos-cpu-ref` CPU+Accelerate reference (registering `Metal` + `BLAS` + `CPU` in `macos-decision` and `BLAS` + `CPU` in `macos-cpu-ref`, verified via `nm` defined (`T`) `required_symbols: [ggml_backend_blas_init]` on static `.a` slices and unstripped test-linked images and `otool -L` `required_links: [Accelerate]` on linked Mach-O images); non-Apple targets (`windows-cuda`, `linux-cuda`) defer full CUDA builds to **R4** (`ENG-R4-01`, `ADR-0084`), while R2 checks core portability via `cargo check --target x86_64-unknown-linux-gnu` (`ADR-0074`, `ADR-0084`) | `cargo xtask check-config` & `verify-artifact` (`BUILD-01`), `ENG-01`, `OnDeviceQualificationProbe` (`BYOM-03`), `PERF-01`, `PERF-03`, `PERF-08`, `PERF-11` |
+| 4 | **Single-sequence decode, context (`n_ctx`), independent tokenizer & Single Vocab Ownership** | `sequences_per_decode = 1`, `n_outputs_max >= n_seq_max`, bounded `n_ubatch`. Context fit: `rendered template + filter + prefill <= n_ctx - 600`, checked for every tokenizer in every configuration ([2.1](#21-prompt-fit-is-a-property-of-each-tokenizer)) (`min_post_token_allowance >= 600` active-tokenizer tokens over `storage_char_limit: 1,200` / `item_text_byte_cap: 2,400 B`). Independent Rust tokenizer (R2 implements `tok-bpe-bytelevel` only; `tok-unigram-spm` and `tok-wordpiece` defer to R3/R4 behind `TokenizerEngine`, `ADR-0084`) enforces **Single Vocab Ownership** (canonical `.uvocab` v1 read-only `mmap` binary index compiled from GGUF/`tokenizer.json` by a `<= 16 MiB` bounded-RAM streaming compiler in `ModelPreparation`/`decisions qualify`, never JSON DOM in `.appex`; the Rust tokenizer owns the only vocabulary and R2 holds no `llama_vocab`, so the vocabulary RAM measured in R1 (`14.02 MiB` `pico-t` / `68.7 MiB` `pico` **[verified, M-2026-11-24]**) is never doubled **[design choice, ADR-0075]**) and passes **3-tier deterministic model-tokenizer verification** (`TOK-02`: Tier 1 structural/embedding-shape/pre-tokenizer/single-token codes; Tier 2 canonical SHA-256 binding; Tier 3 golden-vector + semantic sanity probe) | Same single-sequence decode, `n_ctx - 600` context-fit invariants (`PromptFitPort`), Single Vocab Ownership, `.uvocab` v1 streaming compilation, and 3-tier deterministic tokenizer compatibility checks (`TOK-01`, `TOK-02`, `ADR-0074`). Supported scripts/languages declared explicitly in bundle manifest | `unpolar-tokenizer` + `unpolar-admission`, `PromptFitPort`, `TOK-01`, `TOK-02`, `BUDGET-04` |
+| 5 | **Declarative decision semantics & numerical validity** | Zero free-text generation and zero baked-in questions or category heads (`DEC-02`). Must conform to a **declarative decision protocol** (`basal-format-2` or a generalized R3 declarative prompt + single-token option-logit adapter) producing a finite probability vector over 2–5 user answers summing to `1.0` (zero `NaN`/`Inf`; `MODEL-05`). Optional temperature calibration (`T = 1.0` + *Uncalibrated* warning if absent) | Identical declarative decision protocol, numerical invariants, and calibration semantics across platforms | `DecisionContract` + `ModelAdmission` + probe fixture suite (`BYOM-02`/`BYOM-03`), `DEC-01`, `DEC-02`, `MODEL-05` |
 | 6 | **Latency, cold load, state reuse & clean unload** | Per-item p95 `<= 5,000 ms` at up to 3 questions; cold load `< 15,000 ms`; declared state-reuse capability (`sequence_copy` / KV prefix reuse / none); clean context unload `<= 20 MiB` post-free fragmentation **[design choice, ADR-0064, ADR-0072]** vs `5.70 MiB` baseline **[verified, M-2026-12-09]** | Per-item p95 `<= 5,000 ms` at up to 9 questions; cold load `< 15,000 ms` (including first-run Metal shader compile); clean unload and fail-open governor compliance | `OnDeviceQualificationProbe`, `PERF-02`, `PERF-10` |
 | 7 | **Integrity, session isolation & pure-core isolation** | Cross-item KV/GDN state isolation and cancel safety (`EngineSessionIsolation.tla`, `FORM-01`, `FV-03`; bit-identical repeated inference `DEC-03` is withdrawn by [ADR-0083](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0083-withdraw-deterministic-inference.md)). SHA-256 digest validation, bounded archive extraction, flat `extern "C"` FFI (`try/catch` C++ wrappers + fallible Rust OOM), and pure `DecisionContract` / `ModelAdmission` / `#![no_std]` + `alloc` `unpolar-core` + `unpolar-admission` (`PURE-01` extended to Rust in `verify_inference_contract.py` / `source_checks.py` in `ENG-02`: zero IO, clocks, randomness, or `llama` imports) | Same session isolation, digest/archive bounds, `extern "C"` FFI safety, and `PURE-01` pure-core separation | `PURE-01`, `MODEL-03`, `MODEL-06`, `FORM-01`, `FORM-02` |
 
@@ -275,10 +277,11 @@ performance tests against each profile's standalone limits (`PERF-13` in
 `post_tokens_at_storage_char_limit`, `prompt_fit_headroom_tokens`,
 `post_token_allowance_headroom_tokens`, `model_load_ms`, `engine_peak_mib`).
 
-## 3. Required R2 engine architecture adaptations (to design in `BYOM-01`)
+## 3. Required R2/R3 engine architecture adaptations (R3 BYOM designed in `BYOM-01`)
 
-Adapting `unpolar-inference` from R1 (`basal`-only) to R2 (multi-model BYOM)
-requires designing the following changes before writing R2 code:
+Adapting `unpolar-inference` from R1 (`basal`-only on `llama.cpp`) through R2
+(own Rust engine, unblocked from `BYOM-01`) to R3 (multi-model BYOM, gated by
+`BYOM-01`) uses the following layered architecture:
 
 ```text
 Legend: --> data/control flow; [ ] pure module (PURE-01); ( ) effectful module.
@@ -295,8 +298,8 @@ Legend: --> data/control flow; [ ] pure module (PURE-01); ( ) effectful module.
 (Pluggable Backend Adapters — ONE crates/ggml-sys + independent ANE slot)
   - backend-ggml-cpu      (ggml-sys: cpu/accelerate; iOS .appex & CPU ref)
   - backend-ggml-metal    (ggml-sys: metal; macOS XPC only; forbidden iOS)
-  - backend-ggml-cuda     (ggml-sys: cuda; Windows / Linux GPU)
-  - backend-coreml-ane    (independent R2 ANE-01 MLState slot, no ggml-sys)
+  - backend-ggml-cuda     (ggml-sys: cuda; R4 Windows / Linux GPU)
+  - backend-coreml-ane    (independent R3 ANE-01 MLState slot, no ggml-sys)
        |
        +--> (decisions qualify <bundle>)   offline host CLI (macOS/Linux/Win)
        +--> (OnDeviceQualificationProbe)   crash-safe on-device probe
@@ -322,14 +325,14 @@ Key engine design invariants to preserve during adaptation:
   gives model authors fast static/host feedback, but only on-device probing in
   `DecisionKit` can admit a model for activation.
 
-## 4. Open R2b BYOM design questions blocking R2b implementation (`BYOM-01`)
+## 4. Open R3 BYOM design questions blocking R3 implementation (`BYOM-01`)
 
-Per [ADR-0084](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0084-r2a-engine-first-type-design-and-hardening.md),
-R2a engine-first cards (`ENG-01`..`ENG-06`, `ENG-02a`, `FV-01`..`FV-03`,
+Per [ADR-0084](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0084-r2-engine-first-type-design-and-hardening.md),
+R2 engine-first cards (`ENG-01`..`ENG-06`, `ENG-02a`, `FV-01`..`FV-03`,
 `PERF-R2-02`, `ARCH-SYNC-R2-01`) own the core engine design decisions directly
 (see [`docs/r2-engine-architecture.md`](r2-engine-architecture.md)) and do not
-wait for `BYOM-01`. No R2b BYOM implementation card (`BYOM-02`..`BYOM-06`,
-`ANE-01`) may start until the owner approves concrete answers to the six R2b
+wait for `BYOM-01`. No R3 BYOM implementation card (`BYOM-02`..`BYOM-06`,
+`ANE-01`) may start until the owner approves concrete answers to the six R3
 BYOM items below (paired with `unpolar-architecture` section 36.4):
 
 1. **Decoupling `DecisionEngine` from `BasalRuntime` format-2:** exact
@@ -345,17 +348,17 @@ BYOM items below (paired with `unpolar-architecture` section 36.4):
    both iOS Accelerate BLAS and macOS Metal, and how the matrix updates on
    ggml bumps.
 3. **`contract/VERSION` v2+ MAJOR bump and backward compatibility:** exact
-   versioning rules so R1 `basal` bundles and R2 general custom bundles coexist
+   versioning rules so R1/R2 `basal` bundles and R3 general custom bundles coexist
    cleanly without breaking R1 tests or `DEC-01` goldens.
 4. **Custom-model `PreparationStamp` semantics:** how `ModelPreparation`
    records qualification/preparation state for user-imported bundles while
    keeping the 5-field `PreparationStamp` invariant (`MODEL-03`, no OS build or
    app build number).
-5. **Admitted R2 runtime scope:** which architecture families beyond
-   `qwen35` the Rust core implements in R2, since each needs a forward graph
-   in the core (`ADR-0075`), and whether R2 also admits user models through
-   `backend-coreml-ane` (`ANE-01`), with its own envelope, engine ledger and
-   device checks.
+5. **Admitted R3 runtime scope:** which dense architecture families beyond
+   `qwen35` the Rust core implements in R3, since each needs a forward graph
+   in the core (`ADR-0075`, `ADR-0082`), and whether R3 also admits user models
+   through `backend-coreml-ane` (`ANE-01`), with its own envelope, engine
+   ledger and device checks.
 6. **State-reuse heterogeneity and latency policy:** exact handling in
    `DecisionEngine` and `OnDeviceQualificationProbe` for architectures whose
    state the Rust core cannot copy per question (pure attention vs hybrid
@@ -384,13 +387,13 @@ BYOM items below (paired with `unpolar-architecture` section 36.4):
    `cargo xtask` `BUILD-01` pre-/post-build verification checks, and owner
    sign-off on the physical `floor-ipad` `ENG-01` memory spike before `ENG-02`.
 
-## 5. Prerequisite exit criteria (`BYOM-01` for R2b)
+## 5. Prerequisite exit criteria (`BYOM-01` for R3)
 
-This R2b BYOM prerequisite closes only when:
+This R3 BYOM prerequisite closes only when:
 
-1. All six R2b BYOM design areas in section 4 (plus item 7 closed by ADR-0083;
-   R2a engine-core workspace/type-level/Static Arena decisions live in
-   [`docs/r2-engine-architecture.md`](r2-engine-architecture.md) and R2a cards
+1. All six R3 BYOM design areas in section 4 (plus item 7 closed by ADR-0083;
+   R2 engine-core workspace/type-level/Static Arena decisions live in
+   [`docs/r2-engine-architecture.md`](r2-engine-architecture.md) and R2 cards
    `ENG-01`..`ENG-06`, `ENG-02a`, `FV-01`..`FV-03` per ADR-0084) have
    owner-approved designs recorded both here and in `unpolar-architecture`
    (`docs/36` and `docs/specs/`).

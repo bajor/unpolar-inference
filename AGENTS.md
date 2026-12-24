@@ -4,8 +4,8 @@ This repository is the decision engine for iOS and macOS (architecture
 sections 30.2 to 30.6, ADR-0037): the Swift package `DecisionKit`, the
 versioned model import contract in `contract/`, the `decisions` command for
 macOS and the device harness `bench/`. The app pins a tag of it in
-`Package.resolved`, and the training repository, once R2 creates it, pins one
-in `model-import.lock.json`; this repository depends on neither. It ships in
+`Package.resolved`, and the training repository, once R4 activates open model
+tuning, pins one in `model-import.lock.json`; this repository depends on neither. It ships in
 R1, and since ADR-0055 it also produces the iOS default `pico-t` with
 `decisions derive`. After R1 it runs the inference optimization program
 (`docs/34-inference-optimization.md` in `github.com/bajor/unpolar-architecture`,
@@ -33,11 +33,14 @@ same device (MODEL-05), each with its measurement record.
   (REQ-BASAL-MODELS): stock pico on Mac and its derived model on iPhone and
   iPad. A model or manifest with a category head, a fixed question list or
   prompt text of its own is refused (DEC-02), and a lineage that does not end
-  at a base in the basal register is refused (MODEL-03). For R2 multi-model
-  support beyond basal (ADR-0071, `REQ-USER-MODELS`), read
+  at a base in the basal register is refused (MODEL-03). For the R2 Rust engine
+  (unblocked from `BYOM-01`, `ADR-0084`), read
+  [`docs/r2-engine-architecture.md`](docs/r2-engine-architecture.md); for R3
+  multi-model BYOM support beyond basal (ADR-0071, `REQ-USER-MODELS`,
+  `ADR-0084`), read
   [`docs/r2-model-requirements.md`](docs/r2-model-requirements.md): completing
-  and approving `BYOM-01` is a hard pre-implementation blocker before any R2
-  engine adaptation begins.
+  and approving `BYOM-01` is a hard pre-implementation blocker before any R3
+  BYOM/ANE work begins.
 - `BasalRuntime` renders basal's prompt format 2 exactly as basal's own
   renderer does and reads the answer only from the option codes. Verify it
   against the basal engine with the vendored golden prompts and the unmodified
