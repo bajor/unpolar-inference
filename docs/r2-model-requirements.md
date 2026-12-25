@@ -342,8 +342,8 @@ Legend: --> data/control flow; [ ] pure module (PURE-01); ( ) effectful module.
 (crates/unpolar-ffi)  <-- thin versioned C ABI facade
        |
        +--> [unpolar-admission]  <-- contract/ v2+ (GGUF/dense/TOK-02/TCB)
-       +--> [unpolar-tokenizer]  <-- 256 B .uvocab v1 (<= 16 MiB compile, mmap)
-       +--> [unpolar-core]       <-- #![no_std]+alloc, verify_plan, ModelExecutor
+       +--> (unpolar-tokenizer)  <-- 256 B .uvocab v1 (<= 16 MiB, mmap RO)
+       +--> [unpolar-core]       <-- #![no_std], verify_plan, ModelExecutor
                  |
                  +--> (crates/unpolar-ggml-runtime)  <-- Static Arena + 2 graphs
                  |         |
