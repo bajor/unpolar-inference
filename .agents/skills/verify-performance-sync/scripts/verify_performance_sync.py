@@ -17,6 +17,15 @@ import sys
 from pathlib import Path, PurePosixPath
 from typing import Any, NamedTuple
 
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+from sync_manifest import (
+    check_manifest_links,
+    format_unsynced_error,
+    is_arch_watched_path,
+)
+
 REPO_KEY = "unpolar-inference"
 PERF_WATCHED_PATHS: tuple[str, ...] = (
     "contract/profiles.yaml",
@@ -322,7 +331,7 @@ def _is_watched_change(repo_root: Path, norm: str, diff_base: str | None) -> boo
         return _llama_license_pin_changed(repo_root=repo_root, base_ref=diff_base)
     if any(_pattern_matches(norm=norm, pattern=pattern) for pattern in PERF_WATCHED_PATHS):
         return True
-    return _is_llama_pin_or_flags_path(norm)
+    return is_arch_watched_path(norm) or _is_llama_pin_or_flags_path(norm)
 
 
 def _verify_commit_ancestry(repo_root: Path, src_commit: str, meta_path: Path) -> list[str]:
@@ -431,16 +440,7 @@ def detect_watched_changes(repo_root: Path, perf_root: Path) -> SyncState:
 
 
 def _format_unsynced_error(perf_root: Path, baseline_label: str, hits: list[str]) -> str:
-    joined = ", ".join(hits[:10])
-    suffix = f" (+{len(hits) - 10} more)" if len(hits) > 10 else ""
-    return (
-        f"{len(hits)} performance-related file(s) changed relative to "
-        f"{baseline_label} (`{perf_root}/data/meta.json`): {joined}{suffix}. "
-        "Update `unpolar-performance` using `.agents/skills/refresh-limits/SKILL.md` and "
-        "`data/progress.json` (updating `data/meta.json` `source_commits[\"unpolar-inference\"]` "
-        "after merging to `main`), run `make build && make check`, commit/push there, "
-        "then re-run `verify_performance_sync.py all`."
-    )
+    return format_unsynced_error(perf_root=perf_root, repo_key=REPO_KEY, baseline_label=baseline_label, hits=hits)
 
 
 def check_detect(
@@ -499,6 +499,7 @@ def check_links(
                 errors.append(
                     f"{perf_root.name}/src/{html_path.name}: broken unpolar-inference file link `{rel_target}`"
                 )
+    errors.extend(check_manifest_links(repo_root=repo_root, perf_root=perf_root, repo_key=REPO_KEY))
     return errors
 
 

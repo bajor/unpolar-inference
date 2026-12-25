@@ -21,7 +21,12 @@
   `bench/**`, `docs/measurements/**`, `licenses.yaml` only when the `llama-cpp`
   entry changes, and llama.cpp pin / build flag definitions outside `docs/`:
   `*.cmake`, `*.xcconfig`, `*.pin`, or `*.sh`/`*.json`/`*.yaml`/`*.yml`/`*.lock`
-  files naming `llama` together with `pin`/`flag`/`build`/`xcframework`/`version`).
+  files naming `llama` together with `pin`/`flag`/`build`/`xcframework`/`version`)
+  and `ARCH_WATCHED_PATHS` (`docs/r2-engine-architecture.md`,
+  `docs/r2-model-requirements.md`, `docs/diagrams/architecture.svg`), reading
+  `../unpolar-performance/data/sync-manifest.json` to name the exact stale pages,
+  conceptual SVG diagrams, and sync skill (`sync-engine-architecture` /
+  `refresh-limits` -> `bro-visual-review` with `bro-model`).
   Explicitly excludes general `Sources/**`, `Tests/**`, `tools/tests/**`,
   `.agents/**`, `.claude/**`, and `Package.swift` so routine code PRs are not
   blocked on public `unpolar-performance` updates.

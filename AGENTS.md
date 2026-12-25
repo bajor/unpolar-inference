@@ -18,7 +18,7 @@ same device (MODEL-05), each with its measurement record.
 - **Zero Metal on iOS:** never set `GGML_METAL=ON`, link `Metal`, or embed `.metallib` in iOS/iPadOS build flags or XCFramework slices (`PERF-08`).
 - **Always bump `contract/VERSION`:** any change under `contract/**` or to `BasalRuntime` format-2 rules must increment `contract/VERSION` (`MODEL-08`, `REL-02`).
 - **Keep contract pure:** `DecisionContract` and `ModelAdmission` never import `llama`, `Metal`, clocks, randomness, or file/network IO (`PURE-01`).
-- **Zero consumer coupling:** never name or import `unpolar` or `unpolar-training` (`ADR-0052`).
+- **Zero consumer coupling:** never name or import `unpolar` or `unpolar-post-training` (formerly `unpolar-training`, `ADR-0052`, `ADR-0077`).
 - **Protect the 5-field `PreparationStamp` and `MMAP`:** never add `OS build` or `app build number` to `PreparationStamp`, and never enable `use_extra_bufts`, weight repacking, `mlock`, or multi-sequence `llama_decode` (`MODEL-03`, `PERF-08`).
 - **Zero weights in git & zero HF uploads in R1:** publish `pico-t` and XCFramework assets only to `github.com/bajor/unpolar-inference` (`HYG-01`, `ADR-0067`).
 - **Zero suppressions:** never commit `swiftlint:disable`, `# noqa`, `# type: ignore`, or `--no-verify` (`LINT-01`).
@@ -120,15 +120,18 @@ same device (MODEL-05), each with its measurement record.
     on `main`):
     **mandatory before every push** (and enforced automatically by
     `.githooks/pre-push` via `--branch-safe`, which runs strictly on `main`)
-    whenever any performance-related file
+    whenever any performance-related or engine-architecture file
     (`contract/VERSION`, `contract/profiles.yaml`, `bench/**`, `docs/measurements/**`,
-    or llama.cpp pin/build flags; excluding general `Sources/**`, `Tests/**`,
-    `tools/tests/**`, `.agents/**`, `.claude/**`, and `Package.swift` so routine
-    code PRs are not blocked on public `unpolar-performance` updates) changed — never pin unmerged feature-branch
+    `docs/r2-engine-architecture.md`, `docs/r2-model-requirements.md`,
+    `docs/diagrams/architecture.svg`, or llama.cpp pin/build flags; excluding
+    general `Sources/**`, `Tests/**`, `tools/tests/**`, `.agents/**`, `.claude/**`,
+    and `Package.swift` so routine code PRs are not blocked on public
+    `unpolar-performance` updates) changed — never pin unmerged feature-branch
     SHAs into `github.com/bajor/unpolar-performance`; update `unpolar-performance`
-    via `refresh-limits` / `data/progress.json` immediately after merging to
-    `main` and verify with strict `verify_performance_sync.py all` before pushing
-    `main`.
+    via `sync-engine-architecture` (for engine architecture/diagram changes)
+    and/or `refresh-limits` -> `bro-visual-review` (`bro-model` + monochrome SVG)
+    immediately after merging to `main` and verify with strict
+    `verify_performance_sync.py all` before pushing `main`.
   - `simplicity-and-reuse` (locked after `P00`) before opening a trail, and
     `test-unit-review` (`066c`) whenever adding or editing `@Test` suites.
   - `.agents/skills/architecture-diagram/SKILL.md`
