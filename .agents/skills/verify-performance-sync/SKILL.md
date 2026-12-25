@@ -1,6 +1,6 @@
 ---
 name: verify-performance-sync
-description: Verify before pushing github.com/bajor/unpolar-inference that github.com/bajor/unpolar-performance is synchronized with every performance-related inference change (contract/profiles.yaml, contract/VERSION, bench/**, docs/measurements/**, and llama.cpp pin or build flag definitions), and trigger refresh-limits or data/progress.json updates when out of sync. Use before every push, PR, or Entire trail change in github.com/bajor/unpolar-inference.
+description: Verify before pushing github.com/bajor/unpolar-inference that github.com/bajor/unpolar-performance is synchronized with every performance-related and engine-architecture inference change (contract/profiles.yaml, contract/VERSION, bench/**, docs/measurements/**, docs/r2-engine-architecture.md, docs/r2-model-requirements.md, docs/diagrams/architecture.svg, and llama.cpp pin or build flag definitions), and trigger sync-engine-architecture / refresh-limits -> bro-visual-review (bro-model + monochrome SVG) when out of sync. Use before every push, PR, or Entire trail change in github.com/bajor/unpolar-inference.
 ---
 
 # Verify performance sync (`unpolar-inference` -> `unpolar-performance`)
@@ -87,14 +87,18 @@ Follow the feature map under [features/README.md](features/README.md):
 
 **If `detect`, `links`, or `parity` fails on `main`:**
 
-1. Open the sibling `unpolar-performance` checkout and run its `refresh-limits`
-   skill against the merged `main` diff in `unpolar-inference`.
-2. Update `src/*.html`, `data/charts.json`, `data/plan.json` /
+1. Open the sibling `unpolar-performance` checkout and run its
+   `sync-engine-architecture` (for engine architecture/diagram changes) and/or
+   `refresh-limits` (for numeric caps/measurements/progress) skill against the
+   merged `main` diff in `unpolar-inference`, followed by `bro-visual-review`
+   (using `bro-model` for clear Polish prose and monochrome SVG checks).
+2. Update `src/*.html`, conceptual SVGs under `src/diagrams/*.svg` +
+   `data/diagrams.json`, `data/charts.json`, `data/plan.json` /
    `data/progress.json` (plus `make pdf` if `data/plan.json` changed; never
-   invent unmeasured numbers), and `data/meta.json` (`as_of` and
-   `source_commits["unpolar-inference"]` with the merged `unpolar-inference`
-   `main` SHA — never an unmerged feature-branch SHA and never overwriting
-   `unpolar-architecture`'s `source_commit`).
+   invent unmeasured numbers), `data/sync-manifest.json`, and `data/meta.json`
+   (`as_of` and `source_commits["unpolar-inference"]` with the merged
+   `unpolar-inference` `main` SHA — never an unmerged feature-branch SHA and
+   never overwriting `unpolar-architecture`'s `source_commit`).
 3. Run `make build && make check`, commit, and publish/merge to `main` in
    `github.com/bajor/unpolar-performance`.
 4. Re-run strict `verify_performance_sync.py all --evidence-dir /tmp/verify-performance-sync-inference-proof`

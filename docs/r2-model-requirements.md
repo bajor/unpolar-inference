@@ -335,18 +335,22 @@ Legend: --> data/control flow; [ ] pure module (PURE-01); ( ) effectful module.
 
 [cargo xtask + engine-build-config.yaml] (BUILD-01 pre/post-build checks)
        |
-       v
-[unpolar-admission] <-- contract/ v2+ (GGUF arch/quant/op allowlist + TOK-02)
+       v  (UnpolarEngine.xcframework + SwiftPM linkerSettings)
+(Swift 6 DecisionKit: ~Copyable + actor)
        |
-       v  (StaticAdmissionValidator — zero weight allocation)
-[unpolar-core + unpolar-tokenizer] <-- Declarative DecisionAdapter + .uvocab v1
-       |  (#![no_std]+alloc core)      (<= 16 MiB stream compile; mmap read)
-       v  (unpolar-ffi extern "C" try/catch -> UnpolarEngine.xcframework)
-(Pluggable Backend Adapters — ONE crates/ggml-sys + independent ANE slot)
-  - backend-ggml-cpu      (ggml-sys: cpu/accelerate; iOS .appex & CPU ref)
-  - backend-ggml-metal    (ggml-sys: metal; macOS XPC only; forbidden iOS)
-  - backend-ggml-cuda     (ggml-sys: cuda; R4 Windows / Linux GPU)
-  - backend-coreml-ane    (independent R3 ANE-01 MLState slot, no ggml-sys)
+       v  (extern "C" try/catch + UnpolarByteSource)
+(crates/unpolar-ffi)  <-- thin versioned C ABI facade
+       |
+       +--> [unpolar-admission]  <-- contract/ v2+ (GGUF/dense/TOK-02/TCB)
+       +--> [unpolar-tokenizer]  <-- 256 B .uvocab v1 (<= 16 MiB compile, mmap)
+       +--> [unpolar-core]       <-- #![no_std]+alloc, verify_plan, ModelExecutor
+                 |
+                 +--> (crates/unpolar-ggml-runtime)  <-- Static Arena + 2 graphs
+                 |         |
+                 |         v
+                 |    (ONE crates/ggml-sys: cpu/accelerate/metal/R4 cuda)
+                 |
+                 +--> (backend-coreml-ane)           <-- R3 ANE-01, no ggml-sys
        |
        +--> (decisions qualify <bundle>)   offline host CLI (macOS/Linux/Win)
        +--> (OnDeviceQualificationProbe)   crash-safe on-device probe
@@ -403,10 +407,11 @@ BYOM items below (paired with `unpolar-architecture` section 36.4):
    keeping the 5-field `PreparationStamp` invariant (`MODEL-03`, no OS build or
    app build number).
 5. **Admitted R3 runtime scope:** which dense architecture families beyond
-   `qwen35` the Rust core implements in R3, since each needs a forward graph
-   in the core (`ADR-0075`, `ADR-0082`), and whether R3 also admits user models
-   through `backend-coreml-ane` (`ANE-01`), with its own envelope, engine
-   ledger and device checks.
+   `qwen35` the Rust engine implements in R3, since each needs a forward graph
+   in `crates/unpolar-ggml-runtime` behind `ModelExecutor` (`ADR-0075`,
+   `ADR-0082`, `ADR-0085`), and whether R3 also admits user models through
+   `backend-coreml-ane` (`ANE-01`), with its own envelope, engine ledger and
+   device checks.
 6. **State-reuse heterogeneity and latency policy:** exact handling in
    `DecisionEngine` and `OnDeviceQualificationProbe` for architectures whose
    state the Rust core cannot copy per question (pure attention vs hybrid
@@ -418,23 +423,11 @@ BYOM items below (paired with `unpolar-architecture` section 36.4):
    `MODEL-05` (`<= 0.01`) and `EngineSessionIsolation.tla` (`FORM-01`) remain
    in force.
 
-8. **Modular Rust workspace, single `crates/ggml-sys`, Rust `PURE-01`, `.uvocab`
-   v1 streaming compiler, `extern "C"` FFI, `BUILD-01` configurator & `ENG-01`
-   iOS spike (`ADR-0074`):** exact crate boundaries (`unpolar-core` and
-   `unpolar-admission` as `#![no_std]` + `alloc` enforced by
-   `verify_inference_contract.py` / `source_checks.py`, `unpolar-tokenizer`,
-   `unpolar-ffi` with flat `extern "C"` `try/catch` + fallible OOM boundary,
-   one shared `crates/ggml-sys` parameterized by Cargo features to prevent
-   duplicate `ggml_*` symbols, `backend-ggml-cpu`, `backend-ggml-metal`,
-   `backend-ggml-cuda`, `backend-coreml-ane`), `UnpolarEngine.xcframework`
-   packaging via `cargo xtask assemble-xcframework` + SwiftPM `linkerSettings`
-   (`ADR-0085`), canonical 256-byte `.uvocab` v1 read-only `mmap` binary format
-   + `<= 16 MiB` 2-pass streaming compiler in `ModelPreparation` / `decisions
-   qualify`, one-off `llama-model.cpp` spike patch for `ENG-01` Case B before
-   `ENG-05` removes `llama_vocab` (`ADR-0075`), exact 3-tier `TOK-02` failure
-   codes, exact `cargo xtask` `BUILD-01` pre-/post-build verification checks,
-   and owner sign-off on the physical `floor-ipad` `ENG-01` memory spike before
-   `ENG-02`.
+*(Note: the earlier item 8 covering the modular Rust workspace, single
+`crates/ggml-sys`, `.uvocab` v1 compiler, `unpolar-ffi`, `BUILD-01`, and
+`ENG-01` iOS spike was removed from `BYOM-01` by `ADR-0084` and is owned
+directly by R2 engine-first delivery in
+[`docs/r2-engine-architecture.md`](r2-engine-architecture.md).)*
 
 ## 5. Prerequisite exit criteria (`BYOM-01` for R3)
 
