@@ -5,7 +5,8 @@ import ModelAdmission
 
 enum ArtifactMetadataReader {
     private static let streamChunkSize = 64 * 1024
-    private static let maxMetadataFileBytes = 16 * 1024 * 1024
+    // Full basal-omni-pico/tokenizer.json is ~19.06 MiB; keep a bounded 64 MiB cap.
+    private static let maxMetadataFileBytes = 64 * 1024 * 1024
 
     static func scanReleaseFiles(
         in releaseDir: URL,
@@ -264,10 +265,15 @@ enum ArtifactMetadataReader {
     }
 }
 
-/// Reads `general.architecture` from a GGUF header without loading model weights.
+/// Streams `general.architecture` from a GGUF header without loading model weights.
 private enum GGUFHeaderReader {
     private static let maxNestingDepth = 8
-    private static let fixedScalarByteSizes: [UInt32: Int] = [
+    private static let maxHeaderBytes: UInt64 = 64 * 1024 * 1024
+    private static let maxKVCount: UInt64 = 65_536
+    private static let maxStringBytes: UInt64 = 16 * 1024 * 1024
+    private static let maxArrayCount: UInt64 = 1_048_576
+    private static let chunkBytes = 64 * 1024
+    private static let fixedScalarByteSizes: [UInt32: UInt64] = [
         0: 1, 1: 1, 7: 1,
         2: 2, 3: 2,
         4: 4, 5: 4, 6: 4,
@@ -277,82 +283,162 @@ private enum GGUFHeaderReader {
     static func readArchitecture(from url: URL) -> String? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
-        guard let header = try? handle.read(upToCount: 256 * 1024), header.count >= 24 else {
-            return nil
-        }
-        guard header[0] == 0x47, header[1] == 0x47, header[2] == 0x55, header[3] == 0x46 else {
-            return nil
-        }
-        var cursor = 4
-        guard let version = readUInt32(header, at: &cursor), (2...3).contains(version),
-            readUInt64(header, at: &cursor) != nil,
-            let kvCount = readUInt64(header, at: &cursor)
+        var reader = BufferedReader(handle: handle, maxBytes: maxHeaderBytes)
+        guard let magic = reader.readBytes(count: 4),
+            magic == Data([0x47, 0x47, 0x55, 0x46]),
+            let version = reader.readUInt32(), (2...3).contains(version),
+            reader.readUInt64() != nil,
+            let kvCount = reader.readUInt64()
         else { return nil }
-        for _ in 0..<min(kvCount, 4096) {
-            guard let key = readString(header, at: &cursor),
-                let valueType = readUInt32(header, at: &cursor)
+        for _ in 0..<min(kvCount, maxKVCount) {
+            guard let key = reader.readString(maxLength: maxStringBytes),
+                let valueType = reader.readUInt32()
             else { return nil }
             if key == "general.architecture" && valueType == 8 {
-                return readString(header, at: &cursor)
+                return reader.readString(maxLength: maxStringBytes)
             }
-            if !skipValue(header, type: valueType, at: &cursor, depth: 0) { return nil }
+            if !skipValue(&reader, type: valueType, depth: 0) { return nil }
         }
         return nil
     }
 
-    private static func readUInt32(_ data: Data, at cursor: inout Int) -> UInt32? {
-        guard cursor + 4 <= data.count else { return nil }
-        let value =
-            UInt32(data[cursor])
-            | (UInt32(data[cursor + 1]) << 8)
-            | (UInt32(data[cursor + 2]) << 16)
-            | (UInt32(data[cursor + 3]) << 24)
-        cursor += 4
-        return value
-    }
-
-    private static func readUInt64(_ data: Data, at cursor: inout Int) -> UInt64? {
-        guard cursor + 8 <= data.count else { return nil }
-        var value: UInt64 = 0
-        for shift in 0..<8 {
-            value |= UInt64(data[cursor + shift]) << UInt64(shift * 8)
-        }
-        cursor += 8
-        return value
-    }
-
-    private static func readString(_ data: Data, at cursor: inout Int) -> String? {
-        guard let rawLen = readUInt64(data, at: &cursor), rawLen <= 65_536 else { return nil }
-        let length = Int(rawLen)
-        guard cursor + length <= data.count else { return nil }
-        let slice = data[cursor..<(cursor + length)]
-        cursor += length
-        return String(data: slice, encoding: .utf8)
-    }
-
     private static func skipValue(
-        _ data: Data,
+        _ reader: inout BufferedReader,
         type: UInt32,
-        at cursor: inout Int,
         depth: Int
     ) -> Bool {
         guard depth < maxNestingDepth else { return false }
         if let fixedSize = fixedScalarByteSizes[type] {
-            guard cursor + fixedSize <= data.count else { return false }
-            cursor += fixedSize
-            return true
+            return reader.skipBytes(count: fixedSize)
         }
         if type == 8 {
-            return readString(data, at: &cursor) != nil
+            guard let length = reader.readUInt64(), length <= maxStringBytes else { return false }
+            return reader.skipBytes(count: length)
         }
         guard type == 9,
-            let elemType = readUInt32(data, at: &cursor),
-            let count = readUInt64(data, at: &cursor),
-            count <= 65_536
+            let elemType = reader.readUInt32(),
+            let count = reader.readUInt64(),
+            count <= maxArrayCount
         else { return false }
-        for _ in 0..<count where !skipValue(data, type: elemType, at: &cursor, depth: depth + 1) {
+        if let elemSize = fixedScalarByteSizes[elemType] {
+            let (total, overflow) = count.multipliedReportingOverflow(by: elemSize)
+            return !overflow && reader.skipBytes(count: total)
+        }
+        for _ in 0..<count where !skipValue(&reader, type: elemType, depth: depth + 1) {
             return false
         }
         return true
+    }
+
+    private struct BufferedReader {
+        let handle: FileHandle
+        let maxBytes: UInt64
+        private var buffer = Data()
+        private var cursor = 0
+        private var totalConsumed: UInt64 = 0
+
+        init(handle: FileHandle, maxBytes: UInt64) {
+            self.handle = handle
+            self.maxBytes = maxBytes
+        }
+
+        mutating func readUInt32() -> UInt32? {
+            guard let bytes = readBytes(count: 4) else { return nil }
+            let start = bytes.startIndex
+            return UInt32(bytes[start])
+                | (UInt32(bytes[start + 1]) << 8)
+                | (UInt32(bytes[start + 2]) << 16)
+                | (UInt32(bytes[start + 3]) << 24)
+        }
+
+        mutating func readUInt64() -> UInt64? {
+            guard let bytes = readBytes(count: 8) else { return nil }
+            let start = bytes.startIndex
+            var value: UInt64 = 0
+            for shift in 0..<8 {
+                value |= UInt64(bytes[start + shift]) << UInt64(shift * 8)
+            }
+            return value
+        }
+
+        mutating func readString(maxLength: UInt64) -> String? {
+            guard let rawLen = readUInt64(), rawLen <= maxLength,
+                let bytes = readBytes(count: Int(rawLen))
+            else { return nil }
+            return String(data: bytes, encoding: .utf8)
+        }
+
+        mutating func readBytes(count: Int) -> Data? {
+            guard count >= 0, reserveConsumed(UInt64(count)) else { return nil }
+            if count == 0 { return Data() }
+            if ensureBuffered(count: count) {
+                let start = buffer.startIndex + cursor
+                let slice = buffer[start..<(start + count)]
+                cursor += count
+                return Data(slice)
+            }
+            var out = Data()
+            out.reserveCapacity(count)
+            let available = buffer.count - cursor
+            if available > 0 {
+                let start = buffer.startIndex + cursor
+                out.append(buffer[start..<buffer.endIndex])
+                buffer.removeAll(keepingCapacity: true)
+                cursor = 0
+            }
+            while out.count < count {
+                let remaining = count - out.count
+                guard let chunk = try? handle.read(upToCount: min(remaining, chunkBytes)),
+                    !chunk.isEmpty
+                else { return nil }
+                out.append(chunk)
+            }
+            return out
+        }
+
+        mutating func skipBytes(count: UInt64) -> Bool {
+            guard reserveConsumed(count) else { return false }
+            let buffered = UInt64(buffer.count - cursor)
+            if count <= buffered {
+                cursor += Int(count)
+                return true
+            }
+            let remainingToSeek = count - buffered
+            buffer.removeAll(keepingCapacity: true)
+            cursor = 0
+            guard let currentOffset = try? handle.offset() else { return false }
+            let (targetOffset, overflow) = currentOffset.addingReportingOverflow(remainingToSeek)
+            guard !overflow else { return false }
+            do {
+                try handle.seek(toOffset: targetOffset)
+                return true
+            } catch {
+                return false
+            }
+        }
+
+        private mutating func reserveConsumed(_ count: UInt64) -> Bool {
+            let (nextTotal, overflow) = totalConsumed.addingReportingOverflow(count)
+            guard !overflow, nextTotal <= maxBytes else { return false }
+            totalConsumed = nextTotal
+            return true
+        }
+
+        private mutating func ensureBuffered(count: Int) -> Bool {
+            if buffer.count - cursor >= count { return true }
+            if count > chunkBytes { return false }
+            if cursor > 0 {
+                let start = buffer.startIndex + cursor
+                buffer = Data(buffer[start..<buffer.endIndex])
+                cursor = 0
+            }
+            while buffer.count < count {
+                guard let chunk = try? handle.read(upToCount: chunkBytes), !chunk.isEmpty else {
+                    return false
+                }
+                buffer.append(chunk)
+            }
+            return true
+        }
     }
 }

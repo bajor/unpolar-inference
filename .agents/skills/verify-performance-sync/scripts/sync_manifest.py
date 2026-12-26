@@ -11,6 +11,7 @@ ARCH_WATCHED_PATHS: tuple[str, ...] = (
     "docs/r2-engine-architecture.md",
     "docs/r2-model-requirements.md",
     "docs/diagrams/architecture.svg",
+    "formal/hardware-tcb.yaml",
 )
 
 

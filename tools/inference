@@ -16,6 +16,7 @@ from lib.arch_diagram import (
 from lib.contract_checks import check_contract_package, check_contract_version
 from lib.governance_checks import check_hygiene, check_licenses, check_open_source
 from lib.policy_and_release import run_plan, run_policy_gate, run_tag_contract_version
+from lib.r2_doc_guards import check_r2_doc_guards
 from lib.skills_lock import check_skills, sync_skills
 from lib.source_checks import check_lint_and_size, check_purity, run_diff_swift_tool
 
@@ -156,6 +157,7 @@ def main(argv: list[str] | None = None) -> int:
             *check_open_source(root),
             *check_contract_version(root, base=args.base, staged=args.staged),
             *check_contract_package(root),
+            *check_r2_doc_guards(root),
         ]
         return _print_result("check-fast-portable", all_errors)
     if args.command == "run-swift-tool":
