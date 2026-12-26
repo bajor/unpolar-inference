@@ -109,8 +109,9 @@ Key structural and packaging rules (`ADR-0074`, `ADR-0084`, `ADR-0085`):
    Mach-O binary (`ld -r` partial relinking is forbidden for SwiftPM static
    archives on Apple). `BUILD-01` splits `forbidden_links` (Mach-O
    frameworks/dylibs) from `forbidden_symbols` (exact C-API prefixes like
-   `_llama_model_`, scanned across both defined and undefined symbols via
-   `nm -g` / `nm -j`), checks `Metal` + `ggml_backend_metal_init` on
+   `llama_model_`, `llama_init_`, `llama_decode`, `llama_vocab_` with optional
+   Mach-O leading `_`, scanned across both defined and undefined symbols via
+   `nm`), checks `Metal` + `ggml_backend_metal_init` on
    `macos-decision` alongside `Accelerate` + `ggml_backend_blas_init`, and
    runs `strip` only on final linked Mach-O binaries.
 3. **Apple Accelerate `ggml-blas`, persistent `ggml_threadpool_t`, and Qwen3.5
@@ -143,12 +144,14 @@ Key structural and packaging rules (`ADR-0074`, `ADR-0084`, `ADR-0085`):
    `struct_size`, `PathUtf8` / `PosixFd { fd, offset, len }` / `Win32Handle` /
    `MappedSlice`), four opaque handles (`UnpolarTokenizer*`,
    `UnpolarTokenizerScratch*` for zero-alloc tokenization, `UnpolarEngine*`,
-   `UnpolarSession*`), explicit `_pad[5]` in `UnpolarRuntimeInfo`, 13
-   `UnpolarStatus` codes (`0..12`, including `UNPOLAR_STATUS_BUFFER_TOO_SMALL
-   = 11` with `out_ids == NULL` size query and `UNPOLAR_STATUS_ALLOC_FORBIDDEN
-   = 12`), caller-owned `err_buf` on every fallible call including
+   `UnpolarSession*`), explicit `_pad[1]` in `UnpolarRuntimeInfo` (offset
+   31..32, 48 B total with 0 implicit C-ABI padding), 13 `UnpolarStatus` codes
+   (`0..11` plus `UNPOLAR_STATUS_UNKNOWN = 255`, including
+   `UNPOLAR_STATUS_BUFFER_TOO_SMALL = 11` with `out_ids == NULL` size query),
+   caller-owned `err_buf` on every fallible call including
    `capabilities` and `engine_destroy`, ObjC++ `.mm` `@try/@catch` bridges,
-   `AtomicU8` 3-state exclusive session lease (`0=Idle, 1=InUse, 2=Poisoned`),
+   `AtomicU8` 3-state exclusive session lease (`FREE = 0, LEASED = 1,
+   DESTROYING = 2`),
    and optional `const uint8_t* cancel_flag` (read via
    `AtomicU8::load(Ordering::Acquire)` inside `ggml_abort_callback` and Metal
    chunk boundaries -> `UNPOLAR_STATUS_CANCELLED`). Apple `PreparationStamp`,
@@ -210,18 +213,20 @@ TCB, floor for caps; zero float math in `verify_plan`, `ADR-0085`):
 - **Safe Rust + backend-aware C/C++ hot-path guards:**
   - `TrackingSystemAlloc` (feature-gated `global-tracking-alloc`) tracks only
     the calling thread via safe `std::thread_local!` `.try_with()` and
-    `HOT_PATH_VIOLATIONS_TLS` (no unstable thread-local attribute). In tests /
-    `bench/` / `TCB-01` (`strict-alloc-audit`) it returns `null_mut()` or
-    flags `UNPOLAR_STATUS_ALLOC_FORBIDDEN = 12`, and in production release
-    builds it runs **true fail-open** (never returning `null_mut()` ->
-    `SIGABRT`, incrementing a diagnostic counter instead).
-  - OS-scoped `MemoryTelemetry` (compiled only under `native-alloc-audit`,
+    `HOT_PATH_VIOLATIONS_TLS` (no unstable thread-local attribute) and NEVER
+    returns `null_mut()` (avoiding `SIGABRT` / allocator UB). In tests /
+    `bench/` / `TCB-01` (`strict-alloc-audit`), `HotPathGuard::drop` asserts
+    `HOT_PATH_VIOLATIONS_TLS == 0`; in production release builds it runs
+    fail-open and increments the atomic diagnostic counter
+    `HOT_PATH_VIOLATIONS`.
+  - OS-scoped `MemoryTelemetry` (compiled only under `bench/telemetry` builds,
     excluded from App Store release binaries) inspects Darwin
     `malloc_get_all_zones` (`malloc_statistics_t.size_in_use`) plus
-    `ledger_phys_footprint` with a **bounded-delta stability check** across
-    iter `10..200` (`malloc_zones_delta_bytes <= max_native_delta_bytes` and
-    `phys_footprint_delta_mib <= max_footprint_delta_mib`, plus explicit
-    `vm_deallocate` of zone lists and `@autoreleasepool` on Metal).
+    `ledger_phys_footprint` with a dual-window **bounded-delta stability
+    check** across `10->200` and `100->200` iterations (`delta(10->200) <=
+    max_jitter_kib` and `delta(100->200) <= max_jitter_kib`, tracked
+    separately for `malloc_zones` and `ledger_phys_footprint` in KiB, plus
+    explicit `vm_deallocate` of zone lists and `@autoreleasepool` on Metal).
   - `formal/hardware-tcb.yaml` (protected by `POL-01`, kept outside `contract/`
     so hardware re-calibration never forces a `contract/VERSION` MAJOR bump)
     pins `calibrated_on: { device_model, os_version, os_build, ggml_tag }`,
@@ -289,8 +294,9 @@ Key type-level guarantees (`ENG-02a`, `ADR-0085`):
   `BUILD-01`, `PURE-01`, `LINT-01`):** `cargo xtask check-modularity` runs on
   every PR to block any modularity degradation; `cargo xtask check-formal`
   splits `linux-kani` (parametric small-`N` `Kani` proofs with `MIN_VOCAB` +
-  `kani::cover!`, 30 min CI hang guard), `linux-miri` (`UvocabView::from_bytes`
-  header-only + `verify_full`), `linux-fuzz-corpus` (PR `-runs=0` replay /
+  `kani::cover!`, 30 min CI hang guard), `linux-miri`
+  (`UvocabView::from_bytes_header_only` + `verify_full`), `linux-fuzz-corpus`
+  (PR `-runs=0` replay /
   Nightly 250k `cargo-fuzz` + HF-oracle BPE differential fuzzing), and
   `linux-tla` (`EngineSessionIsolation.tla` verified with
   `covered_tree_sha256` anti-drift metadata and paired with stateful `proptest`
@@ -300,8 +306,8 @@ Key type-level guarantees (`ENG-02a`, `ADR-0085`):
   `Package.swift`, and 8 core + 1 feature-gated `ios-decision` `trybuild`
   compile-fail tests on pinned `rust-toolchain.toml`.
 - **Cutover parity (`ENG-05` + `ENG-05b`):** freezes BOTH calibrated
-  probabilities AND centered pre-temperature option logits (`logit_i - max_j
-  logit_j`, binding `max_abs_diff <= 1e-2`) + top-16 logits in
+  probabilities AND mean-centered pre-temperature option logits (`logit_k -
+  mean_j logit_j`, binding `max_abs_diff <= 1e-2`) + top-16 logits in
   `perf/parity-ref-b12110-*.jsonl` (outside `contract/`) across `DEC-01`,
   `n_ubatch`/`n_batch` boundaries (`63/64/65/511/512/513`), `1/3/9` questions
   + EN↔PL switches, and the `071b` 200–300 post PL+EN corpus (Flip Rate
@@ -318,7 +324,8 @@ Key type-level guarantees (`ENG-02a`, `ADR-0085`):
   + on-device timestamp guard), records zero-cost `TelemetrySink`
   `PhaseTimingsUs` (`tokenize_us`, `graph_bind_us`, `prefill_compute_us`,
   `state_copy_us`, `question_compute_us`, `readout_us`, `sync_us`, peak
-  bytes), `item_latency_p99_ms`, `worst_case_3x313_pl_ms`, post-warmup
+  bytes), `item_latency_p99_ms`, `worst_case_3x313_pl_p95_ms`,
+  `worst_case_3x313_pl_p99_ms`, post-warmup
   `ru_majflt`, `cold_to_warm_ratio`, `wired_memory_delta_mib`, and `MTL0` GPU
   proof, and enforces an explicit `POL-01`-protected milestone
   `cumulative_anchor` (never reset by `REL-02` MINOR merges) with per-metric

@@ -955,8 +955,9 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     repo_root = args.repo_root.resolve()
     perf_root = _resolve_perf_root(repo_root=repo_root, perf_root_arg=args.perf_root)
-    if args.allow_missing_sibling_in_ci and not perf_root.exists():
-        print(f"[perf-sync] WARN: skipping because sibling `{perf_root}` is absent (--allow-missing-sibling-in-ci)")
+    in_ci = os.environ.get("CI", "").strip().lower() in {"1", "true", "yes"}
+    if args.allow_missing_sibling_in_ci and in_ci and not perf_root.exists():
+        print(f"[perf-sync] WARN: skipping in CI because sibling `{perf_root}` is absent (--allow-missing-sibling-in-ci)")
         return 0
     branch_name = current_branch_name(repo_root=repo_root)
     feature_branch = args.branch_safe and branch_name != "main"
