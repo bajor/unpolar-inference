@@ -942,34 +942,12 @@ def _run_suite(
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "command",
-        choices=("doctor", "detect", "links", "parity", "site", "all"),
-        help="Verification check to run",
-    )
-    parser.add_argument(
-        "--repo-root",
-        type=Path,
-        default=Path(__file__).resolve().parents[4],
-        help="Path to github.com/bajor/unpolar-inference checkout",
-    )
-    parser.add_argument(
-        "--perf-root",
-        type=Path,
-        default=None,
-        help="Path to unpolar-performance checkout (default: ../unpolar-performance or UNPOLAR_PERFORMANCE_REPO)",
-    )
-    parser.add_argument(
-        "--evidence-dir",
-        type=Path,
-        default=None,
-        help="Directory to write report.json and summary.md evidence",
-    )
-    parser.add_argument(
-        "--branch-safe",
-        action="store_true",
-        help="Defer watched-path detect, links, and parity on non-main branches while running strictly on main",
-    )
+    parser.add_argument("command", choices=("doctor", "detect", "links", "parity", "site", "all"), help="Verification check to run")
+    parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[4], help="Path to unpolar-inference checkout")
+    parser.add_argument("--perf-root", type=Path, default=None, help="Path to unpolar-performance checkout")
+    parser.add_argument("--evidence-dir", type=Path, default=None, help="Directory to write report.json and summary.md evidence")
+    parser.add_argument("--branch-safe", action="store_true", help="Defer watched-path detect, links, and parity on non-main branches")
+    parser.add_argument("--allow-missing-sibling-in-ci", action="store_true", help="Exit 0 with warning when CI has no sibling perf repo")
     return parser
 
 
@@ -977,6 +955,9 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     repo_root = args.repo_root.resolve()
     perf_root = _resolve_perf_root(repo_root=repo_root, perf_root_arg=args.perf_root)
+    if args.allow_missing_sibling_in_ci and not perf_root.exists():
+        print(f"[perf-sync] WARN: skipping because sibling `{perf_root}` is absent (--allow-missing-sibling-in-ci)")
+        return 0
     branch_name = current_branch_name(repo_root=repo_root)
     feature_branch = args.branch_safe and branch_name != "main"
     suites = ("doctor", "detect", "links", "parity", "site") if args.command == "all" else (args.command,)
