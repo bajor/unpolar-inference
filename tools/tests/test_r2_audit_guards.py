@@ -47,26 +47,31 @@ class R2DocGuardsTests(unittest.TestCase):
             self.assertIn("Option<SessionInner", joined)
             self.assertIn("sync_commit", joined)
 
-    def test_allow_missing_sibling_in_ci_exits_zero_when_perf_repo_absent(self) -> None:
+    def test_allow_missing_sibling_in_ci_skips_only_when_ci_env_set(self) -> None:
+        import os
+
         with tempfile.TemporaryDirectory(prefix="perf-sync-ci-missing-") as tmp:
             missing_perf = Path(tmp) / "does-not-exist-unpolar-performance"
-            proc = subprocess.run(
-                [
-                    sys.executable,
-                    str(PERF_SYNC_SCRIPT),
-                    "all",
-                    "--repo-root",
-                    str(REPO_ROOT),
-                    "--perf-root",
-                    str(missing_perf),
-                    "--allow-missing-sibling-in-ci",
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-            self.assertIn("--allow-missing-sibling-in-ci", proc.stdout)
+            cmd = [
+                sys.executable,
+                str(PERF_SYNC_SCRIPT),
+                "all",
+                "--repo-root",
+                str(REPO_ROOT),
+                "--perf-root",
+                str(missing_perf),
+                "--allow-missing-sibling-in-ci",
+            ]
+            # Local run (CI unset) MUST fail closed even with --allow-missing-sibling-in-ci.
+            local_env = {k: v for k, v in os.environ.items() if k != "CI"}
+            local_proc = subprocess.run(cmd, env=local_env, capture_output=True, text=True, check=False)
+            self.assertNotEqual(local_proc.returncode, 0, local_proc.stdout + local_proc.stderr)
+
+            # CI run (CI=true) cleanly skips when sibling unpolar-performance is absent.
+            ci_env = {**local_env, "CI": "true"}
+            ci_proc = subprocess.run(cmd, env=ci_env, capture_output=True, text=True, check=False)
+            self.assertEqual(ci_proc.returncode, 0, ci_proc.stdout + ci_proc.stderr)
+            self.assertIn("--allow-missing-sibling-in-ci", ci_proc.stdout)
 
 
 if __name__ == "__main__":

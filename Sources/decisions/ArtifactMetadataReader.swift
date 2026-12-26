@@ -378,7 +378,7 @@ private enum GGUFHeaderReader {
                 return Data(slice)
             }
             var out = Data()
-            out.reserveCapacity(count)
+            out.reserveCapacity(min(count, chunkBytes))
             let available = buffer.count - cursor
             if available > 0 {
                 let start = buffer.startIndex + cursor

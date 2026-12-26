@@ -27,6 +27,13 @@ FORBIDDEN_R2_DRIFT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("stale sync_commit formal metadata key", re.compile(r"\bsync_commit\b")),
     ("stale unpolar_engine_create_from_path ABI", re.compile(r"\bunpolar_engine_create_from_path\b")),
     ("invalid ld -r partial relink recommendation", re.compile(r"hidden via `ld -r")),
+    ("non-canonical UNPOLAR_STATUS_ALLOC_FORBIDDEN code", re.compile(r"\bUNPOLAR_STATUS_ALLOC_FORBIDDEN\b")),
+    ("wrong AtomicU8 2=Poisoned state (canonical: FREE=0, LEASED=1, DESTROYING=2)", re.compile(r"2=Poisoned")),
+    ("wrong max-centered logit formula (canonical: logit_k - mean_j)", re.compile(r"logit_i\s*-\s*max_j")),
+    ("GlobalAlloc returning null_mut() (SIGABRT risk)", re.compile(r"it returns `null_mut\(\)`")),
+    ("non-schema malloc_zones_delta_bytes key (canonical: *_kib)", re.compile(r"\bmalloc_zones_delta_bytes\b")),
+    ("non-canonical native-alloc-audit feature (canonical: bench/telemetry)", re.compile(r"\bnative-alloc-audit\b")),
+    ("UnpolarRuntimeInfo _pad[5] implicit padding bug", re.compile(r"_pad\[5\]")),
 )
 
 
