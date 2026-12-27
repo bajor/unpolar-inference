@@ -55,8 +55,7 @@ public struct ExperimentalEnvelopeOverride: Equatable, Hashable, Sendable {
                 nUbatch: 64,
                 nSeqMax: 2,
                 nOutputsMax: 2,
-                nThreads: 4,
-                stateReuse: .sequenceCopy
+                nThreads: 4
             )
         case .macosDecision:
             return ExperimentalEnvelopeOverride(
@@ -66,8 +65,7 @@ public struct ExperimentalEnvelopeOverride: Equatable, Hashable, Sendable {
                 nUbatch: 128,
                 nSeqMax: 2,
                 nOutputsMax: 2,
-                nThreads: 4,
-                stateReuse: .sequenceCopy
+                nThreads: 4
             )
         }
     }

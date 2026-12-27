@@ -238,9 +238,15 @@ private enum RuntimeSettingsValidator {
         actualBinarySHA256: SHA256Digest?
     ) throws(RuntimeSettingsViolation) -> ValidatedFixedFlags {
         try validateCoreRuntimeModes(envelope: envelope)
-        let loadMode = try requireLoadMode(envelope.loadMode)
-        let flashAttn = try requireFlashAttn(envelope.flashAttnType)
-        let lazyMode = try requireLazyMode(envelope.lazyMode)
+        guard let loadMode = RuntimeLoadMode(rawValue: envelope.loadMode) else {
+            throw .invalidLoadMode(envelope.loadMode)
+        }
+        guard let flashAttn = RuntimeFlashAttentionType(rawValue: envelope.flashAttnType) else {
+            throw .invalidFlashAttnType(envelope.flashAttnType)
+        }
+        guard let lazyMode = RuntimeLazyMode(rawValue: envelope.lazyMode) else {
+            throw .invalidLazyMode(envelope.lazyMode)
+        }
         let digest = try validateSliceDigest(
             envelope: envelope,
             slice: slice,
@@ -269,29 +275,6 @@ private enum RuntimeSettingsValidator {
         guard envelope.sequencesPerDecode == 1 else {
             throw .invalidSequencesPerDecode(envelope.sequencesPerDecode)
         }
-    }
-
-    private static func requireLoadMode(
-        _ raw: String
-    ) throws(RuntimeSettingsViolation) -> RuntimeLoadMode {
-        guard let mode = RuntimeLoadMode(rawValue: raw) else { throw .invalidLoadMode(raw) }
-        return mode
-    }
-
-    private static func requireFlashAttn(
-        _ raw: String
-    ) throws(RuntimeSettingsViolation) -> RuntimeFlashAttentionType {
-        guard let value = RuntimeFlashAttentionType(rawValue: raw) else {
-            throw .invalidFlashAttnType(raw)
-        }
-        return value
-    }
-
-    private static func requireLazyMode(
-        _ raw: String
-    ) throws(RuntimeSettingsViolation) -> RuntimeLazyMode {
-        guard let value = RuntimeLazyMode(rawValue: raw) else { throw .invalidLazyMode(raw) }
-        return value
     }
 
     private static func validateSliceDigest(
@@ -397,6 +380,11 @@ private enum RuntimeSettingsValidator {
                 requested: requested.nSeqMax,
                 allowed: allowed.nSeqMax
             ),
+            ShapeFieldCheck(
+                field: "n_outputs_max",
+                requested: requested.nOutputsMax,
+                allowed: allowed.nOutputsMax
+            ),
         ]
         for check in checks {
             if let reqVal = check.requested, reqVal != check.allowed {
@@ -404,18 +392,6 @@ private enum RuntimeSettingsValidator {
                     field: check.field,
                     requested: reqVal,
                     allowed: check.allowed
-                )
-            }
-        }
-        if let val = requested.nOutputsMax {
-            if val < allowed.nSeqMax {
-                throw .outputsMaxBelowSeqMax(outputsMax: val, seqMax: allowed.nSeqMax)
-            }
-            if val != allowed.nOutputsMax {
-                throw .shapeOutsideEnvelope(
-                    field: "n_outputs_max",
-                    requested: val,
-                    allowed: allowed.nOutputsMax
                 )
             }
         }
@@ -536,7 +512,6 @@ public struct RegisteredBackendInfo: Equatable, Hashable, Sendable {
 
 /// Violation when inspecting registered start-up backends against a profile (`PERF-08`).
 public enum BackendRegistrationViolation: Error, Equatable, Hashable, Sendable {
-    case noBackendsRegistered
     case missingCPUBackend
     case forbiddenIOSBackend(RegisteredBackendInfo)
     case missingMacOSMetalBackend([RegisteredBackendInfo])
@@ -545,8 +520,6 @@ public enum BackendRegistrationViolation: Error, Equatable, Hashable, Sendable {
 extension BackendRegistrationViolation: CustomStringConvertible {
     public var description: String {
         switch self {
-        case .noBackendsRegistered:
-            return "PERF-08: zero ggml backends registered at start-up"
         case .missingCPUBackend:
             return "PERF-08: required CPU backend is missing at start-up"
         case .forbiddenIOSBackend(let backend):
@@ -565,9 +538,6 @@ public enum BackendRegistrationValidator {
         backends: [RegisteredBackendInfo],
         for profile: ModelProfileKind
     ) throws(BackendRegistrationViolation) {
-        guard !backends.isEmpty else {
-            throw .noBackendsRegistered
-        }
         switch profile {
         case .iosDecision:
             let hasCPU = backends.contains { $0.deviceType == .cpu }

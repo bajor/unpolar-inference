@@ -89,9 +89,7 @@ prepare_common_headers() {
 
   rm -rf "$hdr_dir"
   mkdir -p "$hdr_dir"
-  for h in llama.h; do
-    cp "$LLAMA_ROOT/include/$h" "$hdr_dir/$h"
-  done
+  cp "$LLAMA_ROOT/include/llama.h" "$hdr_dir/llama.h"
   for h in ggml.h ggml-alloc.h ggml-backend.h ggml-blas.h ggml-cpu.h ggml-opt.h gguf.h; do
     cp "$LLAMA_ROOT/ggml/include/$h" "$hdr_dir/$h"
   done
@@ -183,7 +181,6 @@ build_ios_arm64_slice() {
     -DLLAMA_BUILD_COMMON=OFF
   cmake --build "$bdir" --target llama -j "$NCPU"
   combine_static_cpu_blas "$bdir" "$OUT_DIR/slices/runtime-ios-arm64/libLlamaRuntime.a"
-  prepare_common_headers "$OUT_DIR/slices/runtime-ios-arm64/headers" "LlamaRuntime" "llama_runtime_umbrella.h" "0"
 }
 
 build_ios_sim_slice() {
@@ -213,7 +210,6 @@ build_ios_sim_slice() {
     -DLLAMA_BUILD_COMMON=OFF
   cmake --build "$bdir" --target llama -j "$NCPU"
   combine_static_cpu_blas "$bdir" "$OUT_DIR/slices/runtime-ios-arm64-simulator/libLlamaRuntime.a"
-  prepare_common_headers "$OUT_DIR/slices/runtime-ios-arm64-simulator/headers" "LlamaRuntime" "llama_runtime_umbrella.h" "0"
 }
 
 build_macos_metal_slice() {
@@ -249,7 +245,6 @@ build_macos_metal_slice() {
     "$bdir/ggml/src/libggml-cpu.a" \
     "$bdir/ggml/src/ggml-blas/libggml-blas.a" \
     "$bdir/ggml/src/ggml-metal/libggml-metal.a"
-  prepare_common_headers "$OUT_DIR/slices/runtime-macos-arm64/headers" "LlamaRuntime" "llama_runtime_umbrella.h" "1"
 }
 
 build_macos_reference_slice() {
@@ -277,20 +272,19 @@ build_macos_reference_slice() {
     -DLLAMA_BUILD_COMMON=OFF
   cmake --build "$bdir" --target llama -j "$NCPU"
   combine_static_cpu_blas "$bdir" "$OUT_DIR/slices/reference-macos-arm64/libLlamaReference.a"
-  prepare_common_headers "$OUT_DIR/slices/reference-macos-arm64/headers" "LlamaReference" "llama_reference_umbrella.h" "0"
 }
 
-if [ "$REPACKAGE_ONLY" = "1" ]; then
-  prepare_common_headers "$OUT_DIR/slices/runtime-ios-arm64/headers" "LlamaRuntime" "llama_runtime_umbrella.h" "0"
-  prepare_common_headers "$OUT_DIR/slices/runtime-ios-arm64-simulator/headers" "LlamaRuntime" "llama_runtime_umbrella.h" "0"
-  prepare_common_headers "$OUT_DIR/slices/runtime-macos-arm64/headers" "LlamaRuntime" "llama_runtime_umbrella.h" "1"
-  prepare_common_headers "$OUT_DIR/slices/reference-macos-arm64/headers" "LlamaReference" "llama_reference_umbrella.h" "0"
-else
+if [ "$REPACKAGE_ONLY" != "1" ]; then
   build_ios_arm64_slice
   build_ios_sim_slice
   build_macos_metal_slice
   build_macos_reference_slice
 fi
+
+prepare_common_headers "$OUT_DIR/slices/runtime-ios-arm64/headers" "LlamaRuntime" "llama_runtime_umbrella.h" "0"
+prepare_common_headers "$OUT_DIR/slices/runtime-ios-arm64-simulator/headers" "LlamaRuntime" "llama_runtime_umbrella.h" "0"
+prepare_common_headers "$OUT_DIR/slices/runtime-macos-arm64/headers" "LlamaRuntime" "llama_runtime_umbrella.h" "1"
+prepare_common_headers "$OUT_DIR/slices/reference-macos-arm64/headers" "LlamaReference" "llama_reference_umbrella.h" "0"
 
 XCF_DIR="$OUT_DIR/xcframeworks"
 rm -rf "$XCF_DIR"

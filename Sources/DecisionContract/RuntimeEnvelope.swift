@@ -242,9 +242,6 @@ public struct ProfileContractSpec: Equatable, Hashable, Sendable {
     public static let pinnedMacOSArm64BinarySHA256 = SHA256Digest(
         rawValue: "882fe2687f5ad4d146ccb81687f11232a88b7a5ed2ff5020a94a511b1680b6c6"
     )
-    public static let pinnedMacOSReferenceBinarySHA256 = SHA256Digest(
-        rawValue: "9d484db7ee3a61d32f6abff3e134b9bb8f0ac1d8cb39a1363a646c6fc822b6bf"
-    )
 
     public let profile: ModelProfileKind
     public let contractVersion: Int

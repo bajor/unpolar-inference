@@ -177,16 +177,10 @@ if ProcessInfo.processInfo.environment["UNPOLAR_LOCAL_XCFRAMEWORK"] == "1" {
         ProcessInfo.processInfo.environment["UNPOLAR_LOCAL_XCFRAMEWORK_DIR"]
         ?? ".build/local-xcframeworks"
     package.targets = package.targets.map { target in
-        if target.name == "LlamaRuntime" {
+        if target.name == "LlamaRuntime" || target.name == "LlamaReference" {
             return .binaryTarget(
-                name: "LlamaRuntime",
-                path: "\(localBase)/LlamaRuntime.xcframework"
-            )
-        }
-        if target.name == "LlamaReference" {
-            return .binaryTarget(
-                name: "LlamaReference",
-                path: "\(localBase)/LlamaReference.xcframework"
+                name: target.name,
+                path: "\(localBase)/\(target.name).xcframework"
             )
         }
         return target
