@@ -1,0 +1,322 @@
+import DecisionContract
+import Foundation
+
+/// Calibration selection policy when loading a `BasalRuntime`.
+public enum BasalCalibrationMode: Equatable, Hashable, Sendable {
+    /// Load `CALIBRATION.gguf.json` (preferred) or `CALIBRATION.json` from the model directory.
+    case directoryDefault
+    /// Load an explicit calibration JSON file path.
+    case file(String)
+    /// Serve raw uncalibrated probabilities (`T = 1.0`, used by `basal-selfcheck`).
+    case uncalibrated
+}
+
+/// Parsed metadata from a basal format-2 model directory (`basal.json`, template, tokenizer, calibration).
+public struct BasalModelDirectory: Equatable, Sendable {
+    public let modelName: String
+    public let ggufPath: String
+    public let promptFormat: Int
+    public let chatTemplate: Format2ChatTemplate
+    public let specialTokenNames: [String]
+    public let requiresNFCBeforeTokenize: Bool
+    public let calibration: Format2Calibration
+
+    public static func load(
+        directoryPath: String,
+        explicitGGUFPath: String? = nil,
+        calibrationMode: BasalCalibrationMode = .directoryDefault
+    ) throws(BasalRuntimeError) -> BasalModelDirectory {
+        let dirURL = URL(fileURLWithPath: directoryPath, isDirectory: true)
+        let basalJSON = try parseBasalJSON(at: dirURL.appendingPathComponent("basal.json"))
+        let ggufPath = try resolveGGUFPath(in: dirURL, explicit: explicitGGUFPath)
+        let (bosToken, configSpecials) = try parseTokenizerConfig(
+            at: dirURL.appendingPathComponent("tokenizer_config.json")
+        )
+        let templateText = try readUTF8Text(
+            at: dirURL.appendingPathComponent("chat_template.jinja"),
+            label: "chat_template.jinja"
+        )
+        let chatTemplate: Format2ChatTemplate
+        do {
+            chatTemplate = try Format2ChatTemplate.detect(
+                fromJinjaTemplate: templateText,
+                bosToken: bosToken
+            )
+        } catch {
+            throw .promptError(error)
+        }
+        let (addedSpecials, requiresNFC) = try readTokenizerHeaderMetadata(
+            at: dirURL.appendingPathComponent("tokenizer.json")
+        )
+        let combinedSpecials = Array(Set(configSpecials).union(addedSpecials)).sorted()
+        let calibration = try loadCalibration(in: dirURL, mode: calibrationMode)
+
+        return BasalModelDirectory(
+            modelName: basalJSON.name,
+            ggufPath: ggufPath,
+            promptFormat: basalJSON.promptFormat,
+            chatTemplate: chatTemplate,
+            specialTokenNames: combinedSpecials,
+            requiresNFCBeforeTokenize: requiresNFC,
+            calibration: calibration
+        )
+    }
+
+    private struct ParsedBasalJSON {
+        let name: String
+        let promptFormat: Int
+    }
+
+    private static func parseBasalJSON(at url: URL) throws(BasalRuntimeError) -> ParsedBasalJSON {
+        let data = try readFileData(at: url, label: "basal.json")
+        let root: OrderedJSONValue
+        do {
+            root = try OrderedJSONValue.parse(data)
+        } catch {
+            throw .invalidModelDirectory("basal.json: \(error.description)")
+        }
+        let reqFmt = BasalDirectoryDescriptor.requiredPromptFormat
+        guard let prompt = root.field("prompt")?.intValue, prompt == reqFmt else {
+            throw .invalidModelDirectory("basal.json must declare \"prompt\": 2")
+        }
+        guard let readout = root.field("readout"),
+            readout.field("kind")?.stringValue == BasalDirectoryDescriptor.requiredReadoutKind,
+            readout.field("codes")?.intValue == BasalDirectoryDescriptor.requiredOptionCodeCount,
+            readout.field("prefill")?.stringValue == BasalDirectoryDescriptor.requiredReadoutPrefill
+        else {
+            throw .invalidModelDirectory("basal.json readout does not match format-2 contract")
+        }
+        let name = root.field("name")?.stringValue ?? "basal-format2"
+        return ParsedBasalJSON(name: name, promptFormat: prompt)
+    }
+
+    private static func resolveGGUFPath(
+        in dirURL: URL,
+        explicit: String?
+    ) throws(BasalRuntimeError) -> String {
+        if let explicit, !explicit.isEmpty {
+            guard FileManager.default.fileExists(atPath: explicit) else {
+                throw .invalidModelDirectory("GGUF file not found at '\(explicit)'")
+            }
+            return explicit
+        }
+        let entries: [String]
+        do {
+            entries = try FileManager.default.contentsOfDirectory(atPath: dirURL.path)
+        } catch {
+            throw .invalidModelDirectory(
+                "failed listing '\(dirURL.path)': \(error.localizedDescription)"
+            )
+        }
+        let ggufs = entries.filter { $0.lowercased().hasSuffix(".gguf") }.sorted()
+        guard let first = ggufs.first else {
+            throw .invalidModelDirectory("no .gguf file found in '\(dirURL.path)'; pass --gguf")
+        }
+        return dirURL.appendingPathComponent(first).path
+    }
+
+    private static let singleSpecialConfigKeys = [
+        "bos_token", "eos_token", "unk_token", "pad_token", "sep_token", "cls_token",
+        "mask_token", "audio_bos_token", "audio_eos_token", "audio_token",
+        "image_token", "video_token", "vision_bos_token", "vision_eos_token",
+    ]
+
+    private static func parseTokenizerConfig(
+        at url: URL
+    ) throws(BasalRuntimeError) -> (bosToken: String?, specialNames: [String]) {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            return (nil, [])
+        }
+        let data = try readFileData(at: url, label: "tokenizer_config.json")
+        let root: OrderedJSONValue
+        do {
+            root = try OrderedJSONValue.parse(data)
+        } catch {
+            throw .invalidModelDirectory("tokenizer_config.json: \(error.description)")
+        }
+        let bos = extractTokenContent(root.field("bos_token"))
+        var specials = Set(
+            singleSpecialConfigKeys.compactMap { extractTokenContent(root.field($0)) })
+        collectConfigSpecials(from: root, into: &specials)
+        return (bos, specials.sorted())
+    }
+
+    private static func collectConfigSpecials(
+        from root: OrderedJSONValue,
+        into specials: inout Set<String>
+    ) {
+        if let additional = root.field("additional_special_tokens")?.arrayElements {
+            for token in additional.compactMap(extractTokenContent) { specials.insert(token) }
+        }
+        if let modelSpecific = root.field("model_specific_special_tokens")?.objectEntries {
+            for (_, item) in modelSpecific {
+                if let token = extractTokenContent(item) { specials.insert(token) }
+            }
+        }
+        if let decoder = root.field("added_tokens_decoder")?.objectEntries {
+            for (_, entry) in decoder where entry.field("special") == .bool(true) {
+                if let content = entry.field("content")?.stringValue { specials.insert(content) }
+            }
+        }
+    }
+
+    private static func extractTokenContent(_ value: OrderedJSONValue?) -> String? {
+        guard let value, value != .null else { return nil }
+        if let text = value.stringValue { return text }
+        return value.field("content")?.stringValue
+    }
+}
+
+extension BasalModelDirectory {
+    /// Reads only the leading metadata header (`added_tokens` and `normalizer`) of `tokenizer.json`
+    /// without deserializing the full ~20 MB vocabulary table (`M-2026-11-26` RAM guard).
+    public static func readTokenizerHeaderMetadata(
+        at url: URL
+    ) throws(BasalRuntimeError) -> (specialNames: [String], requiresNFC: Bool) {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            return ([], false)
+        }
+        let headerBytes = try readBoundedPrefix(at: url, maxBytes: 262_144)
+        guard let headText = String(data: headerBytes, encoding: .utf8) else {
+            throw .invalidModelDirectory("tokenizer.json header is not valid UTF-8")
+        }
+        let specials = extractSpecialAddedTokens(in: headText)
+        let normSlice = extractBalancedJSONValue(in: headText, afterKey: "\"normalizer\"")
+        let normJSON = normSlice.flatMap { try? OrderedJSONValue.parse($0) }
+        let requiresNFC = normJSON?.field("type")?.stringValue == "NFC"
+        return (specials.sorted(), requiresNFC)
+    }
+
+    private static func extractSpecialAddedTokens(in headText: String) -> [String] {
+        guard let addedSlice = extractBalancedJSONValue(in: headText, afterKey: "\"added_tokens\""),
+            let parsed = try? OrderedJSONValue.parse(addedSlice),
+            let items = parsed.arrayElements
+        else {
+            return []
+        }
+        return items.compactMap { item -> String? in
+            guard item.field("special") == .bool(true) else { return nil }
+            return item.field("content")?.stringValue
+        }
+    }
+
+    private static func readBoundedPrefix(
+        at url: URL,
+        maxBytes: Int
+    ) throws(BasalRuntimeError) -> Data {
+        do {
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            let chunk = try handle.read(upToCount: maxBytes) ?? Data()
+            var end = chunk.count
+            while end > 0 && (chunk[end - 1] & 0b1100_0000) == 0b1000_0000 {
+                end -= 1
+            }
+            if end > 0 && (chunk[end - 1] & 0b1000_0000) != 0 {
+                end -= 1
+            }
+            return chunk.prefix(end)
+        } catch {
+            throw .invalidModelDirectory(
+                "failed reading tokenizer.json: \(error.localizedDescription)"
+            )
+        }
+    }
+
+    private static func extractBalancedJSONValue(in text: String, afterKey key: String) -> String? {
+        guard let keyRange = text.range(of: key),
+            let colonIdx = text[keyRange.upperBound...].firstIndex(of: ":")
+        else {
+            return nil
+        }
+        var idx = text.index(after: colonIdx)
+        while idx < text.endIndex && text[idx].isWhitespace {
+            idx = text.index(after: idx)
+        }
+        guard idx < text.endIndex else { return nil }
+        let opener = text[idx]
+        guard opener == "[" || opener == "{" else { return nil }
+        let closer: Character = opener == "[" ? "]" : "}"
+        return scanBalancedSlice(in: text, from: idx, opener: opener, closer: closer)
+    }
+
+    private static func scanBalancedSlice(
+        in text: String,
+        from start: String.Index,
+        opener: Character,
+        closer: Character
+    ) -> String? {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        var cursor = start
+        while cursor < text.endIndex {
+            let char = text[cursor]
+            if inString {
+                escaped = escaped ? false : (char == "\\")
+                if !escaped && char == "\"" { inString = false }
+            } else if char == "\"" {
+                inString = true
+            } else if char == opener {
+                depth += 1
+            } else if char == closer {
+                depth -= 1
+                if depth == 0 { return String(text[start...cursor]) }
+            }
+            cursor = text.index(after: cursor)
+        }
+        return nil
+    }
+
+    private static func loadCalibration(
+        in dirURL: URL,
+        mode: BasalCalibrationMode
+    ) throws(BasalRuntimeError) -> Format2Calibration {
+        switch mode {
+        case .uncalibrated:
+            return .uncalibrated
+        case .file(let path):
+            return try parseCalibrationFile(at: URL(fileURLWithPath: path), label: path)
+        case .directoryDefault:
+            let candidates = [
+                dirURL.appendingPathComponent("CALIBRATION.gguf.json"),
+                dirURL.appendingPathComponent("CALIBRATION.json"),
+            ]
+            for url in candidates where FileManager.default.fileExists(atPath: url.path) {
+                return try parseCalibrationFile(at: url, label: url.lastPathComponent)
+            }
+            return .uncalibrated
+        }
+    }
+
+    private static func parseCalibrationFile(
+        at url: URL,
+        label: String
+    ) throws(BasalRuntimeError) -> Format2Calibration {
+        let data = try readFileData(at: url, label: label)
+        do {
+            return try Format2Calibration.parse(jsonData: data)
+        } catch {
+            throw .calibrationError(error)
+        }
+    }
+
+    private static func readFileData(at url: URL, label: String) throws(BasalRuntimeError) -> Data {
+        do {
+            return try Data(contentsOf: url)
+        } catch {
+            throw .invalidModelDirectory("failed reading \(label): \(error.localizedDescription)")
+        }
+    }
+
+    private static func readUTF8Text(
+        at url: URL,
+        label: String
+    ) throws(BasalRuntimeError) -> String {
+        let data = try readFileData(at: url, label: label)
+        guard let text = String(data: data, encoding: .utf8) else {
+            throw .invalidModelDirectory("\(label) is not valid UTF-8")
+        }
+        return text
+    }
+}

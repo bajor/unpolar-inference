@@ -1,12 +1,18 @@
 {
   "schema": 1,
-  "contract_version": 1,
+  "contract_version": 3,
   "prompt_format": 2,
   "readout": {
     "kind": "code logits",
     "option_codes": 255,
     "prefill": "{\"answer\": \"",
-    "minimum_single_token_codes": ["A", "B", "C", "D", "E"]
+    "minimum_single_token_codes": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E"
+    ]
   },
   "upstream_reference": {
     "id": "basal-engine",
@@ -15,7 +21,19 @@
     "revision": "50ce7997520b336e214d6f916aa3e0e4ed83cdc7",
     "license": "Apache-2.0"
   },
-  "fixtures_root": "fixtures/basal-format-2",
-  "status": "pending-067",
-  "fixture_sets": []
+  "fixtures_root": "contract/basal-format2",
+  "status": "active",
+  "fixture_sets": [
+    {
+      "id": "basal-omni-pico-format2",
+      "model_id": "basal-omni-pico",
+      "model_revision": "f598459767ba6c7a1a911ba839011fe49f10957f",
+      "vectors_file": "pico-golden-prompts.jsonl",
+      "vectors_sha256": "48e5985de2ef69fd89586939e2cd41919598e282684c09b3a5b35f1530fdcf2f",
+      "metadata_file": "pico-tokenizer-metadata.json",
+      "metadata_sha256": "cf100d97057e5ef78c2a191b332506cc667eeac9fb1f6b7862031a4ceea8d72b",
+      "request_count": 31,
+      "prompt_count": 38
+    }
+  ]
 }

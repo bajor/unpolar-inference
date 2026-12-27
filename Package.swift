@@ -159,6 +159,7 @@ let package = Package(
             name: "DecisionKitTests",
             dependencies: [
                 "DecisionContract",
+                "DecisionsCheckSupport",
                 "ModelAdmission",
                 "BasalRuntime",
                 "ModelPreparation",
