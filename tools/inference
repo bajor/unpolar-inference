@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from lib.arch_diagram import (
     write_architecture_diagram,
 )
 from lib.contract_checks import check_contract_package, check_contract_version
+from lib.fetch_model import STOCK_PICO_SPEC, fetch_pinned_model
 from lib.governance_checks import check_hygiene, check_licenses, check_open_source
 from lib.policy_and_release import run_plan, run_policy_gate, run_tag_contract_version
 from lib.r2_doc_guards import check_r2_doc_guards
@@ -98,6 +100,15 @@ def _build_parser() -> argparse.ArgumentParser:
     cv_cmd.add_argument("--staged", action="store_true")
 
     sub.add_parser("check-contract-package")
+
+    fetch_cmd = sub.add_parser("fetch-model")
+    fetch_cmd.add_argument("--model", default=STOCK_PICO_SPEC.model_id)
+    fetch_cmd.add_argument("--dest", type=Path, required=True)
+    fetch_cmd.add_argument("--source-dir", type=Path, action="append", default=[])
+    fetch_cmd.add_argument("--verify-only", action="store_true")
+    fetch_cmd.add_argument("--offline", action="store_true")
+    fetch_cmd.add_argument("--gguf-only", action="store_true")
+    fetch_cmd.add_argument("--json", action="store_true")
 
     return parser
 
@@ -198,6 +209,27 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.command == "check-contract-package":
         return _print_result("check-contract-package", check_contract_package(root))
+    if args.command == "fetch-model":
+        code, summary = fetch_pinned_model(
+            repo_root=root,
+            dest_dir=args.dest,
+            model_id=args.model,
+            source_dirs=args.source_dir,
+            verify_only=args.verify_only,
+            offline=args.offline,
+            gguf_only=args.gguf_only,
+        )
+        if args.json:
+            print(json.dumps(summary, indent=2))
+        elif code == 0:
+            print(
+                f"fetch-model: PASS ({summary['model_id']}, "
+                f"{summary['verified_count']}/{summary['file_count']} files verified)"
+            )
+        else:
+            err = summary.get("error") or "; ".join(summary.get("errors", []))
+            print(f"fetch-model: FAIL ({err})", file=sys.stderr)
+        return code
     return 1
 
 
