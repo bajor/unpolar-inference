@@ -41,8 +41,8 @@ public struct Qwen35AddedToken: Equatable, Hashable, Sendable {
 /// Lightweight pure-Swift Qwen3.5 BPE tokenizer verified 1:1 against HF Python and `llama_tokenize`.
 ///
 /// Requires zero GGUF weights and zero Metal initialization (`TOK-01`, `068`).
-/// Stores only 256 base byte IDs, `added_tokens`, and packed integer merge pairs so steady-state
-/// memory stays small (~6-10 MiB for 248k `pico`, ~1-2 MiB for 40k `pico-t`).
+/// Stores only 256 base byte IDs, `added_tokens`, and packed integer merge pairs without
+/// constructing a Foundation JSON DOM tree.
 public struct Qwen35BPETokenizer: Format2Tokenizer, Sendable {
     /// Exact Qwen2/3.5 pre-tokenizer regex from `basal-omni-pico/tokenizer.json`.
     public static let qwen35PreTokenizerPattern =
@@ -93,6 +93,7 @@ public struct Qwen35BPETokenizer: Format2Tokenizer, Sendable {
     /// verifying optional expected digest and byte length before parsing (`TOK-01`).
     public static func load(
         fromTokenizerJSON url: URL,
+        pathLabel: String? = nil,
         expectedSHA256: SHA256Digest? = nil,
         expectedBytes: UInt64? = nil
     ) throws(BasalRuntimeError) -> Qwen35BPETokenizer {
@@ -106,7 +107,7 @@ public struct Qwen35BPETokenizer: Format2Tokenizer, Sendable {
         }
         return try load(
             tokenizerJSONData: data,
-            pathLabel: url.path,
+            pathLabel: pathLabel ?? url.path,
             expectedSHA256: expectedSHA256,
             expectedBytes: expectedBytes
         )
@@ -161,14 +162,14 @@ public struct Qwen35BPETokenizer: Format2Tokenizer, Sendable {
         )
         return try Qwen35CompactVocabCodec.decode(
             data: data,
-            pathLabel: url.path,
+            pathLabel: expectedSourceTokenizer.path,
             expectedSourceTokenizer: expectedSourceTokenizer
         )
     }
 
     /// Serializes this tokenizer to a compact self-checksummed `.utok` binary table.
-    public func serializeCompactTable() -> Data {
-        Qwen35CompactVocabCodec.encode(self)
+    public func serializeCompactTable() throws(BasalRuntimeError) -> Data {
+        try Qwen35CompactVocabCodec.encode(self)
     }
 
     /// Tokenizes `text` into exact Qwen3.5 token IDs matching Hugging Face `tokenizers` (`add_special_tokens=False`).

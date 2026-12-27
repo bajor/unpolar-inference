@@ -563,6 +563,7 @@ struct Format2CalibrationChunkingAndLiveTests {
         private func loadLivePicoRuntime(picoDirPath: String) throws -> BasalRuntime {
             let modelDir = try BasalModelDirectory.load(
                 directoryPath: picoDirPath,
+                tokenizerBindingPolicy: .unboundHarness,
                 calibrationMode: .uncalibrated
             )
             let baseEnvelope = ProfileContractSpec.defaultR1Spec(for: .macosDecision).envelope

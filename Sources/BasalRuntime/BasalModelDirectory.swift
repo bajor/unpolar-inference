@@ -26,6 +26,7 @@ public struct BasalModelDirectory: Equatable, Sendable {
     public let modelName: String
     public let ggufPath: String
     public let tokenizerBinding: TokenizerDigestBinding
+    public let tokenizerBindingPolicy: TokenizerBindingPolicy
     public let chatTemplate: Format2ChatTemplate
     public let specialTokenNames: [String]
     public let requiresNFCBeforeTokenize: Bool
@@ -35,7 +36,7 @@ public struct BasalModelDirectory: Equatable, Sendable {
         directoryPath: String,
         explicitGGUFPath: String? = nil,
         explicitTokenizerPath: String? = nil,
-        tokenizerBindingPolicy: TokenizerBindingPolicy = .unboundHarness,
+        tokenizerBindingPolicy: TokenizerBindingPolicy,
         calibrationMode: BasalCalibrationMode = .directoryDefault
     ) throws(BasalRuntimeError) -> BasalModelDirectory {
         let dirURL = URL(fileURLWithPath: directoryPath, isDirectory: true)
@@ -79,6 +80,7 @@ public struct BasalModelDirectory: Equatable, Sendable {
             modelName: modelName,
             ggufPath: ggufPath,
             tokenizerBinding: observedTokenizer,
+            tokenizerBindingPolicy: tokenizerBindingPolicy,
             chatTemplate: chatTemplate,
             specialTokenNames: combinedSpecials,
             requiresNFCBeforeTokenize: requiresNFC,
@@ -93,10 +95,21 @@ public struct BasalModelDirectory: Equatable, Sendable {
         blobs: [BlobEntry],
         calibrationMode: BasalCalibrationMode = .directoryDefault
     ) throws(BasalRuntimeError) -> BasalModelDirectory {
-        guard let binding = profile.tokenizerBinding(from: blobs) else {
+        for relPath in [profile.modelPath, profile.tokenizerPath, profile.basalJSONPath] {
+            guard !relPath.isEmpty,
+                !relPath.hasPrefix("/"),
+                !relPath.split(separator: "/").contains("..")
+            else {
+                throw .invalidModelDirectory(
+                    "profile '\(profile.profile)' contains unsafe path '\(relPath)'"
+                )
+            }
+        }
+        let matchingBlobs = blobs.filter { $0.path == profile.tokenizerPath }
+        guard matchingBlobs.count == 1, let binding = profile.tokenizerBinding(from: blobs) else {
             throw .invalidModelDirectory(
                 "profile '\(profile.profile)' tokenizer_path '\(profile.tokenizerPath)' "
-                    + "not present in blobs"
+                    + "must appear exactly once in blobs"
             )
         }
         let modelURL = releaseDirectory.appendingPathComponent(profile.modelPath)
@@ -238,7 +251,9 @@ public struct BasalModelDirectory: Equatable, Sendable {
         "mask_token", "audio_bos_token", "audio_eos_token", "audio_token",
         "image_token", "video_token", "vision_bos_token", "vision_eos_token",
     ]
+}
 
+extension BasalModelDirectory {
     private static func parseTokenizerConfig(
         at url: URL
     ) throws(BasalRuntimeError) -> (bosToken: String?, specialNames: [String]) {
@@ -278,9 +293,7 @@ public struct BasalModelDirectory: Equatable, Sendable {
     private static func extractTokenContent(_ value: OrderedJSONValue?) -> String? {
         value?.stringValue ?? value?.field("content")?.stringValue
     }
-}
 
-extension BasalModelDirectory {
     /// Reads only the leading metadata header (`added_tokens` and `normalizer`) of `tokenizer.json`
     /// without deserializing the full ~20 MB vocabulary table (`M-2026-11-26` RAM guard).
     public static func readTokenizerHeaderMetadata(

@@ -25,6 +25,7 @@ public actor BoundTokenizerLoader {
         }
         let loaded = try Qwen35BPETokenizer.load(
             fromTokenizerJSON: tokenizerJSONURL,
+            pathLabel: binding.path,
             expectedSHA256: binding.sha256,
             expectedBytes: binding.bytes
         )

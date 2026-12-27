@@ -207,7 +207,7 @@ extension TokenizerBindingContractTests {
             replacementData.append(0x20)
             let replacementSHA = PureSHA256.hash(Array(replacementData))
             let expectedLoaderError = BasalRuntimeError.tokenizerDigestMismatch(
-                path: releaseFiles.tokenizerURL.path,
+                path: releaseFiles.profile.tokenizerPath,
                 expectedSHA256: originalTokSHA,
                 expectedBytes: UInt64(originalTokData.count),
                 actualSHA256: replacementSHA,
@@ -237,6 +237,7 @@ extension TokenizerBindingContractTests {
                 blobs: releaseFiles.manifest.blobs
             )
             #expect(boundDir.tokenizerBinding == binding)
+            #expect(boundDir.tokenizerBindingPolicy == .bound(binding))
         }
 
         @Test("@task-068 B1/B4 decisions tokenize-swift verifies fixture parity and 255 codes")
