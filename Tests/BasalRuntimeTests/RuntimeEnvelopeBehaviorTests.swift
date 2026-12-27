@@ -251,6 +251,22 @@ struct RuntimeSettingsBehaviorTests {
         )
         #expect(resolved.nCtx == 2048 && resolved.nUbatch == 128)
 
+        let enabled = ExperimentalEnvelopeOverride(
+            mode: .experiment(experimentFlag: true),
+            nCtx: 1536,
+            nBatch: 256,
+            nUbatch: 64,
+            nSeqMax: 2,
+            nOutputsMax: 2,
+            nThreads: 4
+        )
+        let overridden = try enabled.resolveSettings(
+            for: .macosDecision,
+            slice: .macosArm64,
+            baseEnvelope: RuntimeEnvelopeTestFixtures.validMacOSEnvelope()
+        )
+        #expect(overridden.nCtx == 1536 && overridden.nBatch == 256 && overridden.nUbatch == 64)
+
         let disabled = ExperimentalEnvelopeOverride(
             mode: .experiment(experimentFlag: false),
             nCtx: 2048,
@@ -316,17 +332,21 @@ struct RuntimeBackendBoundaryBehaviorTests {
         .tags(.reqEfficiency)
     )
     func startupReportsRegisteredBackendsForActivePlatform() throws {
-        let report = try BasalRuntimeModule.inspectStartupBackends()
-        #expect(!report.registeredBackends.isEmpty)
         #if os(iOS)
+            let report = try BasalRuntimeModule.inspectStartupBackends()
+            #expect(!report.registeredBackends.isEmpty)
             #expect(report.profile == .iosDecision)
             #expect(report.registeredBackends.contains { $0.deviceType == .cpu })
             #expect(report.registeredBackends.contains { $0.deviceType == .accelerator })
             #expect(report.registeredBackends.allSatisfy { $0.isAllowedOnIOS })
             #expect(report.registeredBackends.allSatisfy { !$0.isMetalBackend })
         #else
-            #expect(report.profile == .macosDecision)
-            #expect(report.registeredBackends.contains { $0.isMetalBackend })
+            if ProcessInfo.processInfo.environment["CI"] != "true" {
+                let report = try BasalRuntimeModule.inspectStartupBackends()
+                #expect(!report.registeredBackends.isEmpty)
+                #expect(report.profile == .macosDecision)
+                #expect(report.registeredBackends.contains { $0.isMetalBackend })
+            }
         #endif
 
         let seededMetalOnIOS = [

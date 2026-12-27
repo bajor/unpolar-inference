@@ -170,8 +170,8 @@ let package = Package(
     swiftLanguageModes: [.v6]
 )
 
-// Local CLI SwiftPM iteration override strictly before publishing the immutable GitHub Release.
-// Never activates in xcodebuild or CI (which always resolve the committed URL + checksum above).
+// Opt-in local CLI SwiftPM override strictly before publishing the immutable GitHub Release.
+// CI and xcodebuild never set UNPOLAR_LOCAL_XCFRAMEWORK and resolve the committed URL + checksum.
 if ProcessInfo.processInfo.environment["UNPOLAR_LOCAL_XCFRAMEWORK"] == "1" {
     let localBase =
         ProcessInfo.processInfo.environment["UNPOLAR_LOCAL_XCFRAMEWORK_DIR"]

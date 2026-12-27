@@ -229,9 +229,6 @@ def locate_xcframeworks(root: Path, explicit_dir: Path | None = None) -> tuple[P
     env_dir = os.environ.get("UNPOLAR_LOCAL_XCFRAMEWORK_DIR", "").strip()
     if env_dir:
         candidates.append(Path(env_dir))
-    scratch_artifacts = _apple_dev_artifacts_dir(root)
-    if scratch_artifacts is not None:
-        candidates.append(scratch_artifacts)
     candidates.extend(
         [
             root / ".build" / "artifacts" / "unpolar-inference",
@@ -239,6 +236,9 @@ def locate_xcframeworks(root: Path, explicit_dir: Path | None = None) -> tuple[P
             root / ".build" / "local-xcframeworks",
         ]
     )
+    scratch_artifacts = _apple_dev_artifacts_dir(root)
+    if scratch_artifacts is not None:
+        candidates.append(scratch_artifacts)
 
     runtime_xcf: Path | None = None
     ref_xcf: Path | None = None

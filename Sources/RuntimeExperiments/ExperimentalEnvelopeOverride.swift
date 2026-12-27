@@ -83,8 +83,13 @@ public struct ExperimentalEnvelopeOverride: Equatable, Hashable, Sendable {
         requestedShape: RuntimeShapeRequest? = nil,
         actualBinarySHA256: SHA256Digest? = nil
     ) throws(OverrideError) -> RuntimeSettings {
-        if case .experiment(let flag) = mode, !flag {
-            throw .experimentFlagNotEnabled
+        let replaceQualified: Bool
+        switch mode {
+        case .preQualification:
+            replaceQualified = false
+        case .experiment(let flag):
+            guard flag else { throw .experimentFlagNotEnabled }
+            replaceQualified = true
         }
         let materialized = RuntimeEnvelope(
             runtime: baseEnvelope.runtime,
@@ -100,13 +105,13 @@ public struct ExperimentalEnvelopeOverride: Equatable, Hashable, Sendable {
             lazyMode: baseEnvelope.lazyMode,
             sequencesPerDecode: baseEnvelope.sequencesPerDecode,
             nRsSeq: baseEnvelope.nRsSeq,
-            nSeqMax: baseEnvelope.nSeqMax ?? nSeqMax,
-            nCtx: baseEnvelope.nCtx ?? nCtx,
-            nBatch: baseEnvelope.nBatch ?? nBatch,
-            nUbatch: baseEnvelope.nUbatch ?? nUbatch,
-            nOutputsMax: baseEnvelope.nOutputsMax ?? nOutputsMax,
-            nThreads: baseEnvelope.nThreads ?? nThreads,
-            stateReuse: baseEnvelope.stateReuse ?? stateReuse
+            nSeqMax: replaceQualified ? nSeqMax : (baseEnvelope.nSeqMax ?? nSeqMax),
+            nCtx: replaceQualified ? nCtx : (baseEnvelope.nCtx ?? nCtx),
+            nBatch: replaceQualified ? nBatch : (baseEnvelope.nBatch ?? nBatch),
+            nUbatch: replaceQualified ? nUbatch : (baseEnvelope.nUbatch ?? nUbatch),
+            nOutputsMax: replaceQualified ? nOutputsMax : (baseEnvelope.nOutputsMax ?? nOutputsMax),
+            nThreads: replaceQualified ? nThreads : (baseEnvelope.nThreads ?? nThreads),
+            stateReuse: replaceQualified ? stateReuse : (baseEnvelope.stateReuse ?? stateReuse)
         )
         do {
             return try RuntimeSettings.build(
