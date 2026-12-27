@@ -9,6 +9,7 @@ extension Tag {
     @Tag static var task068: Self
     @Tag static var task069: Self
     @Tag static var task069p: Self
+    @Tag static var task070: Self
     @Tag static var taskM05: Self
     @Tag static var reqBasalModels: Self
     @Tag static var reqCommercialUse: Self
