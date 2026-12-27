@@ -167,8 +167,8 @@ struct GitHubActionsMigrationTests {
 
         let preCommitURL = RepositoryFixture.repoRoot.appendingPathComponent(".githooks/pre-commit")
         let preCommit = try String(contentsOf: preCommitURL, encoding: .utf8)
-        #expect(preCommit.contains("swift build -Xswiftc -warnings-as-errors"))
-        #expect(preCommit.contains("swift test -Xswiftc -warnings-as-errors"))
+        #expect(preCommit.contains("swift build --disable-keychain -Xswiftc -warnings-as-errors"))
+        #expect(preCommit.contains("swift test --disable-keychain -Xswiftc -warnings-as-errors"))
     }
 
     @Test("@task-M05 A1 disposable fixture commands remain isolated from outer BASE_SHA")

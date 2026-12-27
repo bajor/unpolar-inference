@@ -6,7 +6,7 @@ import Testing
 enum PublishedContractFixtureBuilder {
     struct ReleaseFixtureOptions {
         var profile: ModelProfileKind = .iosDecision
-        var contractVersion = 1
+        var contractVersion = ProfileContractSpec.currentR1ContractVersion
         var basalBaseSHA256 = BasalBaseRegister.defaultR1.entries[0].sha256
         var fusedAdapterSHA256: SHA256Digest?
         var categoryHead: String?
@@ -260,10 +260,15 @@ struct PublishedContractBehaviorTests {
             #expect(unbumped.combinedOutput.contains("MODEL-08"))
             #expect(unbumped.combinedOutput.contains(profilesRel))
 
-            try RepositoryFixture.writeAndStage("contract/VERSION", content: "2\n", in: repo)
+            let nextVersion = ProfileContractSpec.currentR1ContractVersion + 1
+            try RepositoryFixture.writeAndStage(
+                "contract/VERSION",
+                content: "\(nextVersion)\n",
+                in: repo
+            )
             let commitBump = try RepositoryFixture.run(
                 "/usr/bin/git",
-                arguments: ["commit", "-m", "Raise contract/VERSION to 2"],
+                arguments: ["commit", "-m", "Raise contract/VERSION to \(nextVersion)"],
                 in: repo
             )
             try #require(commitBump.status == 0, "\(commitBump.combinedOutput)")
@@ -279,10 +284,14 @@ struct PublishedContractBehaviorTests {
     @Test("@task-066a B3 VERSION raise on main tags MAJOR; merge without raise tags nothing")
     func versionRaiseTagsMajorAndNoRaiseTagsNothing() throws {
         try RepositoryFixture.withDisposableRepo { repo in
+            let curVer = ProfileContractSpec.currentR1ContractVersion
+            let nextVer = curVer + 1
+            let initialTagName = "v\(curVer).0.0"
+            let nextTagName = "v\(nextVer).0.0"
             let tagArgs = ["tag-contract-version", "--base", "HEAD~1", "--head", "HEAD"]
             let initialTag = try RepositoryFixture.runInference(tagArgs, in: repo)
             try #require(initialTag.status == 0, "\(initialTag.combinedOutput)")
-            #expect(try RepositoryFixture.gitTags(in: repo) == ["v1.0.0"])
+            #expect(try RepositoryFixture.gitTags(in: repo) == [initialTagName])
 
             let readme = try String(
                 contentsOf: repo.appendingPathComponent("README.md"),
@@ -297,17 +306,17 @@ struct PublishedContractBehaviorTests {
             let noRaise = try RepositoryFixture.runInference(tagArgs, in: repo)
             #expect(noRaise.status == 0, "\(noRaise.combinedOutput)")
             #expect(noRaise.combinedOutput.contains("tagging nothing"))
-            #expect(try RepositoryFixture.gitTags(in: repo) == ["v1.0.0"])
+            #expect(try RepositoryFixture.gitTags(in: repo) == [initialTagName])
 
             try RepositoryFixture.commitFile(
                 "contract/VERSION",
-                content: "2\n",
-                message: "Raise contract/VERSION to 2",
+                content: "\(nextVer)\n",
+                message: "Raise contract/VERSION to \(nextVer)",
                 in: repo
             )
             let raised = try RepositoryFixture.runInference(tagArgs, in: repo)
             #expect(raised.status == 0, "\(raised.combinedOutput)")
-            #expect(try RepositoryFixture.gitTags(in: repo) == ["v1.0.0", "v2.0.0"])
+            #expect(try RepositoryFixture.gitTags(in: repo) == [initialTagName, nextTagName])
         }
     }
 
@@ -335,6 +344,7 @@ struct PublishedContractBehaviorTests {
     func decisionsCheckValidatesManifestFromContractTagCheckout() throws {
         let decisionsBin = try RepositoryFixture.decisionsBinaryPath()
         try RepositoryFixture.withDisposableRepo { repo in
+            let curVer = ProfileContractSpec.currentR1ContractVersion
             let tag = try RepositoryFixture.runInference(
                 ["tag-contract-version", "--base", "HEAD~1", "--head", "HEAD"],
                 in: repo
@@ -342,7 +352,7 @@ struct PublishedContractBehaviorTests {
             try #require(tag.status == 0, "\(tag.combinedOutput)")
             let checkout = try RepositoryFixture.run(
                 "/usr/bin/git",
-                arguments: ["checkout", "v1.0.0"],
+                arguments: ["checkout", "v\(curVer).0.0"],
                 in: repo
             )
             try #require(checkout.status == 0, "\(checkout.combinedOutput)")
@@ -354,20 +364,19 @@ struct PublishedContractBehaviorTests {
 
             let validDir = tempRoot.appendingPathComponent("valid", isDirectory: true)
             let valid = try PublishedContractFixtureBuilder.writeReleaseFixture(in: validDir)
+            let contractPath = repo.appendingPathComponent("contract").path
             let reportURL = tempRoot.appendingPathComponent("report.json")
             let validRun = try RepositoryFixture.run(
                 decisionsBin,
                 arguments: [
-                    "check",
-                    "--manifest", valid.manifestURL.path,
-                    "--contract-dir", repo.appendingPathComponent("contract").path,
-                    "--report", reportURL.path,
+                    "check", "--manifest", valid.manifestURL.path,
+                    "--contract-dir", contractPath, "--report", reportURL.path,
                 ],
                 in: repo
             )
             #expect(validRun.status == 0, "\(validRun.combinedOutput)")
             #expect(validRun.stdout.contains("\"status\":\"admitted\""))
-            #expect(validRun.stdout.contains("\"contract_version\":1"))
+            #expect(validRun.stdout.contains("\"contract_version\":\(curVer)"))
             #expect(validRun.stdout.contains(valid.expectedTupleSHA256.rawValue))
 
             let invalidDir = tempRoot.appendingPathComponent("invalid", isDirectory: true)
@@ -377,9 +386,7 @@ struct PublishedContractBehaviorTests {
             let invalidRun = try RepositoryFixture.run(
                 decisionsBin,
                 arguments: [
-                    "check",
-                    "--manifest", invalid.manifestURL.path,
-                    "--contract-dir", repo.appendingPathComponent("contract").path,
+                    "check", "--manifest", invalid.manifestURL.path, "--contract-dir", contractPath,
                 ],
                 in: repo
             )

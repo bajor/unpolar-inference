@@ -1,18 +1,18 @@
 import DecisionContract
 import Foundation
 
-struct LoadedContractPackage: Sendable {
-    let contractDir: URL
-    let contractVersion: Int
-    let basalRegister: BasalBaseRegister
-    let profiles: [ModelProfileKind: ProfileContractSpec]
+package struct LoadedContractPackage: Sendable {
+    package let contractDir: URL
+    package let contractVersion: Int
+    package let basalRegister: BasalBaseRegister
+    package let profiles: [ModelProfileKind: ProfileContractSpec]
 }
 
-enum ContractPackageError: Error, CustomStringConvertible {
+package enum ContractPackageError: Error, CustomStringConvertible {
     case contractDirNotFound(String)
     case invalidContractFile(String)
 
-    var description: String {
+    package var description: String {
         switch self {
         case .contractDirNotFound(let detail):
             return "CONTRACT-NOT-FOUND: \(detail)"
@@ -22,8 +22,8 @@ enum ContractPackageError: Error, CustomStringConvertible {
     }
 }
 
-enum ContractPackageLoader {
-    static func resolveContractDirectory(explicitPath: String?) throws -> URL {
+package enum ContractPackageLoader {
+    package static func resolveContractDirectory(explicitPath: String?) throws -> URL {
         if let explicitPath {
             let url = URL(fileURLWithPath: explicitPath).standardizedFileURL
             let versionPath = url.appendingPathComponent("VERSION").path
@@ -49,7 +49,7 @@ enum ContractPackageLoader {
         )
     }
 
-    static func load(explicitPath: String?) throws -> LoadedContractPackage {
+    package static func load(explicitPath: String?) throws -> LoadedContractPackage {
         let dir = try resolveContractDirectory(explicitPath: explicitPath)
         let version = try loadVersion(from: dir.appendingPathComponent("VERSION"))
         let register = try loadBasalRegister(

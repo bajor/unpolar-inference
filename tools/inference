@@ -19,6 +19,12 @@ from lib.fetch_model import STOCK_PICO_SPEC, fetch_pinned_model
 from lib.governance_checks import check_hygiene, check_licenses, check_open_source
 from lib.policy_and_release import run_plan, run_policy_gate, run_tag_contract_version
 from lib.r2_doc_guards import check_r2_doc_guards
+from lib.runtime_checks import (
+    check_ios_bundle_no_metal,
+    check_macos_slice_metal_negative_control,
+    check_runtime_build,
+    check_slice_no_metal,
+)
 from lib.skills_lock import check_skills, sync_skills
 from lib.source_checks import check_lint_and_size, check_purity, run_diff_swift_tool
 
@@ -101,6 +107,15 @@ def _build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("check-contract-package")
 
+    rt_cmd = sub.add_parser("check-runtime-build")
+    rt_cmd.add_argument("--xcframework-dir", type=Path, default=None)
+    rt_cmd.add_argument("--require-binaries", action="store_true")
+
+    nm_cmd = sub.add_parser("check-no-metal")
+    nm_cmd.add_argument("--ios-slice", type=Path, action="append", default=[])
+    nm_cmd.add_argument("--ios-bundle", type=Path, action="append", default=[])
+    nm_cmd.add_argument("--macos-slice", type=Path, default=None)
+
     fetch_cmd = sub.add_parser("fetch-model")
     fetch_cmd.add_argument("--model", default=STOCK_PICO_SPEC.model_id)
     fetch_cmd.add_argument("--dest", type=Path, required=True)
@@ -168,6 +183,7 @@ def main(argv: list[str] | None = None) -> int:
             *check_open_source(root),
             *check_contract_version(root, base=args.base, staged=args.staged),
             *check_contract_package(root),
+            *check_runtime_build(root, require_binaries=False),
             *check_r2_doc_guards(root),
         ]
         return _print_result("check-fast-portable", all_errors)
@@ -209,6 +225,30 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.command == "check-contract-package":
         return _print_result("check-contract-package", check_contract_package(root))
+    if args.command == "check-runtime-build":
+        return _print_result(
+            "check-runtime-build",
+            check_runtime_build(
+                root,
+                xcframework_dir=args.xcframework_dir,
+                require_binaries=args.require_binaries,
+            ),
+        )
+    if args.command == "check-no-metal":
+        errors: list[str] = []
+        if not args.ios_slice and not args.ios_bundle and args.macos_slice is None:
+            print(
+                "PERF-08: pass at least one --ios-slice, --ios-bundle, or --macos-slice",
+                file=sys.stderr,
+            )
+            return 2
+        for slice_path in args.ios_slice:
+            errors.extend(check_slice_no_metal(slice_path))
+        for bundle_path in args.ios_bundle:
+            errors.extend(check_ios_bundle_no_metal(bundle_path))
+        if args.macos_slice is not None:
+            errors.extend(check_macos_slice_metal_negative_control(args.macos_slice))
+        return _print_result("check-no-metal", errors)
     if args.command == "fetch-model":
         code, summary = fetch_pinned_model(
             repo_root=root,

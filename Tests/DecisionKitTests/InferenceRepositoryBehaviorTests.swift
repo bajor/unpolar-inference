@@ -175,29 +175,34 @@ struct ContractTaggingBehaviorTests {
     @Test("@task-066c B5 raising contract/VERSION on main tags MAJOR")
     func contractVersionRaiseTagsMajor() throws {
         try RepositoryFixture.withDisposableRepo { repo in
+            let curVer = ProfileContractSpec.currentR1ContractVersion
+            let nextVer = curVer + 1
             let tagArgs = ["tag-contract-version", "--base", "HEAD~1", "--head", "HEAD"]
-            try seedInitialContractV1Tag(in: repo)
+            try seedInitialContractTag(in: repo, version: curVer)
 
             try RepositoryFixture.commitFile(
                 "contract/VERSION",
-                content: "2\n",
-                message: "Raise contract to v2",
+                content: "\(nextVer)\n",
+                message: "Raise contract to v\(nextVer)",
                 in: repo
             )
             let secondTag = try RepositoryFixture.runInference(tagArgs, in: repo)
             #expect(secondTag.status == 0, "\(secondTag.combinedOutput)")
-            #expect(try RepositoryFixture.gitTags(in: repo) == ["v1.0.0", "v2.0.0"])
+            #expect(
+                try RepositoryFixture.gitTags(in: repo)
+                    == ["v\(curVer).0.0", "v\(nextVer).0.0"]
+            )
         }
     }
 
-    private func seedInitialContractV1Tag(in repo: URL) throws {
+    private func seedInitialContractTag(in repo: URL, version: Int) throws {
         let versionURL = repo.appendingPathComponent("contract/VERSION")
         let existing = try? String(contentsOf: versionURL, encoding: .utf8)
-        if existing != "1\n" {
+        if existing != "\(version)\n" {
             try RepositoryFixture.commitFile(
                 "contract/VERSION",
-                content: "1\n",
-                message: "Seed contract v1",
+                content: "\(version)\n",
+                message: "Seed contract v\(version)",
                 in: repo
             )
         }
@@ -249,13 +254,15 @@ struct ContractTaggingBehaviorTests {
     @Test("@task-066c B5 multi-commit rebase merge raising contract/VERSION still tags MAJOR")
     func multiCommitRebaseMergeStillTagsMajor() throws {
         try RepositoryFixture.withDisposableRepo { repo in
+            let curVer = ProfileContractSpec.currentR1ContractVersion
+            let nextVer = curVer + 1
             let tagArgs = ["tag-contract-version", "--base", "HEAD~1", "--head", "HEAD"]
-            try seedInitialContractV1Tag(in: repo)
+            try seedInitialContractTag(in: repo, version: curVer)
 
             try RepositoryFixture.commitFile(
                 "contract/VERSION",
-                content: "2\n",
-                message: "Bump contract to v2",
+                content: "\(nextVer)\n",
+                message: "Bump contract to v\(nextVer)",
                 in: repo
             )
             let readmeURL = repo.appendingPathComponent("README.md")
@@ -269,15 +276,19 @@ struct ContractTaggingBehaviorTests {
 
             let tagRun = try RepositoryFixture.runInference(tagArgs, in: repo)
             #expect(tagRun.status == 0, "\(tagRun.combinedOutput)")
-            #expect(try RepositoryFixture.gitTags(in: repo) == ["v1.0.0", "v2.0.0"])
+            #expect(
+                try RepositoryFixture.gitTags(in: repo)
+                    == ["v\(curVer).0.0", "v\(nextVer).0.0"]
+            )
         }
     }
 
     @Test("@task-066c B5 docs-only merge on main tags nothing")
     func docsOnlyMergeTagsNothing() throws {
         try RepositoryFixture.withDisposableRepo { repo in
+            let curVer = ProfileContractSpec.currentR1ContractVersion
             let tagArgs = ["tag-contract-version", "--base", "HEAD~1", "--head", "HEAD"]
-            try seedInitialContractV1Tag(in: repo)
+            try seedInitialContractTag(in: repo, version: curVer)
 
             let readmeURL = repo.appendingPathComponent("README.md")
             let existing = try String(contentsOf: readmeURL, encoding: .utf8)
@@ -291,15 +302,16 @@ struct ContractTaggingBehaviorTests {
             let tagRun = try RepositoryFixture.runInference(tagArgs, in: repo)
             #expect(tagRun.status == 0, "\(tagRun.combinedOutput)")
             #expect(tagRun.combinedOutput.contains("tagging nothing"))
-            #expect(try RepositoryFixture.gitTags(in: repo) == ["v1.0.0"])
+            #expect(try RepositoryFixture.gitTags(in: repo) == ["v\(curVer).0.0"])
         }
     }
 
-    @Test("@task-066c B5 shallow clone of docs-only merge after v1.0.0 tags nothing")
+    @Test("@task-066c B5 shallow clone of docs-only merge after initial tag tags nothing")
     func shallowCloneDocsOnlyMergeTagsNothing() throws {
         try RepositoryFixture.withDisposableRepo { originRepo in
+            let curVer = ProfileContractSpec.currentR1ContractVersion
             let tagArgs = ["tag-contract-version", "--base", "HEAD~1", "--head", "HEAD"]
-            try seedInitialContractV1Tag(in: originRepo)
+            try seedInitialContractTag(in: originRepo, version: curVer)
 
             for step in 1...4 {
                 try RepositoryFixture.commitFile(

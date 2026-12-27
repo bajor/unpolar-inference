@@ -99,7 +99,9 @@ class PublishedContractUnitTests(unittest.TestCase):
             unbumped = check_contract_version(repo, base="HEAD~1", head="HEAD")
             self.assertTrue(any("MODEL-08" in err and rel in err for err in unbumped), unbumped)
 
-            _commit(repo, "contract/VERSION", "2\n", msg="Bump VERSION")
+            cur_ver = int((repo / "contract/VERSION").read_text(encoding="utf-8").strip())
+            next_ver = cur_ver + 1
+            _commit(repo, "contract/VERSION", f"{next_ver}\n", msg="Bump VERSION")
             bumped = check_contract_version(repo, base="HEAD~2", head="HEAD")
             self.assertEqual(bumped, [], bumped)
         finally:
@@ -127,7 +129,9 @@ class PublishedContractUnitTests(unittest.TestCase):
                 orig.replace("model_artifact_mib: 572", "model_artifact_mib: 550"),
                 encoding="utf-8",
             )
-            (repo / "contract/VERSION").write_text("2\n", encoding="utf-8")
+            cur_ver = int((repo / "contract/VERSION").read_text(encoding="utf-8").strip())
+            next_ver = cur_ver + 1
+            (repo / "contract/VERSION").write_text(f"{next_ver}\n", encoding="utf-8")
             subprocess.run(
                 ["git", "add", "contract/profiles.yaml", "contract/VERSION"],
                 cwd=repo,
@@ -167,7 +171,9 @@ class PublishedContractUnitTests(unittest.TestCase):
             self.assertEqual(code, 0, out)
             self.assertIn("tagging nothing", out)
 
-            _commit(repo, "contract/VERSION", "2\n", msg="Raise VERSION")
+            cur_ver = int((repo / "contract/VERSION").read_text(encoding="utf-8").strip())
+            next_ver = cur_ver + 1
+            _commit(repo, "contract/VERSION", f"{next_ver}\n", msg="Raise VERSION")
             code, out = run_tag_contract_version(repo, base="HEAD~1", head="HEAD")
             self.assertEqual(code, 0, out)
             tags = set(
@@ -175,7 +181,7 @@ class PublishedContractUnitTests(unittest.TestCase):
                     ["git", "tag", "-l"], cwd=repo, check=True, capture_output=True, text=True
                 ).stdout.splitlines()
             )
-            self.assertEqual(tags, {"v1.0.0", "v2.0.0"})
+            self.assertEqual(tags, {f"v{cur_ver}.0.0", f"v{next_ver}.0.0"})
         finally:
             shutil.rmtree(repo, ignore_errors=True)
 

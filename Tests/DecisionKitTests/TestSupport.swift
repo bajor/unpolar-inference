@@ -6,6 +6,7 @@ extension Tag {
     @Tag static var task066a: Self
     @Tag static var task066c: Self
     @Tag static var task066m: Self
+    @Tag static var task069: Self
     @Tag static var task069p: Self
     @Tag static var taskM05: Self
     @Tag static var reqBasalModels: Self
@@ -74,48 +75,55 @@ enum RepositoryFixture {
         in directory: URL,
         environment: [String: String] = [:]
     ) throws -> CommandResult {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = arguments
-        process.currentDirectoryURL = directory
+        #if os(macOS)
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: executable)
+            process.arguments = arguments
+            process.currentDirectoryURL = directory
 
-        var mergedEnv = ProcessInfo.processInfo.environment
-        for leakedVar in scrubbedEnvironmentVariables {
-            mergedEnv.removeValue(forKey: leakedVar)
-        }
-        mergedEnv["UNPOLAR_IN_SWIFT_TEST"] = "1"
-        for (key, value) in environment {
-            mergedEnv[key] = value
-        }
-        process.environment = mergedEnv
+            var mergedEnv = ProcessInfo.processInfo.environment
+            for leakedVar in scrubbedEnvironmentVariables {
+                mergedEnv.removeValue(forKey: leakedVar)
+            }
+            mergedEnv["UNPOLAR_IN_SWIFT_TEST"] = "1"
+            for (key, value) in environment {
+                mergedEnv[key] = value
+            }
+            process.environment = mergedEnv
 
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("unpolar-cmd-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: tempDir) }
+            let tempDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("unpolar-cmd-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(
+                at: tempDir,
+                withIntermediateDirectories: true
+            )
+            defer { try? FileManager.default.removeItem(at: tempDir) }
 
-        let stdoutURL = tempDir.appendingPathComponent("stdout")
-        let stderrURL = tempDir.appendingPathComponent("stderr")
-        FileManager.default.createFile(atPath: stdoutURL.path, contents: nil)
-        FileManager.default.createFile(atPath: stderrURL.path, contents: nil)
-        let stdoutHandle = try FileHandle(forWritingTo: stdoutURL)
-        let stderrHandle = try FileHandle(forWritingTo: stderrURL)
-        process.standardOutput = stdoutHandle
-        process.standardError = stderrHandle
+            let stdoutURL = tempDir.appendingPathComponent("stdout")
+            let stderrURL = tempDir.appendingPathComponent("stderr")
+            FileManager.default.createFile(atPath: stdoutURL.path, contents: nil)
+            FileManager.default.createFile(atPath: stderrURL.path, contents: nil)
+            let stdoutHandle = try FileHandle(forWritingTo: stdoutURL)
+            let stderrHandle = try FileHandle(forWritingTo: stderrURL)
+            process.standardOutput = stdoutHandle
+            process.standardError = stderrHandle
 
-        try process.run()
-        process.waitUntilExit()
-        try stdoutHandle.close()
-        try stderrHandle.close()
+            try process.run()
+            process.waitUntilExit()
+            try stdoutHandle.close()
+            try stderrHandle.close()
 
-        let stdoutData = (try? Data(contentsOf: stdoutURL)) ?? Data()
-        let stderrData = (try? Data(contentsOf: stderrURL)) ?? Data()
+            let stdoutData = (try? Data(contentsOf: stdoutURL)) ?? Data()
+            let stderrData = (try? Data(contentsOf: stderrURL)) ?? Data()
 
-        return CommandResult(
-            status: process.terminationStatus,
-            stdout: String(bytes: stdoutData, encoding: .utf8) ?? "",
-            stderr: String(bytes: stderrData, encoding: .utf8) ?? ""
-        )
+            return CommandResult(
+                status: process.terminationStatus,
+                stdout: String(bytes: stdoutData, encoding: .utf8) ?? "",
+                stderr: String(bytes: stderrData, encoding: .utf8) ?? ""
+            )
+        #else
+            throw FixtureError.unsupportedPlatform
+        #endif
     }
 
     static func dumpPackageJSON() throws -> [String: Any] {
@@ -167,26 +175,34 @@ enum RepositoryFixture {
     }
 
     static func decisionsBinaryPath() throws -> String {
+        try productBinaryPath(named: "decisions")
+    }
+
+    static func decisionsReferenceBinaryPath() throws -> String {
+        try productBinaryPath(named: "decisions-reference")
+    }
+
+    private static func productBinaryPath(named name: String) throws -> String {
         for bundle in Bundle.allBundles where bundle.bundlePath.hasSuffix(".xctest") {
             let candidate = URL(fileURLWithPath: bundle.bundlePath)
                 .deletingLastPathComponent()
-                .appendingPathComponent("decisions").path
+                .appendingPathComponent(name).path
             if FileManager.default.isExecutableFile(atPath: candidate) {
                 return candidate
             }
         }
         let binPath = try run(
             "/usr/bin/env",
-            arguments: ["swift", "build", "--show-bin-path"],
+            arguments: ["swift", "build", "--disable-keychain", "--show-bin-path"],
             in: repoRoot
         )
         try #require(binPath.status == 0, "\(binPath.combinedOutput)")
         let dir = binPath.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
-        let executable = URL(fileURLWithPath: dir).appendingPathComponent("decisions").path
+        let executable = URL(fileURLWithPath: dir).appendingPathComponent(name).path
         if !FileManager.default.isExecutableFile(atPath: executable) {
             let build = try run(
                 "/usr/bin/env",
-                arguments: ["swift", "build", "--product", "decisions"],
+                arguments: ["swift", "build", "--disable-keychain", "--product", name],
                 in: repoRoot
             )
             try #require(build.status == 0, "\(build.combinedOutput)")
@@ -272,4 +288,5 @@ enum RepositoryFixture {
 
 enum FixtureError: Error {
     case gitSetupFailed(String)
+    case unsupportedPlatform
 }

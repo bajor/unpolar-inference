@@ -7,7 +7,7 @@ SKILLS_SOURCE ?=
 PERF_REPO ?= $(UNPOLAR_PERFORMANCE_REPO)
 REPORT_COMMIT ?= HEAD
 
-.PHONY: help install-hooks skills-sync check-skills gen-arch-diagram check-arch-diagram check-perf-reports check-contract-version check-fast-portable check-fast-staged check-hygiene check-format-swift check-lint-swift check-fast check-swift check test
+.PHONY: help install-hooks skills-sync check-skills gen-arch-diagram check-arch-diagram check-perf-reports check-contract-version check-runtime-build check-fast-portable check-fast-staged check-hygiene check-format-swift check-lint-swift check-fast check-swift check test
 
 help:
 	@echo "Targets: install-hooks, skills-sync REF=<commit>, check-skills, gen-arch-diagram, check-arch-diagram, check-perf-reports, check-contract-version, check-fast, check-fast-portable, check-swift, check, test"
@@ -72,6 +72,9 @@ check-contract-version:
 		$(PYTHON) tools/inference check-contract-version; \
 	fi
 
+check-runtime-build:
+	@$(PYTHON) tools/inference check-runtime-build --require-binaries
+
 check-fast-portable:
 	@if [ -n "$(BASE_SHA)" ]; then \
 		$(PYTHON) tools/inference check-fast-portable --base "$(BASE_SHA)"; \
@@ -128,8 +131,9 @@ check-fast: check-fast-portable check-hygiene
 	fi
 
 check-swift: check-format-swift check-lint-swift
-	@env -u BASE_SHA -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u STAGED swift build -Xswiftc -warnings-as-errors
-	@env -u BASE_SHA -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u STAGED swift test -Xswiftc -warnings-as-errors
+	@env -u BASE_SHA -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u STAGED swift build --disable-keychain -Xswiftc -warnings-as-errors
+	@$(PYTHON) tools/inference check-runtime-build --require-binaries
+	@env -u BASE_SHA -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u STAGED swift test --disable-keychain -Xswiftc -warnings-as-errors
 
 check: check-fast-portable check-hygiene check-swift
 

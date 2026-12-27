@@ -2,7 +2,7 @@ schema: 1
 # contract/profiles.yaml of github.com/bajor/unpolar-inference (ADR-0037, ADR-0070, ADR-0072).
 # Authoritative model artifact caps, runtime envelopes, and engine memory ledger per profile.
 # Any edit under contract/ must raise contract/VERSION (MODEL-08).
-contract_version: 1
+contract_version: 2
 memory_unit: MiB
 status: >-
   ios-decision engine entries measured M-2026-11-24 (floor iPad), M-2026-11-27
@@ -10,9 +10,12 @@ status: >-
   and M-2026-12-09 (floor iPad 33.4 Safari handler PASSED at 107.89 MiB peak vs 124 MiB cap
   and 180.00 MiB Jetsam limit, ADR-0065/0072; floor Mac Metal n_gpu_layers -1 measured
   2.49x-3.12x faster than CPU+BLAS with MODEL-05 max diff 0.0017 and recommended
-  n_ubatch 128 at 224.9 MiB peak vs 730 MiB XPC service cap); production Swift
-  BasalRuntime qualification (078/078p) sets measured envelope shapes and engine_peak_mib;
-  binary digests remain null until task 069 builds the runtimes.
+  n_ubatch 128 at 224.9 MiB peak vs 730 MiB XPC service cap); task 069p measured
+  sandboxed macOS ExtXPC selecting no-residency opt-out, MTLCommandBuffer GPU-time
+  signal, embedded Metal shaders (no Plan B), and strict [metal, NULL] device list;
+  task 069 pinned llama.cpp b12110 XCFramework release llamacpp-b12110-54c34245c6b8
+  and recorded all 4 slice SHA-256 digests; production Swift BasalRuntime qualification
+  (078/078p) sets measured envelope shapes and engine_peak_mib.
 rule: >-
   sum(engine steady) + max(engine transient) <= engine_peak_mib; engine_peak_mib is a
   declared bound in binary MiB (1 MiB = 1,048,576 bytes); mapped_file_bytes is never
@@ -40,11 +43,15 @@ profiles:
       runtime_version: b12110
       build:
         source: tag b12110, built by this repository
+        xcframework_release_tag: llamacpp-b12110-54c34245c6b8
+        xcframework_zip_sha256: 27cb54e96bb5f4f8790e89defc90b2ca0b6a18e92f0a6312481e0f49a865cef1
         ggml_metal: false
         ggml_blas: apple
+        ggml_cpu_repack: false
+        ggml_cpu_arm_arch: armv8.2-a+fp16+dotprod
         binary_sha256:
-          ios-arm64: null
-          ios-arm64-simulator: null
+          ios-arm64: 05b1df33d1a5803a510b80b69fd70a79ff8d0a28875d138f4b7147e4ce9411a4
+          ios-arm64-simulator: cb3a381cc2da7e8b9daac9b60148c22ac6fcf6934dfa340c8e3b2fb6fbbf5faa
         cites: https://github.com/bajor/unpolar-architecture/blob/main/docs/measurements/2026-11-24-decision-runtime-spike/index.md
       backend: cpu
       metal: forbidden
@@ -178,18 +185,29 @@ profiles:
       runtime_version: b12110
       build:
         source: tag b12110, built by this repository
+        xcframework_release_tag: llamacpp-b12110-54c34245c6b8
+        xcframework_zip_sha256: 27cb54e96bb5f4f8790e89defc90b2ca0b6a18e92f0a6312481e0f49a865cef1
         ggml_metal: true
         ggml_metal_embed_library: true
+        ggml_metal_residency_sets: false
+        perf08_gpu_signal: mtl_command_buffer_gpu_time
+        plan_b_precompiled_shaders: false
         ggml_blas: apple
+        ggml_cpu_repack: false
+        ggml_cpu_arm_arch: armv8.2-a+fp16+dotprod
         binary_sha256:
-          macos-arm64: null
-        cites: https://github.com/bajor/unpolar-architecture/blob/main/docs/measurements/2026-11-24-decision-runtime-spike/index.md
+          macos-arm64: 882fe2687f5ad4d146ccb81687f11232a88b7a5ed2ff5020a94a511b1680b6c6
+        cites: docs/measurements/2026-12-27-macos-appex-metal-probe/report.json
       reference_build:
         source: tag b12110, built by this repository
+        xcframework_release_tag: llamacpp-b12110-54c34245c6b8
+        xcframework_zip_sha256: 510c8f047011799a3d8163aa60bae3ae25983dde2038271f7f8e1b3e78b76d45
         ggml_metal: false
         ggml_blas: apple
+        ggml_cpu_repack: false
+        ggml_cpu_arm_arch: armv8.2-a+fp16+dotprod
         binary_sha256:
-          macos-arm64: null
+          macos-arm64: 9d484db7ee3a61d32f6abff3e134b9bb8f0ac1d8cb39a1363a646c6fc822b6bf
       backend: metal
       metal: required
       gpu_offload:
