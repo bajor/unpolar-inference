@@ -107,7 +107,7 @@ public struct LiveBasalSelfCheckRunner: PreparationSelfCheckRunner, Sendable {
         } catch let err as BasalRuntimeError {
             throw Self.mapRuntimeError(err)
         } catch {
-            throw .selfCheckFailed(detail: String(describing: error))
+            throw .selfCheckFailed(detail: "unexpected self-check evaluation error")
         }
     }
 
@@ -137,9 +137,36 @@ public struct LiveBasalSelfCheckRunner: PreparationSelfCheckRunner, Sendable {
     }
 
     package static func mapRuntimeError(_ error: BasalRuntimeError) -> ModelPreparationError {
-        if case .optionCodeNotSingleToken(let code, let detail) = error {
+        switch error {
+        case .optionCodeNotSingleToken(let code, let detail):
             return .selfCheckOptionCodeFailed(code: code, detail: detail)
+        case .loadError(let loadErr):
+            return .selfCheckFailed(detail: sanitizeLoadError(loadErr))
+        case .invalidModelDirectory:
+            return .selfCheckFailed(detail: "invalid model directory")
+        case .tokenizerDigestMismatch(let path, _, _, _, _):
+            let name = URL(fileURLWithPath: path).lastPathComponent
+            return .selfCheckFailed(detail: "tokenizer digest mismatch for '\(name)'")
+        case .tokenizationFailed, .invalidTokenizer:
+            return .selfCheckFailed(detail: "tokenizer error during self-check")
+        case .contextCreationFailed, .invalidBatchLimit, .promptExceedsContext,
+            .decodeFailed, .logitsUnavailable, .runtimeUnloaded,
+            .promptError, .calibrationError:
+            return .selfCheckFailed(detail: error.description)
         }
-        return .selfCheckFailed(detail: error.description)
+    }
+
+    private static func sanitizeLoadError(_ error: RuntimeLoadError) -> String {
+        switch error {
+        case .modelLoadFailed(_, let cancelled):
+            let suffix = cancelled ? " (cancelled by monotonic deadline)" : ""
+            return "failed to load model weights\(suffix)"
+        case .invalidSettings(let violation):
+            return violation.description
+        case .backendViolation(let violation):
+            return violation.description
+        case .missingMetalDeviceOnMacOS:
+            return "PERF-08: refusing macos-decision load without a Metal GPU device"
+        }
     }
 }
