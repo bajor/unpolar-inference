@@ -48,6 +48,13 @@ public struct BasalModelDirectory: Equatable, Sendable {
             at: dirURL.appendingPathComponent("tokenizer.json")
         )
         let combinedSpecials = Array(Set(configSpecials).union(addedSpecials)).sorted()
+        guard combinedSpecials.contains("<|im_start|>"), combinedSpecials.contains("<|im_end|>")
+        else {
+            throw .invalidModelDirectory(
+                "tokenizer metadata missing required chat-template special tokens "
+                    + "(<|im_start|>, <|im_end|>); refusing to disable B2 neutralization"
+            )
+        }
         let calibration = try loadCalibration(in: dirURL, mode: calibrationMode)
 
         return BasalModelDirectory(
@@ -116,9 +123,6 @@ public struct BasalModelDirectory: Equatable, Sendable {
     private static func parseTokenizerConfig(
         at url: URL
     ) throws(BasalRuntimeError) -> (bosToken: String?, specialNames: [String]) {
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            return (nil, [])
-        }
         let data = try readFileData(at: url, label: "tokenizer_config.json")
         let root: OrderedJSONValue
         do {
@@ -163,31 +167,70 @@ extension BasalModelDirectory {
     public static func readTokenizerHeaderMetadata(
         at url: URL
     ) throws(BasalRuntimeError) -> (specialNames: [String], requiresNFC: Bool) {
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            return ([], false)
-        }
         let headerBytes = try readBoundedPrefix(at: url, maxBytes: 262_144)
         guard let headText = String(data: headerBytes, encoding: .utf8) else {
             throw .invalidModelDirectory("tokenizer.json header is not valid UTF-8")
         }
-        let specials = extractSpecialAddedTokens(in: headText)
-        let normSlice = extractBalancedJSONValue(in: headText, afterKey: "\"normalizer\"")
-        let normJSON = normSlice.flatMap { try? OrderedJSONValue.parse($0) }
-        let requiresNFC = normJSON?.field("type")?.stringValue == "NFC"
+        let specials = try extractSpecialAddedTokens(in: headText)
+        let requiresNFC = try extractNormalizerRequiresNFC(in: headText)
         return (specials.sorted(), requiresNFC)
     }
 
-    private static func extractSpecialAddedTokens(in headText: String) -> [String] {
-        guard let addedSlice = extractBalancedJSONValue(in: headText, afterKey: "\"added_tokens\""),
-            let parsed = try? OrderedJSONValue.parse(addedSlice),
-            let items = parsed.arrayElements
+    private static func extractSpecialAddedTokens(
+        in headText: String
+    ) throws(BasalRuntimeError) -> [String] {
+        guard let addedSlice = extractBalancedJSONValue(in: headText, afterKey: "\"added_tokens\"")
         else {
-            return []
+            throw .invalidModelDirectory("tokenizer.json missing parseable 'added_tokens' header")
+        }
+        let parsed: OrderedJSONValue
+        do {
+            parsed = try OrderedJSONValue.parse(addedSlice)
+        } catch {
+            throw .invalidModelDirectory("tokenizer.json invalid 'added_tokens': \(error)")
+        }
+        guard let items = parsed.arrayElements else {
+            throw .invalidModelDirectory("tokenizer.json 'added_tokens' must be a JSON array")
         }
         return items.compactMap { item -> String? in
             guard item.field("special") == .bool(true) else { return nil }
             return item.field("content")?.stringValue
         }
+    }
+
+    private static func extractNormalizerRequiresNFC(
+        in headText: String
+    ) throws(BasalRuntimeError) -> Bool {
+        guard let rawValue = extractJSONValueOrNull(in: headText, afterKey: "\"normalizer\"") else {
+            throw .invalidModelDirectory("tokenizer.json missing parseable 'normalizer' header")
+        }
+        if rawValue == "null" {
+            return false
+        }
+        let parsed: OrderedJSONValue
+        do {
+            parsed = try OrderedJSONValue.parse(rawValue)
+        } catch {
+            throw .invalidModelDirectory("tokenizer.json invalid 'normalizer': \(error)")
+        }
+        return parsed.field("type")?.stringValue == "NFC"
+    }
+
+    private static func extractJSONValueOrNull(in text: String, afterKey key: String) -> String? {
+        guard let keyRange = text.range(of: key),
+            let colonIdx = text[keyRange.upperBound...].firstIndex(of: ":")
+        else {
+            return nil
+        }
+        var idx = text.index(after: colonIdx)
+        while idx < text.endIndex && text[idx].isWhitespace {
+            idx = text.index(after: idx)
+        }
+        guard idx < text.endIndex else { return nil }
+        if text[idx...].hasPrefix("null") {
+            return "null"
+        }
+        return extractBalancedJSONValue(in: text, afterKey: key)
     }
 
     private static func readBoundedPrefix(

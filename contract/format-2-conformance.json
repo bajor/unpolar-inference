@@ -29,11 +29,11 @@
       "model_id": "basal-omni-pico",
       "model_revision": "f598459767ba6c7a1a911ba839011fe49f10957f",
       "vectors_file": "pico-golden-prompts.jsonl",
-      "vectors_sha256": "48e5985de2ef69fd89586939e2cd41919598e282684c09b3a5b35f1530fdcf2f",
+      "vectors_sha256": "336adb208e1a1eb850bbb7aa6a6677545c8d97da2f14686c580bca2681f5df7c",
       "metadata_file": "pico-tokenizer-metadata.json",
       "metadata_sha256": "cf100d97057e5ef78c2a191b332506cc667eeac9fb1f6b7862031a4ceea8d72b",
-      "request_count": 31,
-      "prompt_count": 38
+      "request_count": 32,
+      "prompt_count": 39
     }
   ]
 }

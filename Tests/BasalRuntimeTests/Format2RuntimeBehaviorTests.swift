@@ -155,7 +155,7 @@ struct Format2PromptRenderingBehaviorTests {
         #endif
         let metadata = try Format2GoldenLoader.loadMetadata(from: dir)
         let requests = try Format2GoldenLoader.loadRequests(from: dir)
-        #expect(requests.count == 31)
+        #expect(requests.count == 32)
         #expect(metadata.codeIDs.count == 255)
 
         let renderer = Format2PromptRenderer(
@@ -196,7 +196,35 @@ struct Format2PromptRenderingBehaviorTests {
                 renderedCount += 1
             }
         }
-        #expect(renderedCount == 38)
+        #expect(renderedCount == 39)
+    }
+
+    @Test("@task-067 B1/B2 pythonStrip matches Python str.strip() and directory load fails closed")
+    func pythonStripAndFailClosedTokenizerHeaderWork() throws {
+        #expect(Format2ChatTemplate.pythonStrip("Option\u{001F}") == "Option")
+        #expect(Format2ChatTemplate.pythonStrip("\u{001C}\u{001D}Hi\u{001E}") == "Hi")
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("unpolar-067-bad-dir-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        try Data("{\"added_tokens\": [], \"normalizer\": null}".utf8).write(
+            to: tempDir.appendingPathComponent("tokenizer.json")
+        )
+        let emptyMeta = try BasalModelDirectory.readTokenizerHeaderMetadata(
+            at: tempDir.appendingPathComponent("tokenizer.json")
+        )
+        #expect(emptyMeta.specialNames.isEmpty && !emptyMeta.requiresNFC)
+
+        try Data("{\"normalizer\": {\"type\": \"NFC\"}}".utf8).write(
+            to: tempDir.appendingPathComponent("missing-added.json")
+        )
+        #expect(throws: BasalRuntimeError.self) {
+            _ = try BasalModelDirectory.readTokenizerHeaderMetadata(
+                at: tempDir.appendingPathComponent("missing-added.json")
+            )
+        }
     }
 
     @Test(
@@ -513,15 +541,14 @@ struct Format2CalibrationChunkingAndLiveTests {
     #if os(macOS)
         @Test(
             "@task-067 @REQ-BASAL-MODELS B1-B3+B6 live pico token IDs, 255 codes, chunking, and cap",
-            .tags(.reqBasalModels, .integration)
+            .tags(.reqBasalModels, .integration),
+            .enabled(if: ProcessInfo.processInfo.environment["UNPOLAR_PICO_DIR"] != nil)
         )
         func livePicoMatchesAllGoldenTokenIDsAndEvaluatesCappedPrompts() throws {
-            guard let picoDirPath = ProcessInfo.processInfo.environment["UNPOLAR_PICO_DIR"],
-                !picoDirPath.isEmpty,
-                let contractDir = Format2GoldenLoader.contractDir()
-            else {
-                return
-            }
+            let picoDirPath = try #require(
+                ProcessInfo.processInfo.environment["UNPOLAR_PICO_DIR"]
+            )
+            let contractDir = try #require(Format2GoldenLoader.contractDir())
             let metadata = try Format2GoldenLoader.loadMetadata(from: contractDir)
             let requests = try Format2GoldenLoader.loadRequests(from: contractDir)
             let runtime = try loadLivePicoRuntime(picoDirPath: picoDirPath)
@@ -572,6 +599,7 @@ struct Format2CalibrationChunkingAndLiveTests {
                         )
                     )
                 }
+                #expect(actualPrompts.count == reqCase.prompts.count)
                 for (actual, expected) in zip(actualPrompts, reqCase.prompts) {
                     #expect(actual.prompt == expected.prompt)
                     #expect(try runtime.tokenize(actual.prompt) == expected.inputIDs)

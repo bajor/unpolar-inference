@@ -131,6 +131,8 @@ public final class BasalStateSession {
         fullTokens: [Int32],
         optionCount: Int
     ) throws(BasalRuntimeError) -> (rawProbs: [Float], reusedPrefixTokens: Int) {
+        activePrefixLanguage = nil
+        activePrefixTokens = []
         let logits = try runtime.decodeFreshSingleSequence(
             tokens: fullTokens,
             optionCount: optionCount
