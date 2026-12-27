@@ -24,6 +24,7 @@ def _load_module(name: str, path: Path) -> Any:
 
 EVAL = _load_module("evaluate_probe", PROBE_DIR / "evaluate_probe.py")
 PATCH = _load_module("patch_llama_probe", PROBE_DIR / "patch_llama_probe.py")
+SUITE = _load_module("run_069p_suite", PROBE_DIR / "run_069p_suite.py")
 
 
 def _sample_placement(*, status: int = 0, mul_mat_mtl: int = 199, deltanet_mtl: int = 36) -> dict[str, Any]:
@@ -127,12 +128,25 @@ def _valid_a1_report() -> dict[str, Any]:
         "gpu_signal_verdict": {
             "selected_perf08_signal": "mtl_command_buffer_gpu_time",
             "opt_out_selected_perf08_signal": "mtl_command_buffer_gpu_time",
+            "power_info_kern_return": 0,
+            "opt_out_power_info_kern_return": 0,
             "decode_mtl_gpu_time_ms": 214.2,
             "idle_pre_decode_mtl_gpu_time_ms": 0.0,
+            "idle_pre_decode_mtl_cmd_buf_count": 0,
             "idle_post_decode_mtl_gpu_time_ms": 0.0,
+            "idle_post_decode_mtl_cmd_buf_count": 0,
             "opt_out_decode_mtl_gpu_time_ms": 219.4,
             "opt_out_idle_pre_decode_mtl_gpu_time_ms": 0.0,
+            "opt_out_idle_pre_decode_mtl_cmd_buf_count": 0,
             "opt_out_idle_post_decode_mtl_gpu_time_ms": 0.0,
+            "opt_out_idle_post_decode_mtl_cmd_buf_count": 0,
+        },
+        "appex_direct_parity": {
+            "status": "ok",
+            "sandbox_entitled": True,
+            "decode_mtl_gpu_time_ms": 251.55,
+            "idle_pre_decode_mtl_gpu_time_ms": 0.0,
+            "idle_post_decode_mtl_gpu_time_ms": 0.0,
         },
         "shader_compile_verdict": {
             "cold_pristine_cache_shader_compile_ms": 4576.0,
@@ -354,13 +368,30 @@ class MacOSMetalProbeEvaluatorTests(unittest.TestCase):
         forged_power["gpu_signal_verdict"] = {
             "selected_perf08_signal": "task_power_info_v2",
             "opt_out_selected_perf08_signal": "task_power_info_v2",
+            "decode_task_gpu_utilisation_delta": 100,
+            "idle_pre_decode_task_gpu_utilisation_delta": 0,
+            "idle_post_decode_task_gpu_utilisation_delta": 0,
+            "opt_out_decode_task_gpu_utilisation_delta": 100,
+            "opt_out_idle_pre_decode_task_gpu_utilisation_delta": 5,
+            "opt_out_idle_post_decode_task_gpu_utilisation_delta": 0,
+        }
+        power_errors = EVAL.validate_a1_handoff_report(forged_power)
+        self.assertTrue(any("opt-out idle task_gpu_utilisation_delta" in e for e in power_errors))
+
+        zero_power = _valid_a1_report()
+        zero_power["gpu_signal_verdict"] = {
+            "selected_perf08_signal": "task_power_info_v2",
+            "opt_out_selected_perf08_signal": "task_power_info_v2",
             "decode_task_gpu_utilisation_delta": 0,
             "idle_pre_decode_task_gpu_utilisation_delta": 0,
             "idle_post_decode_task_gpu_utilisation_delta": 0,
             "opt_out_decode_task_gpu_utilisation_delta": 0,
+            "opt_out_idle_pre_decode_task_gpu_utilisation_delta": 0,
+            "opt_out_idle_post_decode_task_gpu_utilisation_delta": 0,
         }
-        power_errors = EVAL.validate_a1_handoff_report(forged_power)
-        self.assertTrue(any("decode_task_gpu_utilisation_delta" in e for e in power_errors))
+        self.assertTrue(
+            any("decode_task_gpu_utilisation_delta" in e for e in EVAL.validate_a1_handoff_report(zero_power))
+        )
 
         diverged = _valid_a1_report()
         diverged["gpu_signal_verdict"]["opt_out_selected_perf08_signal"] = "task_power_info_v2"
@@ -370,6 +401,43 @@ class MacOSMetalProbeEvaluatorTests(unittest.TestCase):
         self.assertTrue(any("opt_out_selected_perf08_signal" in e for e in div_errors))
         self.assertTrue(any("hardware_model" in e for e in div_errors))
         self.assertTrue(any("llama_tag" in e for e in div_errors))
+
+    def test_session_idle_hold_fails_closed_on_missing_or_nan_sample_metric(self) -> None:
+        """@task-069p @REQ-EFFICIENCY _run_resident_idle_session fails closed on malformed sample."""
+        from unittest import mock
+
+        def fake_probe(**kwargs: Any) -> dict[str, Any]:
+            cmd = kwargs["command"]
+            if cmd == "session_start":
+                return {"status": "ok", "pid": 4242, "snapshots": {}}
+            if cmd == "session_sample":
+                return {
+                    "status": "ok",
+                    "pid": 4242,
+                    "session_active": True,
+                    "host_wired_mib": float("nan"),
+                    "phys_footprint_mib": 180.0,
+                    "peak_footprint_mib": 210.0,
+                }
+            return {"status": "error", "error": "unload_failed"}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(SUITE, "run_safari_probe", side_effect=fake_probe), mock.patch.object(
+                SUITE.time, "sleep", return_value=None
+            ):
+                merged = SUITE._run_resident_idle_session(
+                    target="ext_xpc",
+                    variant="default",
+                    device_mode="metal_explicit",
+                    idle_hold_seconds=10,
+                    raw_out_dir=Path(tmp),
+                    file_prefix="test-session",
+                )
+        self.assertEqual(merged["status"], "error")
+        self.assertEqual(merged["idle_hold_seconds"], 0)
+        self.assertFalse(merged["xpc_pid_persisted_idle_hold"])
+        self.assertNotIn("wired_delta_after_idle_200s_mib", merged)
+        self.assertIsNone(merged["wired_delta_after_unload_mib"])
 
     def test_patch_llama_probe_applies_cleanly_to_expected_targets(self) -> None:
         """@task-069p @REQ-EFFICIENCY Patcher updates ggml-metal-device.m and ggml-metal-context.m."""
