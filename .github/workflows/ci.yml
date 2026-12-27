@@ -54,6 +54,11 @@ jobs:
           else
             make check-fast-portable BASE_SHA=
           fi
+      - name: Run TOK-01 Hugging Face Python parity and B2 mutation checks
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tok01-venv"
+          "$RUNNER_TEMP/tok01-venv/bin/pip" install --quiet --disable-pip-version-check -r tools/requirements-tok01.txt
+          "$RUNNER_TEMP/tok01-venv/bin/python" tools/inference check-tokenizer-parity
 
   hygiene:
     name: "shared secrets and repo-hygiene (HYG-01)"
@@ -145,6 +150,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - name: Install pinned TOK-01 Hugging Face tokenizers for macOS Swift parity
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tok01-venv"
+          "$RUNNER_TEMP/tok01-venv/bin/pip" install --quiet --disable-pip-version-check -r tools/requirements-tok01.txt
+          echo "TOK01_PYTHON=$RUNNER_TEMP/tok01-venv/bin/python" >> "$GITHUB_ENV"
       - name: Run fail-fast Swift format, lint, build, and tests
         env:
           PLAN_BASE_SHA: ${{ needs.plan.outputs.diff_scoped == 'true' && needs.plan.outputs.base_sha || '' }}

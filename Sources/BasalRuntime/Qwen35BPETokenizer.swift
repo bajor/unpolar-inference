@@ -57,8 +57,14 @@ public struct Qwen35BPETokenizer: Format2Tokenizer, Sendable {
     /// Key: `(leftID << 32) | rightID`; Value: `(rank << 32) | mergedID`.
     let mergeTable: [UInt64: UInt64]
 
-    private let unnormalizedAdded: [Qwen35AddedToken]
-    private let normalizedAdded: [Qwen35AddedToken]
+    private let preTokenizerRegex: LockedRegex
+    private let unnormalizedIndex: [UnicodeScalar: [IndexedAddedToken]]
+    private let normalizedIndex: [UnicodeScalar: [IndexedAddedToken]]
+
+    struct IndexedAddedToken: Sendable {
+        let token: Qwen35AddedToken
+        let scalars: [UnicodeScalar]
+    }
 
     public var specialTokenNames: [String] {
         addedTokens.filter(\.special).map(\.content).sorted()
@@ -71,18 +77,19 @@ public struct Qwen35BPETokenizer: Format2Tokenizer, Sendable {
         addedTokens: [Qwen35AddedToken],
         byteToTokenID: [Int32],
         mergeTable: [UInt64: UInt64]
-    ) {
+    ) throws(BasalRuntimeError) {
         self.sourceSHA256 = sourceSHA256
         self.sourceBytes = sourceBytes
         self.normalizer = normalizer
         self.addedTokens = addedTokens
         self.byteToTokenID = byteToTokenID
         self.mergeTable = mergeTable
-        self.unnormalizedAdded = Self.sortLongestFirst(addedTokens.filter { !$0.normalized })
-        self.normalizedAdded = Self.sortLongestFirst(addedTokens.filter(\.normalized))
+        self.preTokenizerRegex = try Self.makePreTokenizerRegex()
+        self.unnormalizedIndex = Self.buildAddedIndex(addedTokens.filter { !$0.normalized })
+        self.normalizedIndex = Self.buildAddedIndex(addedTokens.filter(\.normalized))
     }
 
-    /// Loads `tokenizer.json` with streaming UTF-8 parsing (no `NSJSONSerialization` DOM spike),
+    /// Loads `tokenizer.json` via zero-DOM UTF-8 byte scanning (no `NSJSONSerialization` spike),
     /// verifying optional expected digest and byte length before parsing (`TOK-01`).
     public static func load(
         fromTokenizerJSON url: URL,
@@ -128,11 +135,12 @@ public struct Qwen35BPETokenizer: Format2Tokenizer, Sendable {
         )
     }
 
-    /// Loads a compact prebuilt `.utok` binary table verified against the bound `tokenizer.json` digest.
+    /// Loads a compact prebuilt `.utok` binary table bound by BOTH its own file digest
+    /// (`expectedTableBinding`) and the originating `tokenizer.json` digest (`expectedSourceTokenizer`).
     public static func loadCompactTable(
         from url: URL,
-        expectedTokenizerSHA256: SHA256Digest? = nil,
-        expectedTokenizerBytes: UInt64? = nil
+        expectedTableBinding: TokenizerDigestBinding,
+        expectedSourceTokenizer: TokenizerDigestBinding
     ) throws(BasalRuntimeError) -> Qwen35BPETokenizer {
         let data: Data
         do {
@@ -142,11 +150,19 @@ public struct Qwen35BPETokenizer: Format2Tokenizer, Sendable {
                 "failed reading compact table '\(url.lastPathComponent)': \(error.localizedDescription)"
             )
         }
+        let actualTableSHA = Self.sha256(of: data)
+        let actualTableBytes = UInt64(data.count)
+        try Self.verifyExpectedBinding(
+            pathLabel: expectedTableBinding.path,
+            actualSHA256: actualTableSHA,
+            actualBytes: actualTableBytes,
+            expectedSHA256: expectedTableBinding.sha256,
+            expectedBytes: expectedTableBinding.bytes
+        )
         return try Qwen35CompactVocabCodec.decode(
             data: data,
             pathLabel: url.path,
-            expectedTokenizerSHA256: expectedTokenizerSHA256,
-            expectedTokenizerBytes: expectedTokenizerBytes
+            expectedSourceTokenizer: expectedSourceTokenizer
         )
     }
 
@@ -158,24 +174,22 @@ public struct Qwen35BPETokenizer: Format2Tokenizer, Sendable {
     /// Tokenizes `text` into exact Qwen3.5 token IDs matching Hugging Face `tokenizers` (`add_special_tokens=False`).
     public func tokenize(_ text: String) throws(BasalRuntimeError) -> [Int32] {
         guard !text.isEmpty else { return [] }
-        let regex = try Self.makePreTokenizerRegex()
         var output: [Int32] = []
         output.reserveCapacity(max(16, text.utf8.count / 3))
 
-        let stage1 = splitAddedTokens(in: text, tokens: unnormalizedAdded)
-        for segment in stage1 {
+        for segment in splitAddedTokens(in: text, index: unnormalizedIndex) {
             switch segment {
             case .added(let id):
                 output.append(id)
             case .text(let raw):
                 let normalized = normalizeText(raw)
                 guard !normalized.isEmpty else { continue }
-                for sub in splitAddedTokens(in: normalized, tokens: normalizedAdded) {
+                for sub in splitAddedTokens(in: normalized, index: normalizedIndex) {
                     switch sub {
                     case .added(let id):
                         output.append(id)
                     case .text(let slice):
-                        encodePreTokenized(slice, regex: regex, into: &output)
+                        encodePreTokenized(slice, into: &output)
                     }
                 }
             }
@@ -205,23 +219,17 @@ extension Qwen35BPETokenizer {
 
     private func splitAddedTokens(
         in text: String,
-        tokens: [Qwen35AddedToken]
+        index: [UnicodeScalar: [IndexedAddedToken]]
     ) -> [SplitSegment] {
-        guard !tokens.isEmpty, !text.isEmpty else {
+        guard !index.isEmpty, !text.isEmpty else {
             return text.isEmpty ? [] : [.text(text)]
         }
         let scalars = Array(text.unicodeScalars)
-        var byFirst: [UnicodeScalar: [(token: Qwen35AddedToken, scalars: [UnicodeScalar])]] = [:]
-        for tok in tokens where !tok.content.isEmpty {
-            let tokScalars = Array(tok.content.unicodeScalars)
-            byFirst[tokScalars[0], default: []].append((tok, tokScalars))
-        }
-
         var segments: [SplitSegment] = []
         var textStart = 0
         var idx = 0
         while idx < scalars.count {
-            let matched = byFirst[scalars[idx]].flatMap {
+            let matched = index[scalars[idx]].flatMap {
                 findLongestAddedMatch(in: scalars, at: idx, candidates: $0)
             }
             if let match = matched {
@@ -257,8 +265,8 @@ extension Qwen35BPETokenizer {
     private func findLongestAddedMatch(
         in scalars: [UnicodeScalar],
         at start: Int,
-        candidates: [(token: Qwen35AddedToken, scalars: [UnicodeScalar])]
-    ) -> (token: Qwen35AddedToken, scalars: [UnicodeScalar])? {
+        candidates: [IndexedAddedToken]
+    ) -> IndexedAddedToken? {
         for candidate in candidates {
             let end = start + candidate.scalars.count
             guard end <= scalars.count, scalars[start..<end].elementsEqual(candidate.scalars) else {
@@ -307,83 +315,112 @@ extension Qwen35BPETokenizer {
         scalar == "_" || scalar.properties.isAlphabetic || scalar.properties.numericType != nil
     }
 
-    private func encodePreTokenized(
-        _ text: String,
-        regex: Regex<AnyRegexOutput>,
-        into output: inout [Int32]
-    ) {
+    private func encodePreTokenized(_ text: String, into output: inout [Int32]) {
         var cursor = text.startIndex
-        for match in text.matches(of: regex) {
-            if match.range.lowerBound > cursor {
-                encodeBPEPiece(text[cursor..<match.range.lowerBound], into: &output)
+        for range in preTokenizerRegex.matchRanges(in: text) {
+            if range.lowerBound > cursor {
+                encodeBPEPiece(text[cursor..<range.lowerBound], into: &output)
             }
-            encodeBPEPiece(text[match.range], into: &output)
-            cursor = match.range.upperBound
+            encodeBPEPiece(text[range], into: &output)
+            cursor = range.upperBound
         }
         if cursor < text.endIndex {
             encodeBPEPiece(text[cursor..<text.endIndex], into: &output)
         }
     }
 
+    /// O(n log n) rank-ordered BPE merge using a doubly-linked index list and binary min-heap.
+    ///
+    /// Ordering heap entries by `(rank, leftIndex)` guarantees leftmost-first tie-breaking identical
+    /// to Hugging Face BPE even on adversarial multi-kilobyte repeated-character runs.
     private func encodeBPEPiece(_ piece: Substring, into output: inout [Int32]) {
         let utf8 = piece.utf8
-        guard !utf8.isEmpty else { return }
-        if utf8.count == 1 {
+        let count = utf8.count
+        guard count > 0 else { return }
+        if count == 1 {
             output.append(byteToTokenID[Int(utf8[utf8.startIndex])])
             return
         }
-        var tokens: [Int32] = []
-        tokens.reserveCapacity(utf8.count)
+
+        var tokens = [Int32]()
+        tokens.reserveCapacity(count)
         for byte in utf8 {
             tokens.append(byteToTokenID[Int(byte)])
         }
-        while tokens.count >= 2, let best = findLowestRankPair(in: tokens) {
-            applyPairMerge(best, to: &tokens)
+
+        var state = BPELinkedState(count: count, tokens: tokens)
+        for idx in 0..<(count - 1) {
+            pushCandidateIfPresent(
+                leftIdx: idx, rightIdx: idx + 1, tokens: state.tokens, into: &state.heap)
         }
-        output.append(contentsOf: tokens)
+        while let entry = state.heap.popMin() {
+            applyMergeCandidate(entry, state: &state)
+        }
+
+        var idx = 0
+        while idx != -1 {
+            output.append(state.tokens[idx])
+            idx = state.next[idx]
+        }
     }
 
-    private struct BestMergePair {
-        let left: Int32
-        let right: Int32
-        let merged: Int32
+    private func applyMergeCandidate(
+        _ entry: BPEMergeCandidate,
+        state: inout BPELinkedState
+    ) {
+        let leftIdx = entry.leftIdx
+        let rightIdx = entry.rightIdx
+        guard state.alive[leftIdx], state.alive[rightIdx],
+            state.next[leftIdx] == rightIdx,
+            state.tokens[leftIdx] == entry.leftToken,
+            state.tokens[rightIdx] == entry.rightToken
+        else { return }
+
+        state.tokens[leftIdx] = entry.mergedToken
+        state.alive[rightIdx] = false
+        let afterRight = state.next[rightIdx]
+        state.next[leftIdx] = afterRight
+        if afterRight != -1 {
+            state.prev[afterRight] = leftIdx
+            pushCandidateIfPresent(
+                leftIdx: leftIdx,
+                rightIdx: afterRight,
+                tokens: state.tokens,
+                into: &state.heap
+            )
+        }
+        let beforeLeft = state.prev[leftIdx]
+        if beforeLeft != -1 {
+            pushCandidateIfPresent(
+                leftIdx: beforeLeft,
+                rightIdx: leftIdx,
+                tokens: state.tokens,
+                into: &state.heap
+            )
+        }
     }
 
-    private func findLowestRankPair(in tokens: [Int32]) -> BestMergePair? {
-        var bestRank = UInt32.max
-        var best: BestMergePair?
-        for idx in 0..<(tokens.count - 1) {
-            let left = tokens[idx]
-            let right = tokens[idx + 1]
-            guard let packed = mergeTable[Self.packPair(left: left, right: right)] else { continue }
-            let rank = UInt32(packed >> 32)
-            if rank < bestRank {
-                bestRank = rank
-                let merged = Int32(bitPattern: UInt32(truncatingIfNeeded: packed))
-                best = BestMergePair(left: left, right: right, merged: merged)
-            }
-        }
-        return best
-    }
-
-    private func applyPairMerge(_ pair: BestMergePair, to tokens: inout [Int32]) {
-        var writeIdx = 0
-        var readIdx = 0
-        while readIdx < tokens.count {
-            let matchesPair =
-                readIdx + 1 < tokens.count
-                && tokens[readIdx] == pair.left
-                && tokens[readIdx + 1] == pair.right
-            if matchesPair {
-                tokens[writeIdx] = pair.merged
-                readIdx += 2
-            } else {
-                tokens[writeIdx] = tokens[readIdx]
-                readIdx += 1
-            }
-            writeIdx += 1
-        }
-        tokens.removeLast(tokens.count - writeIdx)
+    private func pushCandidateIfPresent(
+        leftIdx: Int,
+        rightIdx: Int,
+        tokens: [Int32],
+        into heap: inout BPEMergeMinHeap
+    ) {
+        let leftTok = tokens[leftIdx]
+        let rightTok = tokens[rightIdx]
+        guard let packed = mergeTable[Self.packPair(left: leftTok, right: rightTok)] else { return }
+        let rank = UInt32(packed >> 32)
+        let merged = Int32(bitPattern: UInt32(truncatingIfNeeded: packed))
+        heap.push(
+            BPEMergeCandidate(
+                rank: rank,
+                leftIdx: leftIdx,
+                rightIdx: rightIdx,
+                leftToken: leftTok,
+                rightToken: rightTok,
+                mergedToken: merged
+            )
+        )
     }
 
     static func packPair(left: Int32, right: Int32) -> UInt64 {
@@ -430,20 +467,131 @@ extension Qwen35BPETokenizer {
         return typed
     }
 
-    private static func sortLongestFirst(_ tokens: [Qwen35AddedToken]) -> [Qwen35AddedToken] {
-        tokens.sorted { lhs, rhs in
+    private static func buildAddedIndex(
+        _ tokens: [Qwen35AddedToken]
+    ) -> [UnicodeScalar: [IndexedAddedToken]] {
+        let sorted = tokens.sorted { lhs, rhs in
             let leftCount = lhs.content.unicodeScalars.count
             let rightCount = rhs.content.unicodeScalars.count
             if leftCount != rightCount { return leftCount > rightCount }
             return lhs.content < rhs.content
         }
+        var byFirst: [UnicodeScalar: [IndexedAddedToken]] = [:]
+        for tok in sorted where !tok.content.isEmpty {
+            let scalars = Array(tok.content.unicodeScalars)
+            byFirst[scalars[0], default: []].append(IndexedAddedToken(token: tok, scalars: scalars))
+        }
+        return byFirst
     }
 
-    private static func makePreTokenizerRegex() throws(BasalRuntimeError) -> Regex<AnyRegexOutput> {
+    private static func makePreTokenizerRegex() throws(BasalRuntimeError) -> LockedRegex {
         do {
-            return try Regex(qwen35PreTokenizerPattern).matchingSemantics(.unicodeScalar)
+            let compiled = try Regex(qwen35PreTokenizerPattern).matchingSemantics(.unicodeScalar)
+            return LockedRegex(compiled)
         } catch {
             throw .tokenizationFailed("failed compiling Qwen3.5 regex: \(error)")
+        }
+    }
+}
+
+/// Thread-safe holder around compiled `_StringProcessing.Regex` (which is not marked `Sendable`
+/// in Swift 6). Serializes matching behind `NSLock` so concurrent `tokenize(_:)` calls cannot race.
+private final class LockedRegex: @unchecked Sendable {
+    private let lock = NSLock()
+    private let regex: Regex<AnyRegexOutput>
+
+    init(_ regex: Regex<AnyRegexOutput>) {
+        self.regex = regex
+    }
+
+    func matchRanges(in text: String) -> [Range<String.Index>] {
+        lock.withLock {
+            text.matches(of: regex).map(\.range)
+        }
+    }
+}
+
+private struct BPELinkedState {
+    var tokens: [Int32]
+    var prev: [Int]
+    var next: [Int]
+    var alive: [Bool]
+    var heap: BPEMergeMinHeap
+
+    init(count: Int, tokens: [Int32]) {
+        self.tokens = tokens
+        self.prev = Array(-1..<(count - 1))
+        var nextIndices = Array(1...count)
+        nextIndices[count - 1] = -1
+        self.next = nextIndices
+        self.alive = [Bool](repeating: true, count: count)
+        self.heap = BPEMergeMinHeap()
+    }
+}
+
+private struct BPEMergeCandidate {
+    let rank: UInt32
+    let leftIdx: Int
+    let rightIdx: Int
+    let leftToken: Int32
+    let rightToken: Int32
+    let mergedToken: Int32
+
+    static func isHigherPriority(_ lhs: Self, than rhs: Self) -> Bool {
+        if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
+        return lhs.leftIdx < rhs.leftIdx
+    }
+}
+
+private struct BPEMergeMinHeap {
+    private var storage: [BPEMergeCandidate] = []
+
+    mutating func push(_ item: BPEMergeCandidate) {
+        storage.append(item)
+        siftUp(from: storage.count - 1)
+    }
+
+    mutating func popMin() -> BPEMergeCandidate? {
+        guard !storage.isEmpty else { return nil }
+        if storage.count == 1 { return storage.removeLast() }
+        let top = storage[0]
+        storage[0] = storage.removeLast()
+        siftDown(from: 0)
+        return top
+    }
+
+    private mutating func siftUp(from startIndex: Int) {
+        var child = startIndex
+        while child > 0 {
+            let parent = (child - 1) / 2
+            guard BPEMergeCandidate.isHigherPriority(storage[child], than: storage[parent]) else {
+                break
+            }
+            storage.swapAt(child, parent)
+            child = parent
+        }
+    }
+
+    private func isHigherPriority(_ lhsIndex: Int, than rhsIndex: Int) -> Bool {
+        BPEMergeCandidate.isHigherPriority(storage[lhsIndex], than: storage[rhsIndex])
+    }
+
+    private mutating func siftDown(from startIndex: Int) {
+        var parent = startIndex
+        let count = storage.count
+        while true {
+            let left = 2 * parent + 1
+            let right = left + 1
+            var best = parent
+            if left < count, isHigherPriority(left, than: best) {
+                best = left
+            }
+            if right < count, isHigherPriority(right, than: best) {
+                best = right
+            }
+            if best == parent { break }
+            storage.swapAt(parent, best)
+            parent = best
         }
     }
 }

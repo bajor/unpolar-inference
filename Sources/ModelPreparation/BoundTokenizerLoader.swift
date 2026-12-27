@@ -14,31 +14,20 @@ public actor BoundTokenizerLoader {
 
     /// Loads and caches the pure-Swift BPE tokenizer verified strictly by `binding` (`bytes` + `sha256`).
     ///
-    /// When `compactTableURL` is supplied, loads that compact `.utok` table fail-closed after
-    /// verifying its checksum and embedded `tokenizer.json` digest binding; otherwise maps and
-    /// byte-scans `tokenizerJSONURL` after verifying its SHA-256 and byte length against `binding`.
+    /// Maps `tokenizerJSONURL` read-only, verifies its SHA-256 and byte length against `binding`,
+    /// and byte-scans the JSON directly without constructing a Foundation DOM tree.
     public func loadTokenizer(
         for binding: TokenizerDigestBinding,
-        tokenizerJSONURL: URL,
-        compactTableURL: URL? = nil
+        tokenizerJSONURL: URL
     ) throws(BasalRuntimeError) -> Qwen35BPETokenizer {
         if let cached = cache[binding] {
             return cached
         }
-        let loaded: Qwen35BPETokenizer
-        if let compactTableURL {
-            loaded = try Qwen35BPETokenizer.loadCompactTable(
-                from: compactTableURL,
-                expectedTokenizerSHA256: binding.sha256,
-                expectedTokenizerBytes: binding.bytes
-            )
-        } else {
-            loaded = try Qwen35BPETokenizer.load(
-                fromTokenizerJSON: tokenizerJSONURL,
-                expectedSHA256: binding.sha256,
-                expectedBytes: binding.bytes
-            )
-        }
+        let loaded = try Qwen35BPETokenizer.load(
+            fromTokenizerJSON: tokenizerJSONURL,
+            expectedSHA256: binding.sha256,
+            expectedBytes: binding.bytes
+        )
         cache[binding] = loaded
         return loaded
     }
@@ -47,15 +36,14 @@ public actor BoundTokenizerLoader {
     public func loadPromptTokenCounter(
         for admitted: AdmittedArtifact,
         releaseDirectory: URL,
-        compactTableURL: URL? = nil
+        chatTemplate: Format2ChatTemplate = .qwen35NoThinking
     ) throws(BasalRuntimeError) -> Format2PromptTokenCounter {
         let tokenizerURL = releaseDirectory.appendingPathComponent(admitted.tokenizerBinding.path)
         let tokenizer = try loadTokenizer(
             for: admitted.tokenizerBinding,
-            tokenizerJSONURL: tokenizerURL,
-            compactTableURL: compactTableURL
+            tokenizerJSONURL: tokenizerURL
         )
-        return Format2PromptTokenCounter(tokenizer: tokenizer)
+        return Format2PromptTokenCounter(tokenizer: tokenizer, chatTemplate: chatTemplate)
     }
 
     /// Clears cached tokenizers (for example on app backgrounding or model switch).

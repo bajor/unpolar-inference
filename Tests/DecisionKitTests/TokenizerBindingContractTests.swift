@@ -120,23 +120,22 @@ struct TokenizerBindingContractTests {
             contractDir: URL,
             originalTokData: Data
         ) throws {
-            let originalTokSHA = try #require(
-                releaseFiles.digests[releaseFiles.profile.tokenizerPath]?.sha256
-            )
+            let tokPath = releaseFiles.profile.tokenizerPath
+            let originalTokSHA = try #require(releaseFiles.digests[tokPath]?.sha256)
             var replacementData = originalTokData
             replacementData.append(0x20)
             let replacementSHA = PureSHA256.hash(Array(replacementData))
             try replacementData.write(to: releaseFiles.tokenizerURL)
 
             let expectedReason = ArtifactRefusalReason.tokenizerDigestMismatch(
-                path: releaseFiles.profile.tokenizerPath,
+                path: tokPath,
                 expectedSHA256: originalTokSHA,
                 expectedBytes: UInt64(originalTokData.count),
                 actualSHA256: replacementSHA,
                 actualBytes: UInt64(replacementData.count)
             )
             var mutatedDigests = releaseFiles.digests
-            mutatedDigests[releaseFiles.profile.tokenizerPath] = BlobDigestSnapshot(
+            mutatedDigests[tokPath] = BlobDigestSnapshot(
                 bytes: UInt64(replacementData.count),
                 sha256: replacementSHA
             )
@@ -161,7 +160,30 @@ struct TokenizerBindingContractTests {
             )
             #expect(refusedRun.status == 1)
             #expect(refusedRun.stderr.contains("REFUSED: \(expectedReason.description)"))
-            #expect(throws: BasalRuntimeError.self) {
+            let expectedRuntimeErr = BasalRuntimeError.tokenizerDigestMismatch(
+                path: tokPath,
+                expectedSHA256: originalTokSHA,
+                expectedBytes: UInt64(originalTokData.count),
+                actualSHA256: replacementSHA,
+                actualBytes: UInt64(replacementData.count)
+            )
+            assertLoadBoundRefuses(
+                tempDir: tempDir,
+                releaseFiles: releaseFiles,
+                expectedError: expectedRuntimeErr
+            )
+        }
+    #endif
+}
+
+extension TokenizerBindingContractTests {
+    #if os(macOS)
+        private func assertLoadBoundRefuses(
+            tempDir: URL,
+            releaseFiles: WrittenReleaseBundle,
+            expectedError: BasalRuntimeError
+        ) {
+            #expect(throws: expectedError) {
                 _ = try BasalModelDirectory.loadBound(
                     releaseDirectory: tempDir,
                     profile: releaseFiles.profile,
@@ -181,7 +203,17 @@ struct TokenizerBindingContractTests {
                 bytes: UInt64(originalTokData.count),
                 sha256: originalTokSHA
             )
-            await #expect(throws: BasalRuntimeError.self) {
+            var replacementData = originalTokData
+            replacementData.append(0x20)
+            let replacementSHA = PureSHA256.hash(Array(replacementData))
+            let expectedLoaderError = BasalRuntimeError.tokenizerDigestMismatch(
+                path: releaseFiles.tokenizerURL.path,
+                expectedSHA256: originalTokSHA,
+                expectedBytes: UInt64(originalTokData.count),
+                actualSHA256: replacementSHA,
+                actualBytes: UInt64(replacementData.count)
+            )
+            await #expect(throws: expectedLoaderError) {
                 _ = try await loader.loadTokenizer(
                     for: binding,
                     tokenizerJSONURL: releaseFiles.tokenizerURL
@@ -194,6 +226,17 @@ struct TokenizerBindingContractTests {
             )
             #expect(loaded.sourceSHA256 == originalTokSHA)
             #expect(loaded.sourceBytes == UInt64(originalTokData.count))
+
+            let modelDir = releaseFiles.tokenizerURL.deletingLastPathComponent()
+            try Data(#"{"bos_token":null}"#.utf8).write(
+                to: modelDir.appendingPathComponent("tokenizer_config.json")
+            )
+            let boundDir = try BasalModelDirectory.loadBound(
+                releaseDirectory: releaseFiles.manifestURL.deletingLastPathComponent(),
+                profile: releaseFiles.profile,
+                blobs: releaseFiles.manifest.blobs
+            )
+            #expect(boundDir.tokenizerBinding == binding)
         }
 
         @Test("@task-068 B1/B4 decisions tokenize-swift verifies fixture parity and 255 codes")
