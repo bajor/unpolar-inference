@@ -7,6 +7,14 @@ public enum BasalRuntimeError: Error, Equatable, Sendable, CustomStringConvertib
     case loadError(RuntimeLoadError)
     case contextCreationFailed
     case tokenizationFailed(String)
+    case invalidTokenizer(String)
+    case tokenizerDigestMismatch(
+        path: String,
+        expectedSHA256: SHA256Digest,
+        expectedBytes: UInt64,
+        actualSHA256: SHA256Digest,
+        actualBytes: UInt64
+    )
     case optionCodeNotSingleToken(code: String, detail: String)
     case invalidBatchLimit(Int)
     case promptExceedsContext(tokenCount: Int, nCtx: Int)
@@ -26,6 +34,18 @@ public enum BasalRuntimeError: Error, Equatable, Sendable, CustomStringConvertib
             return "BasalRuntime: llama_init_from_model returned nil"
         case .tokenizationFailed(let detail):
             return "BasalRuntime: tokenization failed: \(detail)"
+        case .invalidTokenizer(let detail):
+            return "TOK-01: invalid tokenizer: \(detail)"
+        case .tokenizerDigestMismatch(
+            let path,
+            let expectedSHA256,
+            let expectedBytes,
+            let actualSHA256,
+            let actualBytes
+        ):
+            return "TOK-01: tokenizerDigestMismatch(path: \(path), "
+                + "expectedSHA256: \(expectedSHA256), expectedBytes: \(expectedBytes), "
+                + "actualSHA256: \(actualSHA256), actualBytes: \(actualBytes))"
         case .optionCodeNotSingleToken(let code, let detail):
             return "DEC-01: option code '\(code)' is not a single token at the answer position "
                 + "(\(detail))"

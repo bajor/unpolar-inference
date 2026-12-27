@@ -1,6 +1,8 @@
 import DecisionContract
 import Foundation
 
+import struct CryptoKit.SHA256
+
 /// Calibration selection policy when loading a `BasalRuntime`.
 public enum BasalCalibrationMode: Equatable, Hashable, Sendable {
     /// Load `CALIBRATION.gguf.json` (preferred) or `CALIBRATION.json` from the model directory.
@@ -15,6 +17,7 @@ public enum BasalCalibrationMode: Equatable, Hashable, Sendable {
 public struct BasalModelDirectory: Equatable, Sendable {
     public let modelName: String
     public let ggufPath: String
+    public let tokenizerBinding: TokenizerDigestBinding
     public let chatTemplate: Format2ChatTemplate
     public let specialTokenNames: [String]
     public let requiresNFCBeforeTokenize: Bool
@@ -23,11 +26,20 @@ public struct BasalModelDirectory: Equatable, Sendable {
     public static func load(
         directoryPath: String,
         explicitGGUFPath: String? = nil,
+        explicitTokenizerPath: String? = nil,
+        expectedTokenizer: TokenizerDigestBinding? = nil,
         calibrationMode: BasalCalibrationMode = .directoryDefault
     ) throws(BasalRuntimeError) -> BasalModelDirectory {
         let dirURL = URL(fileURLWithPath: directoryPath, isDirectory: true)
         let modelName = try parseBasalJSON(at: dirURL.appendingPathComponent("basal.json"))
         let ggufPath = try resolveGGUFPath(in: dirURL, explicit: explicitGGUFPath)
+        let tokenizerURL =
+            explicitTokenizerPath.map { URL(fileURLWithPath: $0) }
+            ?? dirURL.appendingPathComponent("tokenizer.json")
+        let observedTokenizer = try verifyTokenizerDigest(
+            at: tokenizerURL,
+            expected: expectedTokenizer
+        )
         let (bosToken, configSpecials) = try parseTokenizerConfig(
             at: dirURL.appendingPathComponent("tokenizer_config.json")
         )
@@ -44,9 +56,7 @@ public struct BasalModelDirectory: Equatable, Sendable {
         } catch {
             throw .promptError(error)
         }
-        let (addedSpecials, requiresNFC) = try readTokenizerHeaderMetadata(
-            at: dirURL.appendingPathComponent("tokenizer.json")
-        )
+        let (addedSpecials, requiresNFC) = try readTokenizerHeaderMetadata(at: tokenizerURL)
         let combinedSpecials = Array(Set(configSpecials).union(addedSpecials)).sorted()
         guard combinedSpecials.contains("<|im_start|>"), combinedSpecials.contains("<|im_end|>")
         else {
@@ -60,11 +70,90 @@ public struct BasalModelDirectory: Equatable, Sendable {
         return BasalModelDirectory(
             modelName: modelName,
             ggufPath: ggufPath,
+            tokenizerBinding: observedTokenizer,
             chatTemplate: chatTemplate,
             specialTokenNames: combinedSpecials,
             requiresNFCBeforeTokenize: requiresNFC,
             calibration: calibration
         )
+    }
+
+    /// Loads a model directory strictly bound to a manifest profile's digest-pinned tokenizer (`TOK-01`).
+    public static func loadBound(
+        releaseDirectory: URL,
+        profile: ProfileArtifactManifest,
+        blobs: [BlobEntry],
+        calibrationMode: BasalCalibrationMode = .directoryDefault
+    ) throws(BasalRuntimeError) -> BasalModelDirectory {
+        guard let binding = profile.tokenizerBinding(from: blobs) else {
+            throw .invalidModelDirectory(
+                "profile '\(profile.profile)' tokenizer_path '\(profile.tokenizerPath)' "
+                    + "not present in blobs"
+            )
+        }
+        let modelURL = releaseDirectory.appendingPathComponent(profile.modelPath)
+        let tokenizerURL = releaseDirectory.appendingPathComponent(profile.tokenizerPath)
+        let modelDir = releaseDirectory.appendingPathComponent(profile.basalJSONPath)
+            .deletingLastPathComponent()
+        return try load(
+            directoryPath: modelDir.path,
+            explicitGGUFPath: modelURL.path,
+            explicitTokenizerPath: tokenizerURL.path,
+            expectedTokenizer: binding,
+            calibrationMode: calibrationMode
+        )
+    }
+
+    /// Streams SHA-256 of `url` in 64 KiB chunks and verifies it against `expected` when supplied.
+    public static func verifyTokenizerDigest(
+        at url: URL,
+        expected: TokenizerDigestBinding?
+    ) throws(BasalRuntimeError) -> TokenizerDigestBinding {
+        let snapshot = try streamDigest(at: url)
+        if let expected {
+            if snapshot.sha256 != expected.sha256 || snapshot.bytes != expected.bytes {
+                throw .tokenizerDigestMismatch(
+                    path: expected.path,
+                    expectedSHA256: expected.sha256,
+                    expectedBytes: expected.bytes,
+                    actualSHA256: snapshot.sha256,
+                    actualBytes: snapshot.bytes
+                )
+            }
+            return expected
+        }
+        return TokenizerDigestBinding(
+            path: url.path,
+            bytes: snapshot.bytes,
+            sha256: snapshot.sha256
+        )
+    }
+
+    private static func streamDigest(at url: URL) throws(BasalRuntimeError) -> BlobDigestSnapshot {
+        do {
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            var hasher = SHA256()
+            var totalBytes: UInt64 = 0
+            while true {
+                let chunk = try handle.read(upToCount: 64 * 1024) ?? Data()
+                if chunk.isEmpty { break }
+                hasher.update(data: chunk)
+                totalBytes += UInt64(chunk.count)
+            }
+            let hex = hasher.finalize().map { byte in
+                let text = String(byte, radix: 16)
+                return text.count == 1 ? "0" + text : text
+            }.joined()
+            guard let digest = SHA256Digest(rawValue: hex) else {
+                preconditionFailure("CryptoKit SHA256 produced invalid hex")
+            }
+            return BlobDigestSnapshot(bytes: totalBytes, sha256: digest)
+        } catch {
+            throw .invalidModelDirectory(
+                "failed hashing tokenizer '\(url.lastPathComponent)': \(error.localizedDescription)"
+            )
+        }
     }
 
     private static func parseBasalJSON(at url: URL) throws(BasalRuntimeError) -> String {

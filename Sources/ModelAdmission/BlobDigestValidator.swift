@@ -2,13 +2,18 @@ import DecisionContract
 
 /// Pure validator for profile blob references, observed digests, tuple hash, and byte caps.
 enum BlobDigestValidator {
+    struct ValidationOutput {
+        let modelBytes: UInt64?
+        let tokenizerBinding: TokenizerDigestBinding?
+    }
+
     static func validate(
         profile: ProfileArtifactManifest,
         input: ArtifactInspectionInput,
         blobsByPath: [String: BlobEntry],
         spec: ProfileContractSpec,
         reasons: inout [ArtifactRefusalReason]
-    ) -> UInt64? {
+    ) -> ValidationOutput {
         let referencedBlobs = collectReferencedBlobs(
             profile: profile,
             blobsByPath: blobsByPath,
@@ -31,13 +36,17 @@ enum BlobDigestValidator {
                 )
             }
         }
-        return validateModelByteCap(
+        let modelBytes = validateModelByteCap(
             profile: profile,
             input: input,
             blobsByPath: blobsByPath,
             spec: spec,
             reasons: &reasons
         )
+        let tokenizerBinding = blobsByPath[profile.tokenizerPath].map(
+            TokenizerDigestBinding.init(blob:)
+        )
+        return ValidationOutput(modelBytes: modelBytes, tokenizerBinding: tokenizerBinding)
     }
 
     private static func validateModelByteCap(
@@ -87,7 +96,19 @@ enum BlobDigestValidator {
                 continue
             }
             if observed.bytes != blob.bytes || observed.sha256 != blob.sha256 {
-                appendField(field, "observed digest or size mismatches manifest", to: &reasons)
+                if field == "tokenizer_path" {
+                    reasons.append(
+                        .tokenizerDigestMismatch(
+                            path: path,
+                            expectedSHA256: blob.sha256,
+                            expectedBytes: blob.bytes,
+                            actualSHA256: observed.sha256,
+                            actualBytes: observed.bytes
+                        )
+                    )
+                } else {
+                    appendField(field, "observed digest or size mismatches manifest", to: &reasons)
+                }
             }
         }
         return referencedBlobs

@@ -16,7 +16,8 @@ import RuntimeExperiments
 struct DecisionsReferenceCLI {
     private static let usage =
         "Usage: decisions-reference <backends|check --manifest <release.json> ...|"
-        + "tokenize --model <gguf> --text <str>>"
+        + "tokenize --model <gguf> --text <str> [--normalize-nfc]|"
+        + "tokenize-batch --model <gguf> --input <json-array-path> [--normalize-nfc]>"
     private static let checkUsage =
         "Usage: decisions-reference check --manifest <release.json> "
         + "[--profile <ios-decision|macos-decision>] [--contract-dir <dir>] [--report <path>]"
@@ -34,6 +35,8 @@ struct DecisionsReferenceCLI {
                 exit(runCheck(Array(args.dropFirst())))
             case "tokenize":
                 exit(runTokenize(Array(args.dropFirst())))
+            case "tokenize-batch":
+                exit(runTokenizeBatch(Array(args.dropFirst())))
             default:
                 writeError("Unsupported subcommand '\(subcommand)'. \(usage)")
                 exit(2)
@@ -47,8 +50,22 @@ struct DecisionsReferenceCLI {
     private static func writeError(_ message: String) {
         FileHandle.standardError.write(Data((message + "\n").utf8))
     }
+}
 
-    #if os(macOS)
+#if os(macOS)
+    extension DecisionsReferenceCLI {
+        private struct TokenizeArgs {
+            let modelPath: String
+            let text: String
+            let normalizeNFC: Bool
+        }
+
+        private struct TokenizeBatchArgs {
+            let modelPath: String
+            let inputPath: String
+            let normalizeNFC: Bool
+        }
+
         private static func runCheck(_ args: [String]) -> Int32 {
             let outcome = ManifestReleaseChecker.run(arguments: args, usage: checkUsage)
             if let stdout = outcome.stdout {
@@ -116,29 +133,79 @@ struct DecisionsReferenceCLI {
         }
 
         private static func runTokenize(_ args: [String]) -> Int32 {
-            guard let (modelPath, text) = parseTokenizeArgs(args) else {
+            guard let parsed = parseTokenizeArgs(args) else {
                 writeError(usage)
                 return 2
             }
-            do {
-                try BackendRegistrationValidator.validate(
-                    backends: registeredBackends(),
-                    for: .iosDecision
-                )
-            } catch {
-                writeError("\(error)")
-                return 1
-            }
-            guard let tokens = tokenizeWithReferenceModel(modelPath: modelPath, text: text) else {
+            guard validateNoMetalBackends() else { return 1 }
+            guard
+                let batch = tokenizeBatchWithReferenceModel(
+                    modelPath: parsed.modelPath,
+                    texts: [parsed.text],
+                    normalizeNFC: parsed.normalizeNFC
+                ),
+                let tokens = batch.first
+            else {
                 return 1
             }
             emitTokens(tokens)
             return 0
         }
 
-        private static func parseTokenizeArgs(_ args: [String]) -> (String, String)? {
+        private static func runTokenizeBatch(_ args: [String]) -> Int32 {
+            guard let parsed = parseTokenizeBatchArgs(args) else {
+                writeError(usage)
+                return 2
+            }
+            guard validateNoMetalBackends() else { return 1 }
+            let texts: [String]
+            do {
+                let data = try Data(contentsOf: URL(fileURLWithPath: parsed.inputPath))
+                guard let decoded = try JSONSerialization.jsonObject(with: data) as? [String] else {
+                    writeError("decisions-reference: --input must be a JSON array of strings")
+                    return 2
+                }
+                texts = decoded
+            } catch {
+                writeError("decisions-reference: failed reading '\(parsed.inputPath)': \(error)")
+                return 2
+            }
+            guard
+                let batch = tokenizeBatchWithReferenceModel(
+                    modelPath: parsed.modelPath,
+                    texts: texts,
+                    normalizeNFC: parsed.normalizeNFC
+                )
+            else {
+                return 1
+            }
+            let payload = CanonicalJSONValue.object([
+                "batch": .array(
+                    batch.map { seq in .array(seq.map { .int(Int64($0)) }) }
+                ),
+                "count": .int(Int64(batch.count)),
+            ])
+            print(payload.canonicalString())
+            return 0
+        }
+
+        private static func validateNoMetalBackends() -> Bool {
+            do {
+                try BackendRegistrationValidator.validate(
+                    backends: registeredBackends(),
+                    for: .iosDecision
+                )
+                return true
+            } catch {
+                writeError("\(error)")
+                return false
+            }
+        }
+
+        private static func parseTokenizeArgs(_ args: [String]) -> TokenizeArgs? {
             var modelPath: String?
             var text: String?
+            var normalizeNFC = false
             var idx = 0
             while idx < args.count {
                 switch args[idx] {
@@ -148,18 +215,50 @@ struct DecisionsReferenceCLI {
                 case "--text" where idx + 1 < args.count:
                     text = args[idx + 1]
                     idx += 2
+                case "--normalize-nfc":
+                    normalizeNFC = true
+                    idx += 1
                 default:
                     return nil
                 }
             }
             guard let modelPath, let text else { return nil }
-            return (modelPath, text)
+            return TokenizeArgs(modelPath: modelPath, text: text, normalizeNFC: normalizeNFC)
         }
 
-        private static func tokenizeWithReferenceModel(
+        private static func parseTokenizeBatchArgs(_ args: [String]) -> TokenizeBatchArgs? {
+            var modelPath: String?
+            var inputPath: String?
+            var normalizeNFC = false
+            var idx = 0
+            while idx < args.count {
+                switch args[idx] {
+                case "--model" where idx + 1 < args.count:
+                    modelPath = args[idx + 1]
+                    idx += 2
+                case "--input" where idx + 1 < args.count:
+                    inputPath = args[idx + 1]
+                    idx += 2
+                case "--normalize-nfc":
+                    normalizeNFC = true
+                    idx += 1
+                default:
+                    return nil
+                }
+            }
+            guard let modelPath, let inputPath else { return nil }
+            return TokenizeBatchArgs(
+                modelPath: modelPath,
+                inputPath: inputPath,
+                normalizeNFC: normalizeNFC
+            )
+        }
+
+        private static func tokenizeBatchWithReferenceModel(
             modelPath: String,
-            text: String
-        ) -> [llama_token]? {
+            texts: [String],
+            normalizeNFC: Bool
+        ) -> [[llama_token]]? {
             var params = llama_model_default_params()
             params.load_mode = LLAMA_LOAD_MODE_MMAP
             params.lazy_mode = LLAMA_LAZY_MODE_OFF
@@ -178,16 +277,49 @@ struct DecisionsReferenceCLI {
                 writeError("decisions-reference: model missing vocab")
                 return nil
             }
-            let byteCount = Int32(text.utf8.count)
-            var tokens = [llama_token](repeating: 0, count: max(64, Int(byteCount) + 16))
-            var count = text.withCString {
-                llama_tokenize(vocab, $0, byteCount, &tokens, Int32(tokens.count), false, true)
-            }
-            if count < 0 {
-                tokens = [llama_token](repeating: 0, count: Int(-count))
-                count = text.withCString {
-                    llama_tokenize(vocab, $0, byteCount, &tokens, Int32(tokens.count), false, true)
+            var out: [[llama_token]] = []
+            out.reserveCapacity(texts.count)
+            for raw in texts {
+                guard
+                    let seq = tokenizeSingleText(
+                        vocab: vocab,
+                        text: normalizeNFC ? raw.precomposedStringWithCanonicalMapping : raw
+                    )
+                else {
+                    return nil
                 }
+                out.append(seq)
+            }
+            return out
+        }
+
+        private static func tokenizeSingleText(
+            vocab: OpaquePointer,
+            text: String
+        ) -> [llama_token]? {
+            let utf8 = Array(text.utf8)
+            if utf8.isEmpty { return [] }
+            let byteCount = Int32(utf8.count)
+            func invoke(capacity: Int) -> (Int32, [llama_token]) {
+                var buffer = [llama_token](repeating: 0, count: capacity)
+                let produced = utf8.withUnsafeBufferPointer { ptr in
+                    ptr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: utf8.count) {
+                        llama_tokenize(
+                            vocab,
+                            $0,
+                            byteCount,
+                            &buffer,
+                            Int32(buffer.count),
+                            false,
+                            true
+                        )
+                    }
+                }
+                return (produced, buffer)
+            }
+            var (count, tokens) = invoke(capacity: max(64, utf8.count + 16))
+            if count < 0 {
+                (count, tokens) = invoke(capacity: Int(-count))
             }
             guard count >= 0 else {
                 writeError("decisions-reference: llama_tokenize failed with \(count)")
@@ -203,5 +335,5 @@ struct DecisionsReferenceCLI {
             ])
             print(payload.canonicalString())
         }
-    #endif
-}
+    }
+#endif
