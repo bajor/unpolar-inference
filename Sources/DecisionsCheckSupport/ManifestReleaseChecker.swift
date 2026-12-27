@@ -321,6 +321,9 @@ private enum ManifestReportFormatter {
                 "model_bytes": .uint(item.modelBytes),
                 "profile": .string(item.profile.rawValue),
                 "status": .string("admitted"),
+                "tokenizer_bytes": .uint(item.tokenizerBinding.bytes),
+                "tokenizer_path": .string(item.tokenizerBinding.path),
+                "tokenizer_sha256": .string(item.tokenizerBinding.sha256.rawValue),
                 "tuple_sha256": .string(item.tupleSHA256.rawValue),
             ])
         }

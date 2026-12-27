@@ -5,6 +5,13 @@ public enum ArtifactRefusalReason: Equatable, Hashable, Sendable {
     case artifactBytesOverCap(profile: ModelProfileKind, actualBytes: UInt64, capBytes: UInt64)
     case wrongProfile(expected: ModelProfileKind, actual: String)
     case duplicateProfile(profile: ModelProfileKind)
+    case tokenizerDigestMismatch(
+        path: String,
+        expectedSHA256: SHA256Digest,
+        expectedBytes: UInt64,
+        actualSHA256: SHA256Digest,
+        actualBytes: UInt64
+    )
     case missingOrContradictingContractField(field: String, detail: String)
     case optionCodeNotSingleToken(code: String, detail: String)
     case invalidCalibrationFormat(detail: String)
@@ -41,6 +48,16 @@ extension ArtifactRefusalReason: CustomStringConvertible {
             return "wrongProfile(expected: \(expected.rawValue), actual: \(actual))"
         case .duplicateProfile(let profile):
             return "duplicateProfile(profile: \(profile.rawValue))"
+        case .tokenizerDigestMismatch(
+            let path,
+            let expectedSHA256,
+            let expectedBytes,
+            let actualSHA256,
+            let actualBytes
+        ):
+            return "tokenizerDigestMismatch(path: \(path), "
+                + "expectedSHA256: \(expectedSHA256), expectedBytes: \(expectedBytes), "
+                + "actualSHA256: \(actualSHA256), actualBytes: \(actualBytes))"
         case .missingOrContradictingContractField(let field, let detail):
             return "missingOrContradictingContractField(field: \(field), detail: \(detail))"
         case .optionCodeNotSingleToken(let code, let detail):
@@ -79,6 +96,7 @@ public struct AdmittedArtifact: Equatable, Hashable, Sendable {
     public let releaseKind: ReleaseKind
     public let profile: ModelProfileKind
     public let tupleSHA256: SHA256Digest
+    public let tokenizerBinding: TokenizerDigestBinding
     public let modelBytes: UInt64
     public let ledgerLoadIncrement: UInt64
     public let basalBase: BasalBaseEntry
@@ -88,6 +106,7 @@ public struct AdmittedArtifact: Equatable, Hashable, Sendable {
         releaseKind: ReleaseKind,
         profile: ModelProfileKind,
         tupleSHA256: SHA256Digest,
+        tokenizerBinding: TokenizerDigestBinding,
         modelBytes: UInt64,
         ledgerLoadIncrement: UInt64,
         basalBase: BasalBaseEntry
@@ -96,6 +115,7 @@ public struct AdmittedArtifact: Equatable, Hashable, Sendable {
         self.releaseKind = releaseKind
         self.profile = profile
         self.tupleSHA256 = tupleSHA256
+        self.tokenizerBinding = tokenizerBinding
         self.modelBytes = modelBytes
         self.ledgerLoadIncrement = ledgerLoadIncrement
         self.basalBase = basalBase

@@ -38,8 +38,12 @@ struct DecisionsCLI {
                 writeError("decisions serve is a macOS host-only command")
                 exit(2)
             #endif
+        case "tokenize-swift":
+            exit(DecisionsTokenizeSwiftCommand.run(Array(args.dropFirst()), writeError: writeError))
         default:
-            writeError("Unsupported subcommand '\(subcommand)'. Expected: check, backends, serve")
+            writeError(
+                "Unsupported subcommand '\(subcommand)'. Expected: check, backends, serve, tokenize-swift"
+            )
             exit(2)
         }
     }

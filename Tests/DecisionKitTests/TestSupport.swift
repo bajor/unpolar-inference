@@ -6,6 +6,7 @@ extension Tag {
     @Tag static var task066a: Self
     @Tag static var task066c: Self
     @Tag static var task066m: Self
+    @Tag static var task068: Self
     @Tag static var task069: Self
     @Tag static var task069p: Self
     @Tag static var taskM05: Self

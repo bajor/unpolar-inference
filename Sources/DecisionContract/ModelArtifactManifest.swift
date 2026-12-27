@@ -12,6 +12,25 @@ public enum ModelDerivationKind: String, Equatable, Hashable, Sendable {
     case student
 }
 
+/// Immutable digest binding pinning one model tuple to its sole tokenizer file (`TOK-01`, `068`).
+public struct TokenizerDigestBinding: Equatable, Hashable, Sendable {
+    public let path: String
+    public let bytes: UInt64
+    public let sha256: SHA256Digest
+
+    public init(path: String, bytes: UInt64, sha256: SHA256Digest) {
+        self.path = path
+        self.bytes = bytes
+        self.sha256 = sha256
+    }
+
+    public init(blob: BlobEntry) {
+        self.path = blob.path
+        self.bytes = blob.bytes
+        self.sha256 = blob.sha256
+    }
+}
+
 /// Single content-addressed file blob listed in `release.blobs[]`.
 public struct BlobEntry: Equatable, Hashable, Sendable {
     public let path: String
@@ -183,6 +202,11 @@ public struct ProfileArtifactManifest: Equatable, Hashable, Sendable {
             ("calibration_path", calibrationPath),
             ("provenance_path", provenancePath),
         ]
+    }
+
+    /// Resolves the sole digest-bound tokenizer entry for this profile from `blobs`.
+    public func tokenizerBinding(from blobs: [BlobEntry]) -> TokenizerDigestBinding? {
+        blobs.first { $0.path == tokenizerPath }.map(TokenizerDigestBinding.init(blob:))
     }
 
     /// Computes section 32.4's RFC 8785 `tuple_sha256` over `[profileWithoutTupleHash, sortedBlobs]`.

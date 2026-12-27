@@ -28,6 +28,7 @@ from lib.runtime_checks import (
 )
 from lib.skills_lock import check_skills, sync_skills
 from lib.source_checks import check_lint_and_size, check_purity, run_diff_swift_tool
+from lib.tok01_parity import check_tokenizer_parity, write_tok01_parity_fixtures
 
 
 def _print_result(name: str, errors: list[str]) -> int:
@@ -131,6 +132,13 @@ def _build_parser() -> argparse.ArgumentParser:
     golden_cmd.add_argument("--tokenizer-dir", type=Path, default=None)
     golden_cmd.add_argument("--generate", action="store_true")
 
+    tok_cmd = sub.add_parser("check-tokenizer-parity")
+    tok_cmd.add_argument("--model-dir", type=Path, default=None)
+    tok_cmd.add_argument("--decisions-bin", type=Path, default=None)
+    tok_cmd.add_argument("--decisions-reference-bin", type=Path, default=None)
+    tok_cmd.add_argument("--require-hf", action="store_true")
+    tok_cmd.add_argument("--generate", action="store_true")
+
     return parser
 
 
@@ -190,6 +198,7 @@ def main(argv: list[str] | None = None) -> int:
             *check_contract_version(root, base=args.base, staged=args.staged),
             *check_contract_package(root),
             *check_format2_golden(root),
+            *check_tokenizer_parity(root),
             *check_runtime_build(root, require_binaries=False),
             *check_r2_doc_guards(root),
         ]
@@ -301,6 +310,27 @@ def main(argv: list[str] | None = None) -> int:
                 root,
                 basal_repo=args.basal_repo,
                 tokenizer_dir=args.tokenizer_dir,
+            ),
+        )
+    if args.command == "check-tokenizer-parity":
+        if args.generate:
+            if args.model_dir is None:
+                print("TOK-01: --generate requires --model-dir", file=sys.stderr)
+                return 2
+            summary = write_tok01_parity_fixtures(repo_root=root, pico_dir=args.model_dir)
+            print(
+                f"check-tokenizer-parity: generated {summary['case_count']} corpus cases "
+                f"(fixture sha256={summary['fixture_sha256'][:12]}...)"
+            )
+            return 0
+        return _print_result(
+            "check-tokenizer-parity",
+            check_tokenizer_parity(
+                root,
+                model_dir=args.model_dir,
+                decisions_bin=args.decisions_bin,
+                decisions_reference_bin=args.decisions_reference_bin,
+                require_hf=args.require_hf,
             ),
         )
     return 1

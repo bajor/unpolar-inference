@@ -29,7 +29,7 @@ public enum ArtifactValidation: Sendable {
         }
 
         validateProfileFields(profile, target: input.targetProfile, spec: spec, reasons: &reasons)
-        let modelBytes = BlobDigestValidator.validate(
+        let blobResult = BlobDigestValidator.validate(
             profile: profile,
             input: input,
             blobsByPath: blobsByPath,
@@ -48,7 +48,7 @@ public enum ArtifactValidation: Sendable {
         return finalizeAdmission(
             input: input,
             profile: profile,
-            modelBytes: modelBytes,
+            blobResult: blobResult,
             baseEntry: baseEntry,
             reasons: reasons
         )
@@ -57,18 +57,21 @@ public enum ArtifactValidation: Sendable {
     private static func finalizeAdmission(
         input: ArtifactInspectionInput,
         profile: ProfileArtifactManifest,
-        modelBytes: UInt64?,
+        blobResult: BlobDigestValidator.ValidationOutput,
         baseEntry: BasalBaseEntry?,
         reasons: [ArtifactRefusalReason]
     ) -> ArtifactAdmissionResult {
         guard reasons.isEmpty else {
             return .refused(reasons)
         }
-        guard let admittedBase = baseEntry, let bytes = modelBytes else {
+        guard let admittedBase = baseEntry,
+            let bytes = blobResult.modelBytes,
+            let tokenizerBinding = blobResult.tokenizerBinding
+        else {
             return .refused([
                 .missingOrContradictingContractField(
                     field: "profile",
-                    detail: "missing validated base or model blob"
+                    detail: "missing validated base, tokenizer binding, or model blob"
                 )
             ])
         }
@@ -78,6 +81,7 @@ public enum ArtifactValidation: Sendable {
                 releaseKind: input.manifest.releaseKind,
                 profile: input.targetProfile,
                 tupleSHA256: profile.tupleSHA256,
+                tokenizerBinding: tokenizerBinding,
                 modelBytes: bytes,
                 ledgerLoadIncrement: profile.ledgerLoadIncrement,
                 basalBase: admittedBase
