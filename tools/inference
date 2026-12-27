@@ -16,6 +16,7 @@ from lib.arch_diagram import (
 )
 from lib.contract_checks import check_contract_package, check_contract_version
 from lib.fetch_model import STOCK_PICO_SPEC, fetch_pinned_model
+from lib.format2_golden import check_format2_golden, write_golden_fixtures
 from lib.governance_checks import check_hygiene, check_licenses, check_open_source
 from lib.policy_and_release import run_plan, run_policy_gate, run_tag_contract_version
 from lib.r2_doc_guards import check_r2_doc_guards
@@ -125,6 +126,11 @@ def _build_parser() -> argparse.ArgumentParser:
     fetch_cmd.add_argument("--gguf-only", action="store_true")
     fetch_cmd.add_argument("--json", action="store_true")
 
+    golden_cmd = sub.add_parser("check-format2-golden")
+    golden_cmd.add_argument("--basal-repo", type=Path, default=None)
+    golden_cmd.add_argument("--tokenizer-dir", type=Path, default=None)
+    golden_cmd.add_argument("--generate", action="store_true")
+
     return parser
 
 
@@ -183,6 +189,7 @@ def main(argv: list[str] | None = None) -> int:
             *check_open_source(root),
             *check_contract_version(root, base=args.base, staged=args.staged),
             *check_contract_package(root),
+            *check_format2_golden(root),
             *check_runtime_build(root, require_binaries=False),
             *check_r2_doc_guards(root),
         ]
@@ -270,6 +277,32 @@ def main(argv: list[str] | None = None) -> int:
             err = summary.get("error") or "; ".join(summary.get("errors", []))
             print(f"fetch-model: FAIL ({err})", file=sys.stderr)
         return code
+    if args.command == "check-format2-golden":
+        if args.generate:
+            if args.basal_repo is None or args.tokenizer_dir is None:
+                print(
+                    "DEC-01: --generate requires --basal-repo and --tokenizer-dir",
+                    file=sys.stderr,
+                )
+                return 2
+            summary = write_golden_fixtures(
+                repo_root=root,
+                basal_repo=args.basal_repo,
+                tokenizer_dir=args.tokenizer_dir,
+            )
+            print(
+                f"check-format2-golden: generated {summary['request_count']} requests / "
+                f"{summary['prompt_count']} prompts"
+            )
+            return 0
+        return _print_result(
+            "check-format2-golden",
+            check_format2_golden(
+                root,
+                basal_repo=args.basal_repo,
+                tokenizer_dir=args.tokenizer_dir,
+            ),
+        )
     return 1
 
 

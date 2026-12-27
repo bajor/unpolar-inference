@@ -215,7 +215,10 @@ struct PublishedContractBehaviorTests {
             )
             try RepositoryFixture.commitFile(
                 target,
-                content: original.replacingOccurrences(of: "pending-067", with: "edited-fixture"),
+                content: original.replacingOccurrences(
+                    of: "\"status\": \"active\"",
+                    with: "\"status\": \"edited-fixture\""
+                ),
                 message: "Edit contract file without bumping VERSION",
                 in: repo
             )

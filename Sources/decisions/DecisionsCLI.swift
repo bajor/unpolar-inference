@@ -31,8 +31,15 @@ struct DecisionsCLI {
             exit(runCheck(Array(args.dropFirst())))
         case "backends", "runtime-info":
             exit(runBackends())
+        case "serve":
+            #if os(macOS)
+                exit(DecisionsServeCommand.run(Array(args.dropFirst()), writeError: writeError))
+            #else
+                writeError("decisions serve is a macOS host-only command")
+                exit(2)
+            #endif
         default:
-            writeError("Unsupported subcommand '\(subcommand)'. Expected: check, backends")
+            writeError("Unsupported subcommand '\(subcommand)'. Expected: check, backends, serve")
             exit(2)
         }
     }
