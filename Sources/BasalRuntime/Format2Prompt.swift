@@ -104,27 +104,31 @@ public enum Format2OptionCodes: Sendable {
 public enum Format2ChatTemplate: Equatable, Hashable, Sendable {
     /// `basal-omni-pico` / Qwen3.5 chat template (`enable_thinking=False`, no BOS, `|trim` content).
     case qwen35NoThinking
-    /// Standard ChatML template (`{{bos_token}}<|im_start|>...`, no think block).
-    case chatML(bosToken: String?)
 
-    /// Detects the template variant from a model directory's `chat_template.jinja`.
+    /// Exact 29 Unicode code points where Python `str.isspace()` (Jinja `|trim`) returns true.
+    private static let pythonWhitespaceScalars: Set<UnicodeScalar> = Set(
+        [
+            0x0009, 0x000A, 0x000B, 0x000C, 0x000D, 0x001C, 0x001D, 0x001E, 0x001F, 0x0020,
+            0x0085, 0x00A0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006,
+            0x2007, 0x2008, 0x2009, 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000,
+        ].compactMap(UnicodeScalar.init)
+    )
+
+    /// Detects the template variant from a model directory's `chat_template.jinja` (fail-closed).
     public static func detect(
         fromJinjaTemplate template: String,
         bosToken: String?
     ) throws(Format2PromptError) -> Format2ChatTemplate {
         let hasImStart = template.contains("<|im_start|>") && template.contains("<|im_end|>")
-        guard hasImStart else {
-            throw .unsupportedChatTemplate(
-                "chat_template.jinja does not use <|im_start|>/<|im_end|>"
-            )
-        }
         let hasEmptyThink =
             template.contains("<think>\\n\\n</think>\\n\\n")
             || template.contains("<think>\n\n</think>\n\n")
-        if hasEmptyThink {
-            return .qwen35NoThinking
+        guard hasImStart, hasEmptyThink, bosToken == nil else {
+            throw .unsupportedChatTemplate(
+                "chat_template.jinja must match the verified R1 Qwen3.5 format-2 template"
+            )
         }
-        return .chatML(bosToken: bosToken)
+        return .qwen35NoThinking
     }
 
     public func render(system: String, user: String) -> String {
@@ -136,17 +140,26 @@ public enum Format2ChatTemplate: Equatable, Hashable, Sendable {
                 + "<|im_start|>user\n\(trimmedUser)<|im_end|>\n"
                 + "<|im_start|>assistant\n<think>\n\n</think>\n\n"
                 + Format2OptionCodes.prefill
-        case .chatML(let bosToken):
-            let bos = bosToken ?? ""
-            return "\(bos)<|im_start|>system\n\(system)<|im_end|>\n"
-                + "<|im_start|>user\n\(user)<|im_end|>\n"
-                + "<|im_start|>assistant\n"
-                + Format2OptionCodes.prefill
         }
     }
 
-    private static func pythonStrip(_ text: String) -> String {
-        text.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Exact equivalent of Python `str.strip()` (used by Jinja2's `|trim` filter).
+    public static func pythonStrip(_ text: String) -> String {
+        let scalars = text.unicodeScalars
+        var start = scalars.startIndex
+        var end = scalars.endIndex
+        while start < end && pythonWhitespaceScalars.contains(scalars[start]) {
+            start = scalars.index(after: start)
+        }
+        while end > start {
+            let prev = scalars.index(before: end)
+            if pythonWhitespaceScalars.contains(scalars[prev]) {
+                end = prev
+            } else {
+                break
+            }
+        }
+        return String(scalars[start..<end])
     }
 }
 
@@ -397,7 +410,8 @@ public struct Format2Question: Equatable, Hashable, Sendable {
             )
             return (["true", "false"], [yesText, noText])
         case .score:
-            let crit = json.field("criteria") ?? json.field("levels") ?? .array([])
+            let crit =
+                firstTruthyJSON(json.field("criteria"), json.field("levels")) ?? .array([])
             if case .object(let entries) = crit {
                 return namedOptions(criteria: entries, optionKeys: optionKeys)
             }
@@ -408,7 +422,7 @@ public struct Format2Question: Equatable, Hashable, Sendable {
             }
             throw .invalidRequest("question '\(name)': score criteria must be an array or object")
         case .choice:
-            let crit = json.field("criteria") ?? .object([])
+            let crit = firstTruthyJSON(json.field("criteria")) ?? .object([])
             if case .object(let entries) = crit {
                 return namedOptions(criteria: entries, optionKeys: optionKeys)
             }
@@ -426,17 +440,31 @@ public struct Format2Question: Equatable, Hashable, Sendable {
         }
     }
 
+    private static func isPythonTruthy(_ value: OrderedJSONValue?) -> Bool {
+        guard let value else { return false }
+        switch value {
+        case .null: return false
+        case .bool(let flag): return flag
+        case .int(let num): return num != 0
+        case .double(let num): return num != 0.0
+        case .string(let text): return !text.isEmpty
+        case .array(let items): return !items.isEmpty
+        case .object(let entries): return !entries.isEmpty
+        }
+    }
+
+    private static func firstTruthyJSON(_ values: OrderedJSONValue?...) -> OrderedJSONValue? {
+        for value in values where isPythonTruthy(value) {
+            return value
+        }
+        return nil
+    }
+
     private static func resolveNoulOption(
         _ value: OrderedJSONValue?,
         defaultText: String
     ) -> String {
-        guard let value, value != .null else {
-            return defaultText
-        }
-        if case .string(let text) = value, text.isEmpty {
-            return defaultText
-        }
-        if case .bool(false) = value {
+        guard let value, isPythonTruthy(value) else {
             return defaultText
         }
         return value.pythonTextValue()

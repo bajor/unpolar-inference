@@ -111,6 +111,21 @@ ADDED_DEC01_CASES: tuple[tuple[str, str, dict[str, Any], int], ...] = (
         },
         1,
     ),
+    (
+        "jinja-trim-control-whitespace",
+        "Trailing ASCII control separator U+001F trimmed identically to Python str.strip() (B1)",
+        {
+            "state": "Ticket 77: short note.",
+            "questions": {
+                "q": {
+                    "type": "choice",
+                    "instructions": "Pick one.",
+                    "criteria": {"a": "Keep", "b": "Other\u001f"},
+                }
+            },
+        },
+        1,
+    ),
 )
 
 
