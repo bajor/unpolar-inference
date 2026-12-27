@@ -64,10 +64,6 @@ public struct Qwen35BPETokenizer: Format2Tokenizer, Sendable {
         addedTokens.filter(\.special).map(\.content).sorted()
     }
 
-    public var mergeCount: Int {
-        mergeTable.count
-    }
-
     init(
         sourceSHA256: SHA256Digest,
         sourceBytes: UInt64,
@@ -75,10 +71,7 @@ public struct Qwen35BPETokenizer: Format2Tokenizer, Sendable {
         addedTokens: [Qwen35AddedToken],
         byteToTokenID: [Int32],
         mergeTable: [UInt64: UInt64]
-    ) throws(BasalRuntimeError) {
-        guard byteToTokenID.count == 256 else {
-            throw .invalidTokenizer("expected 256 base byte token IDs, got \(byteToTokenID.count)")
-        }
+    ) {
         self.sourceSHA256 = sourceSHA256
         self.sourceBytes = sourceBytes
         self.normalizer = normalizer
@@ -121,26 +114,13 @@ public struct Qwen35BPETokenizer: Format2Tokenizer, Sendable {
     ) throws(BasalRuntimeError) -> Qwen35BPETokenizer {
         let actualSHA = Self.sha256(of: data)
         let actualBytes = UInt64(data.count)
-        if let expectedSHA256 {
-            let expBytes = expectedBytes ?? actualBytes
-            if actualSHA != expectedSHA256 || actualBytes != expBytes {
-                throw .tokenizerDigestMismatch(
-                    path: pathLabel,
-                    expectedSHA256: expectedSHA256,
-                    expectedBytes: expBytes,
-                    actualSHA256: actualSHA,
-                    actualBytes: actualBytes
-                )
-            }
-        } else if let expectedBytes, actualBytes != expectedBytes {
-            throw .tokenizerDigestMismatch(
-                path: pathLabel,
-                expectedSHA256: actualSHA,
-                expectedBytes: expectedBytes,
-                actualSHA256: actualSHA,
-                actualBytes: actualBytes
-            )
-        }
+        try Self.verifyExpectedBinding(
+            pathLabel: pathLabel,
+            actualSHA256: actualSHA,
+            actualBytes: actualBytes,
+            expectedSHA256: expectedSHA256,
+            expectedBytes: expectedBytes
+        )
         return try Qwen35TokenizerJSONLoader.parse(
             data: data,
             sourceSHA256: actualSHA,
@@ -190,16 +170,12 @@ public struct Qwen35BPETokenizer: Format2Tokenizer, Sendable {
             case .text(let raw):
                 let normalized = normalizeText(raw)
                 guard !normalized.isEmpty else { continue }
-                if normalizedAdded.isEmpty {
-                    encodePreTokenized(normalized, regex: regex, into: &output)
-                } else {
-                    for sub in splitAddedTokens(in: normalized, tokens: normalizedAdded) {
-                        switch sub {
-                        case .added(let id):
-                            output.append(id)
-                        case .text(let slice):
-                            encodePreTokenized(slice, regex: regex, into: &output)
-                        }
+                for sub in splitAddedTokens(in: normalized, tokens: normalizedAdded) {
+                    switch sub {
+                    case .added(let id):
+                        output.append(id)
+                    case .text(let slice):
+                        encodePreTokenized(slice, regex: regex, into: &output)
                     }
                 }
             }
@@ -418,13 +394,37 @@ extension Qwen35BPETokenizer {
         (UInt64(rank) << 32) | UInt64(UInt32(bitPattern: mergedID))
     }
 
-    static func sha256(of data: Data) -> SHA256Digest {
-        let digest = SHA256.hash(data: data)
-        let hex = digest.map { byte in
+    static func verifyExpectedBinding(
+        pathLabel: String,
+        actualSHA256: SHA256Digest,
+        actualBytes: UInt64,
+        expectedSHA256: SHA256Digest?,
+        expectedBytes: UInt64?
+    ) throws(BasalRuntimeError) {
+        let targetSHA = expectedSHA256 ?? actualSHA256
+        let targetBytes = expectedBytes ?? actualBytes
+        if actualSHA256 != targetSHA || actualBytes != targetBytes {
+            throw .tokenizerDigestMismatch(
+                path: pathLabel,
+                expectedSHA256: targetSHA,
+                expectedBytes: targetBytes,
+                actualSHA256: actualSHA256,
+                actualBytes: actualBytes
+            )
+        }
+    }
+
+    static func formatSHA256Hex<S: Sequence>(_ bytes: S) -> SHA256Digest?
+    where S.Element == UInt8 {
+        let hex = bytes.map { byte in
             let text = String(byte, radix: 16)
             return text.count == 1 ? "0" + text : text
         }.joined()
-        guard let typed = SHA256Digest(rawValue: hex) else {
+        return SHA256Digest(rawValue: hex)
+    }
+
+    static func sha256(of data: Data) -> SHA256Digest {
+        guard let typed = formatSHA256Hex(SHA256.hash(data: data)) else {
             preconditionFailure("CryptoKit SHA256 produced invalid hex")
         }
         return typed
