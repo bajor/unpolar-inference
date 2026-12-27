@@ -47,6 +47,8 @@ struct MacOSMetalProbeReportTests {
         #expect(gpu["selected_perf08_signal"] as? String == "mtl_command_buffer_gpu_time")
         let decodeMtlMs = try #require(gpu["decode_mtl_gpu_time_ms"] as? Double)
         #expect(decodeMtlMs > 0.0)
+        let optOutDecodeMtlMs = try #require(gpu["opt_out_decode_mtl_gpu_time_ms"] as? Double)
+        #expect(optOutDecodeMtlMs > 0.0)
         #expect(gpu["idle_pre_decode_mtl_gpu_time_ms"] as? Double == 0.0)
         #expect(gpu["idle_post_decode_mtl_gpu_time_ms"] as? Double == 0.0)
 
@@ -54,12 +56,14 @@ struct MacOSMetalProbeReportTests {
         let coldMs = try #require(shader["cold_pristine_cache_shader_compile_ms"] as? Double)
         #expect(coldMs > 0.0)
         let optOutSamples = try #require(
-            shader["opt_out_warm_restart_load_ms_samples"] as? [Double]
+            shader["opt_out_warm_restart_total_ms_samples"] as? [Double]
         )
         #expect(optOutSamples.count == 3)
         #expect(shader["plan_b_precompiled_shaders_required"] as? Bool == false)
-        let warmLoadMs = try #require(shader["warm_restart_load_ms"] as? Double)
-        #expect(warmLoadMs > 0.0 && warmLoadMs < 500.0)
+        let warmTotalMs = try #require(shader["warm_restart_total_ms"] as? Double)
+        let warmMaxMs = try #require(shader["warm_restart_total_max_ms"] as? Double)
+        #expect(warmTotalMs > 0.0 && warmTotalMs < 500.0)
+        #expect(warmMaxMs > 0.0 && warmMaxMs < 500.0)
 
         let devices = try #require(report["device_list_verdict"] as? [String: Any])
         #expect(devices["explicit_metal_device_list_supported"] as? Bool == true)

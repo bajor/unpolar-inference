@@ -10,16 +10,6 @@ private final class ReplyBox: @unchecked Sendable {
         self.payload = initial
     }
 
-    func claim() -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        if completed {
-            return false
-        }
-        completed = true
-        return true
-    }
-
     func finish(with value: [String: Any]) -> Bool {
         lock.lock()
         defer { lock.unlock() }
@@ -31,7 +21,7 @@ private final class ReplyBox: @unchecked Sendable {
         return true
     }
 
-    func finishError(_ message: String) -> Bool {
+    func finishError(_ message: String, extra: [String: Any] = [:]) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         if completed {
@@ -39,6 +29,9 @@ private final class ReplyBox: @unchecked Sendable {
         }
         completed = true
         payload["error"] = message
+        for (key, value) in extra {
+            payload[key] = value
+        }
         return true
     }
 
@@ -155,50 +148,46 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
 
     private func probeXPCPing(serviceName: String) -> [String: Any] {
         let semaphore = DispatchSemaphore(value: 0)
-        let replyBox = ReplyBox()
-        var output: [String: Any] = ["connected": false, "service_name": serviceName]
+        let replyBox = ReplyBox(initial: ["connected": false, "service_name": serviceName])
 
         let connection = NSXPCConnection(serviceName: serviceName)
         connection.remoteObjectInterface = NSXPCInterface(with: MacOSMetalProbeXPCProtocol.self)
         connection.invalidationHandler = {
-            if replyBox.claim() {
-                output["error"] = "xpc_invalidated"
+            if replyBox.finishError("xpc_invalidated") {
                 semaphore.signal()
             }
         }
         connection.resume()
 
         let proxy = connection.remoteObjectProxyWithErrorHandler { error in
-            if replyBox.claim() {
-                let nsErr = error as NSError
-                output["error"] = nsErr.localizedDescription
-                output["error_domain"] = nsErr.domain
-                output["error_code"] = nsErr.code
+            let nsErr = error as NSError
+            if replyBox.finishError(
+                nsErr.localizedDescription,
+                extra: ["error_domain": nsErr.domain, "error_code": nsErr.code]
+            ) {
                 semaphore.signal()
             }
         } as? MacOSMetalProbeXPCProtocol
 
         proxy?.ping { rawJSON in
-            if replyBox.claim() {
-                output["connected"] = true
-                if let data = rawJSON.data(using: .utf8),
-                    let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-                {
-                    output["reply"] = parsed
-                } else {
-                    output["reply_raw"] = rawJSON
-                }
+            var result: [String: Any] = ["connected": true, "service_name": serviceName]
+            if let data = rawJSON.data(using: .utf8),
+                let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            {
+                result["reply"] = parsed
+            } else {
+                result["reply_raw"] = rawJSON
+            }
+            if replyBox.finish(with: result) {
                 semaphore.signal()
             }
         }
 
         if semaphore.wait(timeout: .now() + .seconds(15)) == .timedOut {
-            if replyBox.claim() {
-                output["error"] = "xpc_ping_timeout"
-            }
+            _ = replyBox.finishError("xpc_ping_timeout")
         }
         connection.invalidate()
-        return output
+        return replyBox.snapshot()
     }
 
     private func runViaXPC(
@@ -209,25 +198,24 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         runPlacementPass: Bool
     ) -> [String: Any] {
         let semaphore = DispatchSemaphore(value: 0)
-        let replyBox = ReplyBox()
-        var output: [String: Any] = [
+        let replyBox = ReplyBox(initial: [
             "status": "error",
             "invoked_via": "safari_web_extension",
             "appex_pid": Int(getpid()),
             "appex_bundle_id": Bundle.main.bundleIdentifier ?? "unknown",
             "xpc_service_name": serviceName,
-        ]
+        ])
 
         let connection = NSXPCConnection(serviceName: serviceName)
         connection.remoteObjectInterface = NSXPCInterface(with: MacOSMetalProbeXPCProtocol.self)
         connection.resume()
 
         let proxy = connection.remoteObjectProxyWithErrorHandler { error in
-            if replyBox.claim() {
-                let nsErr = error as NSError
-                output["error"] = nsErr.localizedDescription
-                output["error_domain"] = nsErr.domain
-                output["error_code"] = nsErr.code
+            let nsErr = error as NSError
+            if replyBox.finishError(
+                nsErr.localizedDescription,
+                extra: ["error_domain": nsErr.domain, "error_code": nsErr.code]
+            ) {
                 semaphore.signal()
             }
         } as? MacOSMetalProbeXPCProtocol
@@ -238,31 +226,27 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             idleHoldSeconds: idleHoldSeconds,
             runPlacementPass: runPlacementPass
         ) { rawJSON in
-            if replyBox.claim() {
-                if let data = rawJSON.data(using: .utf8),
-                    var parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-                {
-                    parsed["invoked_via"] = "safari_web_extension"
-                    parsed["appex_pid"] = Int(getpid())
-                    parsed["appex_bundle_id"] = Bundle.main.bundleIdentifier ?? "unknown"
-                    parsed["xpc_service_name"] = serviceName
-                    output = parsed
-                } else {
-                    output["error"] = "invalid_xpc_json"
-                    output["raw"] = rawJSON
+            if let data = rawJSON.data(using: .utf8),
+                var parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            {
+                parsed["invoked_via"] = "safari_web_extension"
+                parsed["appex_pid"] = Int(getpid())
+                parsed["appex_bundle_id"] = Bundle.main.bundleIdentifier ?? "unknown"
+                parsed["xpc_service_name"] = serviceName
+                if replyBox.finish(with: parsed) {
+                    semaphore.signal()
                 }
+            } else if replyBox.finishError("invalid_xpc_json", extra: ["raw": rawJSON]) {
                 semaphore.signal()
             }
         }
 
         let waitSeconds = Int(idleHoldSeconds) + 180
         if semaphore.wait(timeout: .now() + .seconds(waitSeconds)) == .timedOut {
-            if replyBox.claim() {
-                output["error"] = "xpc_probe_timeout"
-            }
+            _ = replyBox.finishError("xpc_probe_timeout")
         }
         connection.invalidate()
-        return output
+        return replyBox.snapshot()
     }
 
     private func runDirectInAppex(
