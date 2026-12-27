@@ -397,16 +397,18 @@ class MacOSMetalProbeEvaluatorTests(unittest.TestCase):
         diverged["gpu_signal_verdict"]["opt_out_selected_perf08_signal"] = "task_power_info_v2"
         diverged["hardware_model"] = "Mac15,3"
         diverged["llama_tag"] = "b9999"
+        del diverged["appex_direct_parity"]
         div_errors = EVAL.validate_a1_handoff_report(diverged)
         self.assertTrue(any("opt_out_selected_perf08_signal" in e for e in div_errors))
         self.assertTrue(any("hardware_model" in e for e in div_errors))
         self.assertTrue(any("llama_tag" in e for e in div_errors))
+        self.assertTrue(any("appex_direct_parity" in e for e in div_errors))
 
-    def test_session_idle_hold_fails_closed_on_missing_or_nan_sample_metric(self) -> None:
-        """@task-069p @REQ-EFFICIENCY _run_resident_idle_session fails closed on malformed sample."""
+    def test_session_idle_hold_fails_closed_on_nan_sample_and_bad_unload(self) -> None:
+        """@task-069p @REQ-EFFICIENCY _run_resident_idle_session fails closed on NaN sample or invalid unload."""
         from unittest import mock
 
-        def fake_probe(**kwargs: Any) -> dict[str, Any]:
+        def fake_nan_sample(**kwargs: Any) -> dict[str, Any]:
             cmd = kwargs["command"]
             if cmd == "session_start":
                 return {"status": "ok", "pid": 4242, "snapshots": {}}
@@ -416,28 +418,69 @@ class MacOSMetalProbeEvaluatorTests(unittest.TestCase):
                     "pid": 4242,
                     "session_active": True,
                     "host_wired_mib": float("nan"),
+                    "wired_delta_vs_before_load_mib": 5.0,
                     "phys_footprint_mib": 180.0,
                     "peak_footprint_mib": 210.0,
                 }
-            return {"status": "error", "error": "unload_failed"}
+            return {
+                "status": "ok",
+                "wired_delta_after_unload_mib": 0.0,
+                "snapshot": {"host_wired_mib": 2500.0},
+            }
+
+        def fake_nan_unload(**kwargs: Any) -> dict[str, Any]:
+            cmd = kwargs["command"]
+            if cmd == "session_start":
+                return {"status": "ok", "pid": 4242, "snapshots": {}}
+            if cmd == "session_sample":
+                return {
+                    "status": "ok",
+                    "pid": 4242,
+                    "session_active": True,
+                    "host_wired_mib": 2500.0,
+                    "wired_delta_vs_before_load_mib": 5.0,
+                    "phys_footprint_mib": 180.0,
+                    "peak_footprint_mib": 210.0,
+                }
+            return {
+                "status": "ok",
+                "wired_delta_after_unload_mib": float("nan"),
+                "snapshot": {"host_wired_mib": float("inf")},
+            }
 
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.object(SUITE, "run_safari_probe", side_effect=fake_probe), mock.patch.object(
-                SUITE.time, "sleep", return_value=None
-            ):
-                merged = SUITE._run_resident_idle_session(
+            with mock.patch.object(
+                SUITE, "run_safari_probe", side_effect=fake_nan_sample
+            ), mock.patch.object(SUITE.time, "sleep", return_value=None):
+                merged_nan = SUITE._run_resident_idle_session(
                     target="ext_xpc",
                     variant="default",
                     device_mode="metal_explicit",
                     idle_hold_seconds=10,
                     raw_out_dir=Path(tmp),
-                    file_prefix="test-session",
+                    file_prefix="test-nan-sample",
                 )
-        self.assertEqual(merged["status"], "error")
-        self.assertEqual(merged["idle_hold_seconds"], 0)
-        self.assertFalse(merged["xpc_pid_persisted_idle_hold"])
-        self.assertNotIn("wired_delta_after_idle_200s_mib", merged)
-        self.assertIsNone(merged["wired_delta_after_unload_mib"])
+            self.assertEqual(merged_nan["status"], "error")
+            self.assertIn("missing=host_wired_mib", merged_nan["error"])
+            self.assertEqual(merged_nan["idle_hold_seconds"], 0)
+            self.assertFalse(merged_nan["xpc_pid_persisted_idle_hold"])
+            self.assertNotIn("wired_delta_after_idle_200s_mib", merged_nan)
+
+            with mock.patch.object(
+                SUITE, "run_safari_probe", side_effect=fake_nan_unload
+            ), mock.patch.object(SUITE.time, "sleep", return_value=None):
+                merged_unload = SUITE._run_resident_idle_session(
+                    target="ext_xpc",
+                    variant="default",
+                    device_mode="metal_explicit",
+                    idle_hold_seconds=10,
+                    raw_out_dir=Path(tmp),
+                    file_prefix="test-nan-unload",
+                )
+            self.assertEqual(merged_unload["status"], "error")
+            self.assertIn("xpc_session_unload_invalid", merged_unload["error"])
+            self.assertIsNone(merged_unload["wired_delta_after_unload_mib"])
+            self.assertIsNone(merged_unload["unload_wired_release_mib"])
 
     def test_patch_llama_probe_applies_cleanly_to_expected_targets(self) -> None:
         """@task-069p @REQ-EFFICIENCY Patcher updates ggml-metal-device.m and ggml-metal-context.m."""

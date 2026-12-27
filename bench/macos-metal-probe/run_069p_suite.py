@@ -148,6 +148,13 @@ def _run_resident_idle_session(
     max_idle_peak_mib = 0.0
     t0 = time.monotonic()
 
+    def _is_finite_num(value: Any) -> bool:
+        return (
+            not isinstance(value, bool)
+            and isinstance(value, (int, float))
+            and math.isfinite(float(value))
+        )
+
     for checkpoint_sec in checkpoints:
         remaining = checkpoint_sec - (time.monotonic() - t0)
         if remaining > 0:
@@ -163,9 +170,6 @@ def _run_resident_idle_session(
             timeout_seconds=30,
             out_path=raw_out_dir / f"{file_prefix}-sample-{checkpoint_sec:03d}s.json",
         )
-        def _is_finite_num(value: Any) -> bool:
-            return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(float(value))
-
         required_numeric = (
             "host_wired_mib",
             "wired_delta_vs_before_load_mib",
@@ -225,28 +229,34 @@ def _run_resident_idle_session(
     merged["max_idle_peak_footprint_mib"] = round(max_idle_peak_mib, 2)
     unload_ok = unload.get("status") == "ok"
     unload_snap = unload.get("snapshot") if unload_ok and isinstance(unload.get("snapshot"), dict) else {}
+    unload_delta = unload.get("wired_delta_after_unload_mib")
+    after_unload_wired = unload_snap.get("host_wired_mib")
+    unload_valid = (
+        unload_ok and _is_finite_num(unload_delta) and _is_finite_num(after_unload_wired)
+    )
     if pid_persisted and last_sample is not None:
         merged["wired_delta_after_idle_200s_mib"] = float(
             last_sample["wired_delta_vs_before_load_mib"]
         )
         idle_wired_mib = float(last_sample["host_wired_mib"])
-        after_unload_wired = unload_snap.get("host_wired_mib")
-        if unload_ok and not isinstance(after_unload_wired, bool) and isinstance(after_unload_wired, (int, float)):
-            merged["unload_wired_release_mib"] = round(idle_wired_mib - float(after_unload_wired), 2)
-        else:
-            merged["unload_wired_release_mib"] = None
+        merged["unload_wired_release_mib"] = (
+            round(idle_wired_mib - float(after_unload_wired), 2) if unload_valid else None
+        )
         snapshots = dict(merged.get("snapshots") or {})
         snapshots["after_idle_200s"] = last_sample.get("snapshot", {})
-        snapshots["after_unload"] = unload_snap
+        snapshots["after_unload"] = unload_snap if unload_valid else {}
         merged["snapshots"] = snapshots
-    unload_delta = unload.get("wired_delta_after_unload_mib")
     merged["wired_delta_after_unload_mib"] = (
-        round(float(unload_delta), 2)
-        if unload_ok and not isinstance(unload_delta, bool) and isinstance(unload_delta, (int, float))
-        else None
+        round(float(unload_delta), 2) if unload_valid else None
     )
+    if not unload_valid and merged.get("status") == "ok":
+        merged["status"] = "error"
+        merged["error"] = (
+            f"xpc_session_unload_invalid: status={unload.get('status')} "
+            f"wired_delta={unload_delta} host_wired={after_unload_wired}"
+        )
     (raw_out_dir / f"{file_prefix}.json").write_text(
-        json.dumps(merged, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        json.dumps(merged, indent=2, sort_keys=True, allow_nan=False) + "\n", encoding="utf-8"
     )
     return merged
 
@@ -599,7 +609,9 @@ def main() -> int:
 
     a1_errors = validate_a1_handoff_report(report)
     args.report_out.parent.mkdir(parents=True, exist_ok=True)
-    args.report_out.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    args.report_out.write_text(
+        json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n", encoding="utf-8"
+    )
 
     if not b1_ok or not b2_ok or a1_errors:
         for err in (*b1_errors, *b2_errors, *a1_errors):

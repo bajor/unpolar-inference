@@ -523,6 +523,7 @@ def validate_a1_handoff_report(report: dict[str, Any]) -> list[str]:
         "model_sha256",
         "wired_memory_verdict",
         "gpu_signal_verdict",
+        "appex_direct_parity",
         "shader_compile_verdict",
         "device_list_verdict",
         "xpc_sandbox_wiring_verdict",
