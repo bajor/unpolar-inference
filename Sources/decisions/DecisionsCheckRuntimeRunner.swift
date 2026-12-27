@@ -22,7 +22,7 @@ enum DecisionsCheckRuntimeRunner {
 
     static func run(context: StaticManifestCheckContext) -> ManifestCheckOutcome {
         if context.manifestOnly {
-            return ManifestReleaseChecker.formatAdmittedOutcome(
+            return ManifestReportFormatter.admittedOutcome(
                 context: context,
                 deviceChecksByProfile: [:]
             )
@@ -30,7 +30,7 @@ enum DecisionsCheckRuntimeRunner {
         #if os(macOS)
             return runMacOSHostChecks(context: context)
         #else
-            return ManifestReleaseChecker.formatRuntimeFailureOutcome(
+            return ManifestReportFormatter.runtimeFailureOutcome(
                 context: context,
                 failures: ["decisions check runtime verification is supported on macOS hosts only"],
                 deviceChecksByProfile: [:]
@@ -81,7 +81,6 @@ enum DecisionsCheckRuntimeRunner {
         private struct MetalCheckSummary {
             let maxAbsDiffVsFresh: Double
             let maxAbsDiffVsCPU: Double
-            let allFinite: Bool
             let beforeBytes: UInt64
             let afterBytes: UInt64
             let incrementBytes: UInt64
@@ -105,7 +104,7 @@ enum DecisionsCheckRuntimeRunner {
             do {
                 referenceBin = try resolveReferenceBinary(explicit: context.referenceBinaryPath)
             } catch {
-                return ManifestReleaseChecker.formatRuntimeFailureOutcome(
+                return ManifestReportFormatter.runtimeFailureOutcome(
                     context: context,
                     failures: ["\(error)"],
                     deviceChecksByProfile: [:]
@@ -118,7 +117,7 @@ enum DecisionsCheckRuntimeRunner {
                     contractDir: context.contractPackage.contractDir
                 )
             } catch {
-                return ManifestReleaseChecker.formatRuntimeFailureOutcome(
+                return ManifestReportFormatter.runtimeFailureOutcome(
                     context: context,
                     failures: ["DEC-01: \(error)"],
                     deviceChecksByProfile: [:]
@@ -142,13 +141,13 @@ enum DecisionsCheckRuntimeRunner {
             }
 
             if !failures.isEmpty {
-                return ManifestReleaseChecker.formatRuntimeFailureOutcome(
+                return ManifestReportFormatter.runtimeFailureOutcome(
                     context: context,
                     failures: failures,
                     deviceChecksByProfile: checksByProfile
                 )
             }
-            return ManifestReleaseChecker.formatAdmittedOutcome(
+            return ManifestReportFormatter.admittedOutcome(
                 context: context,
                 deviceChecksByProfile: checksByProfile
             )
@@ -727,7 +726,6 @@ enum DecisionsCheckRuntimeRunner {
             return MetalCheckSummary(
                 maxAbsDiffVsFresh: diffVsFresh,
                 maxAbsDiffVsCPU: diffVsCPU,
-                allFinite: true,
                 beforeBytes: reusedRun.beforeBytes,
                 afterBytes: reusedRun.afterBytes,
                 incrementBytes: inc,
@@ -819,11 +817,12 @@ enum DecisionsCheckRuntimeRunner {
             )
         }
 
-        private static func buildIOSDeviceChecksJSON(
+        private static func buildDeviceChecksJSON(
             admitted: AdmittedArtifact,
             golden: Dec01GoldenSummary,
             inputs: PreparedProfileRuntimeInputs,
-            reference: ReferencePayload
+            reference: ReferencePayload,
+            overrides: (hostLoadIncrement: CanonicalJSONValue, model05: CanonicalJSONValue)
         ) -> CanonicalJSONValue {
             .object([
                 "dec_01": .object([
@@ -832,27 +831,8 @@ enum DecisionsCheckRuntimeRunner {
                     "option_codes_validated": .int(Int64(reference.optionCodeIDs.count)),
                     "status": .string("pass"),
                 ]),
-                "host_load_increment": .object([
-                    "after_bytes": .uint(reference.hostAfterBytes),
-                    "backend": .string("cpu-reference"),
-                    "before_bytes": .uint(reference.hostBeforeBytes),
-                    "increment_bytes": .uint(reference.hostIncrementBytes),
-                    "increment_mib": .string(MiB(bytes: reference.hostIncrementBytes).formatted()),
-                    "memory_unit": .string(ProfileMemoryBudget.binaryMemoryUnit),
-                    "peak_bytes": .uint(reference.hostPeakBytes),
-                    "peak_mib": .string(MiB(bytes: reference.hostPeakBytes).formatted()),
-                    "status": .string("pass"),
-                ]),
-                "model_05": .object([
-                    "all_finite": .bool(reference.model05AllFinite),
-                    "backend": .string("cpu-reference"),
-                    "max_abs_diff": .string(String(format: "%.7f", reference.model05MaxAbsDiff)),
-                    "question_count": .int(Int64(reference.model05QuestionCount)),
-                    "reused_prefill_count": .int(Int64(reference.model05ReusedPrefills)),
-                    "state_reuse": .string(StateReuseMode.sequenceCopy.rawValue),
-                    "status": .string("pass"),
-                    "tolerance": .string(String(format: "%.2f", model05Tolerance)),
-                ]),
+                "host_load_increment": overrides.hostLoadIncrement,
+                "model_05": overrides.model05,
                 "tok_01": .object([
                     "backend": .string("cpu-reference"),
                     "corpus_cases_checked": .int(Int64(inputs.tok01CorpusCount)),
@@ -864,6 +844,45 @@ enum DecisionsCheckRuntimeRunner {
             ])
         }
 
+        private static func buildIOSDeviceChecksJSON(
+            admitted: AdmittedArtifact,
+            golden: Dec01GoldenSummary,
+            inputs: PreparedProfileRuntimeInputs,
+            reference: ReferencePayload
+        ) -> CanonicalJSONValue {
+            buildDeviceChecksJSON(
+                admitted: admitted,
+                golden: golden,
+                inputs: inputs,
+                reference: reference,
+                overrides: (
+                    hostLoadIncrement: .object([
+                        "after_bytes": .uint(reference.hostAfterBytes),
+                        "backend": .string("cpu-reference"),
+                        "before_bytes": .uint(reference.hostBeforeBytes),
+                        "increment_bytes": .uint(reference.hostIncrementBytes),
+                        "increment_mib": .string(
+                            MiB(bytes: reference.hostIncrementBytes).formatted()),
+                        "memory_unit": .string(ProfileMemoryBudget.binaryMemoryUnit),
+                        "peak_bytes": .uint(reference.hostPeakBytes),
+                        "peak_mib": .string(MiB(bytes: reference.hostPeakBytes).formatted()),
+                        "status": .string("pass"),
+                    ]),
+                    model05: .object([
+                        "all_finite": .bool(reference.model05AllFinite),
+                        "backend": .string("cpu-reference"),
+                        "max_abs_diff": .string(
+                            String(format: "%.7f", reference.model05MaxAbsDiff)),
+                        "question_count": .int(Int64(reference.model05QuestionCount)),
+                        "reused_prefill_count": .int(Int64(reference.model05ReusedPrefills)),
+                        "state_reuse": .string(StateReuseMode.sequenceCopy.rawValue),
+                        "status": .string("pass"),
+                        "tolerance": .string(String(format: "%.2f", model05Tolerance)),
+                    ])
+                )
+            )
+        }
+
         private static func buildMacOSDeviceChecksJSON(
             admitted: AdmittedArtifact,
             golden: Dec01GoldenSummary,
@@ -871,47 +890,39 @@ enum DecisionsCheckRuntimeRunner {
             reference: ReferencePayload,
             metal: MetalCheckSummary
         ) -> CanonicalJSONValue {
-            .object([
-                "dec_01": .object([
-                    "golden_prompt_count": .int(Int64(golden.promptCount)),
-                    "golden_request_count": .int(Int64(golden.requestCount)),
-                    "option_codes_validated": .int(Int64(reference.optionCodeIDs.count)),
-                    "status": .string("pass"),
-                ]),
-                "host_load_increment": .object([
-                    "after_bytes": .uint(metal.afterBytes),
-                    "backend": .string("metal"),
-                    "before_bytes": .uint(metal.beforeBytes),
-                    "cpu_reference_increment_bytes": .uint(reference.hostIncrementBytes),
-                    "increment_bytes": .uint(metal.incrementBytes),
-                    "increment_mib": .string(MiB(bytes: metal.incrementBytes).formatted()),
-                    "memory_unit": .string(ProfileMemoryBudget.binaryMemoryUnit),
-                    "peak_bytes": .uint(metal.peakBytes),
-                    "peak_mib": .string(MiB(bytes: metal.peakBytes).formatted()),
-                    "status": .string("pass"),
-                ]),
-                "model_05": .object([
-                    "all_finite": .bool(metal.allFinite && reference.model05AllFinite),
-                    "backend": .string("metal-vs-cpu-reference"),
-                    "max_abs_diff": .string(String(format: "%.7f", metal.maxAbsDiffVsFresh)),
-                    "max_abs_diff_vs_cpu_reference": .string(
-                        String(format: "%.7f", metal.maxAbsDiffVsCPU)
-                    ),
-                    "question_count": .int(Int64(reference.model05QuestionCount)),
-                    "reused_prefill_count": .int(Int64(reference.model05ReusedPrefills)),
-                    "state_reuse": .string(StateReuseMode.sequenceCopy.rawValue),
-                    "status": .string("pass"),
-                    "tolerance": .string(String(format: "%.2f", model05Tolerance)),
-                ]),
-                "tok_01": .object([
-                    "backend": .string("cpu-reference"),
-                    "corpus_cases_checked": .int(Int64(inputs.tok01CorpusCount)),
-                    "matched_prompts": .int(Int64(inputs.tok01Texts.count)),
-                    "option_codes_checked": .int(Int64(reference.optionCodeIDs.count)),
-                    "status": .string("pass"),
-                    "tokenizer_sha256": .string(admitted.tokenizerBinding.sha256.rawValue),
-                ]),
-            ])
+            buildDeviceChecksJSON(
+                admitted: admitted,
+                golden: golden,
+                inputs: inputs,
+                reference: reference,
+                overrides: (
+                    hostLoadIncrement: .object([
+                        "after_bytes": .uint(metal.afterBytes),
+                        "backend": .string("metal"),
+                        "before_bytes": .uint(metal.beforeBytes),
+                        "cpu_reference_increment_bytes": .uint(reference.hostIncrementBytes),
+                        "increment_bytes": .uint(metal.incrementBytes),
+                        "increment_mib": .string(MiB(bytes: metal.incrementBytes).formatted()),
+                        "memory_unit": .string(ProfileMemoryBudget.binaryMemoryUnit),
+                        "peak_bytes": .uint(metal.peakBytes),
+                        "peak_mib": .string(MiB(bytes: metal.peakBytes).formatted()),
+                        "status": .string("pass"),
+                    ]),
+                    model05: .object([
+                        "all_finite": .bool(reference.model05AllFinite),
+                        "backend": .string("metal-vs-cpu-reference"),
+                        "max_abs_diff": .string(String(format: "%.7f", metal.maxAbsDiffVsFresh)),
+                        "max_abs_diff_vs_cpu_reference": .string(
+                            String(format: "%.7f", metal.maxAbsDiffVsCPU)
+                        ),
+                        "question_count": .int(Int64(reference.model05QuestionCount)),
+                        "reused_prefill_count": .int(Int64(reference.model05ReusedPrefills)),
+                        "state_reuse": .string(StateReuseMode.sequenceCopy.rawValue),
+                        "status": .string("pass"),
+                        "tolerance": .string(String(format: "%.2f", model05Tolerance)),
+                    ])
+                )
+            )
         }
     }
 #endif

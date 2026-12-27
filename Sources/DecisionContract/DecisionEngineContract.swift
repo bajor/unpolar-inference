@@ -67,8 +67,7 @@ public struct PromptQuestion: Equatable, Hashable, Sendable {
 
     public init(
         questionText: String,
-        answers: [String],
-        questionDigest: SHA256Digest? = nil
+        answers: [String]
     ) throws(PromptQuestionValidationError) {
         guard !questionText.isEmpty else {
             throw .emptyQuestion
@@ -81,8 +80,7 @@ public struct PromptQuestion: Equatable, Hashable, Sendable {
         }
         self.questionText = questionText
         self.answers = answers
-        self.questionDigest =
-            questionDigest ?? Self.canonicalDigest(questionText: questionText, answers: answers)
+        self.questionDigest = Self.canonicalDigest(questionText: questionText, answers: answers)
     }
 
     public static func canonicalDigest(
@@ -204,13 +202,5 @@ public struct EngineFootprintReport: Equatable, Hashable, Sendable {
         self.physicalFootprintPeakBytes = physicalFootprintPeakBytes
         self.mappedModelBytes = mappedModelBytes
         self.stateReuseMode = stateReuseMode
-    }
-
-    public var physicalFootprintMiB: MiB {
-        MiB(bytes: physicalFootprintBytes)
-    }
-
-    public var physicalFootprintPeakMiB: MiB {
-        MiB(bytes: physicalFootprintPeakBytes)
     }
 }

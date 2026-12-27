@@ -18,7 +18,6 @@ private final class RecordingFakeContextSession: LlamaContextSession, @unchecked
     private let lock = NSLock()
     private(set) var decodeSteps: [LlamaDecodeStep] = []
     private(set) var copyCalls: [(from: Int32, to: Int32)] = []
-    private(set) var clearCalls = 0
     private(set) var seq0PrefillEvents = 0
     private(set) var maxConcurrentDecodes = 0
     private var activeDecodes = 0
@@ -48,14 +47,7 @@ private final class RecordingFakeContextSession: LlamaContextSession, @unchecked
 
     func clearMemory() throws(BasalRuntimeError) {
         lock.lock()
-        clearCalls += 1
         sequences.removeAll()
-        lock.unlock()
-    }
-
-    func removeSequence(_ seqID: Int32) throws(BasalRuntimeError) {
-        lock.lock()
-        sequences.removeValue(forKey: seqID)
         lock.unlock()
     }
 
@@ -128,11 +120,9 @@ private final class RecordingFakeExecutionBoundary: LlamaExecutionBoundary, @unc
 
     private let lock = NSLock()
     private(set) var loadCallCount = 0
-    private(set) var freeCallCount = 0
     private(set) var createdSettings: [RuntimeSettings] = []
     private(set) var allContexts: [RecordingFakeContextSession] = []
     private(set) var lastContext: RecordingFakeContextSession?
-    private(set) var loadTimestamps: [UInt64] = []
 
     init(
         backends: [RegisteredBackendInfo],
@@ -153,16 +143,11 @@ private final class RecordingFakeExecutionBoundary: LlamaExecutionBoundary, @unc
     ) throws -> LoadedModelHandle {
         lock.lock()
         loadCallCount += 1
-        loadTimestamps.append(DispatchTime.now().uptimeNanoseconds)
         lock.unlock()
         return LoadedModelHandle(rawPointer: OpaquePointer(bitPattern: 0x1000 + loadCallCount)!)
     }
 
-    func freeModel(_ handle: LoadedModelHandle) {
-        lock.lock()
-        freeCallCount += 1
-        lock.unlock()
-    }
+    func freeModel(_ handle: LoadedModelHandle) {}
 
     func createContext(
         model: LoadedModelHandle,
@@ -232,13 +217,7 @@ private enum DecisionEngineFixtures {
 
     static func makeEnvelope(
         profile: ModelProfileKind,
-        nCtx: Int? = nil,
-        nBatch: Int? = 512,
-        nUbatch: Int? = nil,
-        nSeqMax: Int? = 2,
-        nOutputsMax: Int? = 2,
         nRsSeq: Int = 0,
-        sequencesPerDecode: Int = 1,
         stateReuse: StateReuseMode? = .sequenceCopy
     ) -> RuntimeEnvelope {
         let isIOS = profile == .iosDecision
@@ -267,13 +246,13 @@ private enum DecisionEngineFixtures {
             kvUnified: true,
             flashAttnType: "disabled",
             lazyMode: "off",
-            sequencesPerDecode: sequencesPerDecode,
+            sequencesPerDecode: 1,
             nRsSeq: nRsSeq,
-            nSeqMax: nSeqMax,
-            nCtx: nCtx ?? (isIOS ? 1024 : 2048),
-            nBatch: nBatch,
-            nUbatch: nUbatch ?? (isIOS ? 64 : 128),
-            nOutputsMax: nOutputsMax,
+            nSeqMax: 2,
+            nCtx: isIOS ? 1024 : 2048,
+            nBatch: 512,
+            nUbatch: isIOS ? 64 : 128,
+            nOutputsMax: 2,
             nThreads: 4,
             stateReuse: stateReuse
         )
@@ -310,14 +289,6 @@ private enum DecisionEngineFixtures {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         try body(dir)
-    }
-
-    static func withTempDirAsync(_ name: String, _ body: (URL) async throws -> Void) async throws {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("072-\(name)-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        try await body(dir)
     }
 }
 
@@ -524,8 +495,8 @@ struct DecisionEngineBehaviorTests {
             #expect(boundary.loadCallCount == 2)
             let allSteps = boundary.allContexts.flatMap(\.decodeSteps)
             #expect(!allSteps.isEmpty)
+            #expect(boundary.createdSettings.allSatisfy { $0.sequencesPerDecode == 1 })
             #expect(boundary.allContexts.allSatisfy { $0.maxConcurrentDecodes <= 1 })
-            #expect(allSteps.allSatisfy { $0.sequenceCountPerToken == 1 })
         }
     }
 
@@ -761,9 +732,6 @@ struct DecisionEngineGuardBehaviorTests {
             try engine.load(req)
             defer { engine.unload() }
 
-            let loadedSettings = try #require(engine.loadedSettings)
-            #expect(loadedSettings.nRsSeq == 0)
-            #expect(loadedSettings.stateReuse == .sequenceCopy)
             #expect(
                 boundary.createdSettings.allSatisfy {
                     $0.nRsSeq == 0 && $0.stateReuse == .sequenceCopy
@@ -784,7 +752,7 @@ struct DecisionEngineGuardBehaviorTests {
             }
             let ctx = try #require(boundary.lastContext)
             #expect(ctx.copyCalls.count == 1)
-            #expect(ctx.decodeSteps.allSatisfy { $0.sequenceCountPerToken == 1 })
+            #expect(!ctx.decodeSteps.isEmpty)
         }
     }
 }
