@@ -112,13 +112,14 @@ enum PreparationTestHarness {
     static func writeFixtureBundle(
         in parentDir: URL,
         readOnly: Bool,
-        tamperModelBytes: Bool = false
+        tamperModelBytes: Bool = false,
+        omitOptionCodeA: Bool = false
     ) throws -> PreparedFixtureBundle {
         let releaseDir = parentDir.appendingPathComponent("bundled-model", isDirectory: true)
         let iosDir = releaseDir.appendingPathComponent("ios", isDirectory: true)
         try FileManager.default.createDirectory(at: iosDir, withIntermediateDirectories: true)
 
-        let files = makeSyntheticFixtureFiles()
+        let files = makeSyntheticFixtureFiles(omitOptionCodeA: omitOptionCodeA)
         let blobs = try writeFilesAndComputeBlobs(files, under: releaseDir)
         if tamperModelBytes {
             try Data("tampered-fixture-weights-payload!!".utf8).write(
@@ -328,14 +329,19 @@ extension PreparationTestHarness {
         )
     }
 
-    private static func makeSyntheticFixtureFiles() -> [(String, Data)] {
+    private static func makeSyntheticFixtureFiles(
+        omitOptionCodeA: Bool = false
+    ) -> [(String, Data)] {
         let basalText =
             #"{"prompt":2,"architecture":"qwen35","readout":"#
             + #"{"kind":"code logits","codes":255,"prefill":"{\"answer\": \""}}"#
         let calText = #"{"prompt":2,"temperature_per_prim":{"choice":1.1,"noul":1.9,"score":1.4}}"#
         return [
             ("ios/model.gguf", Data("synthetic-fixture-weights-payload".utf8)),
-            ("ios/tokenizer.json", makeMinimalQwen35TokenizerJSON()),
+            (
+                "ios/tokenizer.json",
+                makeMinimalQwen35TokenizerJSON(omitOptionCodeA: omitOptionCodeA)
+            ),
             ("ios/basal.json", Data(basalText.utf8)),
             (
                 "ios/chat_template.jinja",
@@ -444,7 +450,7 @@ extension PreparationTestHarness {
         )
     }
 
-    private static func makeMinimalQwen35TokenizerJSON() -> Data {
+    private static func makeMinimalQwen35TokenizerJSON(omitOptionCodeA: Bool = false) -> Data {
         var byteTable: [Int] = []
         for byte in 33...126 { byteTable.append(byte) }
         for byte in 161...172 { byteTable.append(byte) }
@@ -460,6 +466,7 @@ extension PreparationTestHarness {
                 scalarVal = 256 + extra
                 extra += 1
             }
+            if omitOptionCodeA && byte == 65 { continue }
             let symbol = String(UnicodeScalar(scalarVal)!)
             vocabEntries.append("\"\(escapeJSON(symbol))\":\(byte)")
         }

@@ -230,12 +230,15 @@ extension PreparationStampStore {
                 data.append(contentsOf: buffer.prefix(count))
             } else if count == 0 {
                 return .bytes(data)
-            } else if errno == EINTR {
-                continue
-            } else if errno == EACCES || errno == EPERM {
-                throw .permissionDenied(fileName: label, errnoCode: errno)
             } else {
-                throw .ioFailed(operation: "read", fileName: label, errnoCode: errno)
+                let err = errno
+                if err == EINTR {
+                    continue
+                } else if err == EACCES || err == EPERM {
+                    throw .permissionDenied(fileName: label, errnoCode: err)
+                } else {
+                    throw .ioFailed(operation: "read", fileName: label, errnoCode: err)
+                }
             }
         }
     }
@@ -267,7 +270,7 @@ extension PreparationStampStore {
                 )
             } catch {
                 cleanupOnError()
-                throw .attributesFailed(fileName: label, detail: error.localizedDescription)
+                throw .attributesFailed(fileName: label, detail: Self.sanitizeError(error))
             }
         #endif
 
@@ -330,20 +333,25 @@ extension PreparationStampStore {
         do {
             try mutableURL.setResourceValues(values)
         } catch {
-            throw .attributesFailed(fileName: label, detail: error.localizedDescription)
+            throw .attributesFailed(fileName: label, detail: Self.sanitizeError(error))
         }
     }
 
     private func sweepStaleTempFiles(in directory: URL, keeping activeTempName: String) {
         guard let entries = try? FileManager.default.contentsOfDirectory(atPath: directory.path)
         else { return }
+        let now = Darwin.time(nil)
+        let staleAgeSeconds = 60
         for name in entries {
-            let isStaleTemp =
+            let isCandidate =
                 name != activeTempName
                 && name.hasPrefix(Self.tempFilePrefix)
                 && name.hasSuffix(Self.tempFileSuffix)
-            if isStaleTemp {
-                _ = Darwin.unlink(directory.appendingPathComponent(name).path)
+            guard isCandidate else { continue }
+            let path = directory.appendingPathComponent(name).path
+            var info = stat()
+            if Darwin.lstat(path, &info) == 0, now - info.st_mtimespec.tv_sec >= staleAgeSeconds {
+                _ = Darwin.unlink(path)
             }
         }
     }
@@ -355,6 +363,7 @@ extension PreparationStampStore {
         _ = Darwin.close(dirFD)
     }
 
+    /// Ensures `directory` exists without creating ancestor directories outside caller's container (`A2`).
     private func ensureWritableDirectory(
         _ directory: URL
     ) throws(PreparationStampStoreError) -> URL {
@@ -373,8 +382,13 @@ extension PreparationStampStore {
             )
             return standardized
         } catch {
-            throw .invalidDirectory(error.localizedDescription)
+            throw .invalidDirectory(Self.sanitizeError(error))
         }
+    }
+
+    private static func sanitizeError(_ error: any Error) -> String {
+        let nsError = error as NSError
+        return "\(nsError.domain) code \(nsError.code)"
     }
 
     private static func buildStamp(

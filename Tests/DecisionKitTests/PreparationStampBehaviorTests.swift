@@ -112,6 +112,22 @@ struct PreparationStampBehaviorTests {
         }
     }
 
+    @Test("@task-070 B5 matching stamp is Usable")
+    func matchingStampIsUsable() throws {
+        let constants = try PreparationTestHarness.makeSampleConstants()
+        let matching = constants.expectedStamp
+        #expect(PreparationStamp.evaluate(matching, against: constants) == .usable(matching))
+
+        try PreparationTestHarness.withTempDirectory("b5-match") { root in
+            try PreparationStampStore().writeAtomically(matching, to: root)
+            let disk = try ModelPreparation.checkPreparedStamp(in: root, against: constants)
+            #expect(disk == .usable(matching))
+        }
+    }
+}
+
+@Suite("070 Artifact preparation refusal checks (B4)", .tags(.task070))
+struct PreparationStampRefusalTests {
     @Test("@task-070 B4 digest mismatch writes no stamp and refuses before self-check")
     func digestMismatchWritesNoStamp() throws {
         try PreparationTestHarness.withTempDirectory("b4-digest") { root in
@@ -144,6 +160,49 @@ struct PreparationStampBehaviorTests {
             #expect(!reasons.isEmpty)
             #expect(runner.invocationCount == 0)
             #expect(try FileManager.default.contentsOfDirectory(atPath: stampDir.path).isEmpty)
+        }
+    }
+
+    @Test("@task-070 B4 artifact with invalid option-code tokenizer writes no stamp")
+    func artifactWithInvalidOptionCodeTokenizerWritesNoStamp() throws {
+        try PreparationTestHarness.withTempDirectory("b4-bad-option-artifact") { root in
+            let fixture = try PreparationTestHarness.writeFixtureBundle(
+                in: root,
+                readOnly: false,
+                omitOptionCodeA: true
+            )
+            let stampDir = root.appendingPathComponent("stamps", isDirectory: true)
+            let runner = StubSelfCheckRunner()
+
+            var caught: ModelPreparationError?
+            do {
+                _ = try ModelPreparation.prepare(
+                    releaseDirectory: fixture.releaseDir,
+                    manifest: fixture.manifest,
+                    spec: fixture.spec,
+                    runtimeSettings: fixture.runtimeSettings,
+                    stampDirectory: stampDir,
+                    selfCheckRunner: runner
+                )
+            } catch let err as ModelPreparationError {
+                caught = err
+            }
+            guard case .admissionRefused(let reasons) = caught else {
+                Issue.record("Expected admissionRefused, got \(String(describing: caught))")
+                return
+            }
+            #expect(
+                reasons.contains { reason in
+                    if case .optionCodeNotSingleToken(code: "A", detail: _) = reason { return true }
+                    return false
+                })
+            #expect(runner.invocationCount == 0)
+            #expect(
+                try ModelPreparation.checkPreparedStamp(
+                    in: stampDir,
+                    against: fixture.expectedConstants
+                ) == .needsPreparation(.missingStamp)
+            )
         }
     }
 
@@ -234,7 +293,8 @@ struct PreparationStampBehaviorTests {
             let stampDir = root.appendingPathComponent("stamps", isDirectory: true)
             let runner = StubSelfCheckRunner()
 
-            #expect(throws: ModelPreparationError.self) {
+            var caught: ModelPreparationError?
+            do {
                 _ = try ModelPreparation.prepare(
                     releaseDirectory: fixture.releaseDir,
                     manifest: fixture.manifest,
@@ -243,6 +303,12 @@ struct PreparationStampBehaviorTests {
                     stampDirectory: stampDir,
                     selfCheckRunner: runner
                 )
+            } catch let err as ModelPreparationError {
+                caught = err
+            }
+            guard case .admissionRefused = caught else {
+                Issue.record("Expected admissionRefused, got \(String(describing: caught))")
+                return
             }
             #expect(runner.invocationCount == 0)
             #expect(
@@ -262,19 +328,6 @@ struct PreparationStampBehaviorTests {
                 selfCheckRunner: runner
             )
             #expect(prepared.stamp == fixture.expectedConstants.expectedStamp)
-        }
-    }
-
-    @Test("@task-070 B5 matching stamp is Usable")
-    func matchingStampIsUsable() throws {
-        let constants = try PreparationTestHarness.makeSampleConstants()
-        let matching = constants.expectedStamp
-        #expect(PreparationStamp.evaluate(matching, against: constants) == .usable(matching))
-
-        try PreparationTestHarness.withTempDirectory("b5-match") { root in
-            try PreparationStampStore().writeAtomically(matching, to: root)
-            let disk = try ModelPreparation.checkPreparedStamp(in: root, against: constants)
-            #expect(disk == .usable(matching))
         }
     }
 }
@@ -438,6 +491,29 @@ struct PreparationStampStoreEdgeTests {
             .optionCodeNotSingleToken(code: "B", detail: "2 tokens")
         )
         #expect(mapped == .selfCheckOptionCodeFailed(code: "B", detail: "2 tokens"))
+
+        let sanitizedLoad = LiveBasalSelfCheckRunner.mapRuntimeError(
+            .loadError(
+                .modelLoadFailed(
+                    path: "/Users/private-user/Containers/UUID-1234/model.gguf",
+                    cancelledByDeadline: false
+                )
+            )
+        )
+        #expect(!sanitizedLoad.description.contains("/Users/"))
+        #expect(!sanitizedLoad.description.contains("UUID-1234"))
+
+        let sanitizedTok = LiveBasalSelfCheckRunner.mapRuntimeError(
+            .tokenizerDigestMismatch(
+                path: "/Users/private-user/Containers/UUID-1234/tokenizer.json",
+                expectedSHA256: PureSHA256.hashUTF8("a"),
+                expectedBytes: 10,
+                actualSHA256: PureSHA256.hashUTF8("b"),
+                actualBytes: 11
+            )
+        )
+        #expect(!sanitizedTok.description.contains("/Users/"))
+        #expect(!sanitizedTok.description.contains("UUID-1234"))
     }
 
     @Test("@task-070 failed atomic write leaves no partial or temp stamp file")
