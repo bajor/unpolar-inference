@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "contract_version": 4,
+  "contract_version": 5,
   "prompt_format": 2,
   "readout": {
     "kind": "code logits",

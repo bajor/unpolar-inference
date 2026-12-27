@@ -94,7 +94,6 @@ struct PublishedContractArchitectureTests {
             "/usr/bin/swift",
             arguments: [
                 "build", "--disable-keychain", "--scratch-path", scratchDir.path,
-                "--product", "decisions",
             ],
             in: repo
         )

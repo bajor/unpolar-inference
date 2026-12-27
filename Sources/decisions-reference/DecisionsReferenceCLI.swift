@@ -16,6 +16,7 @@ import RuntimeExperiments
 struct DecisionsReferenceCLI {
     private static let usage =
         "Usage: decisions-reference <backends|check --manifest <release.json> ...|"
+        + "runtime-check --model <gguf> --input <json-path>|"
         + "tokenize --model <gguf> --text <str> [--normalize-nfc]|"
         + "tokenize-batch --model <gguf> --input <json-array-path> [--normalize-nfc]>"
     private static let checkUsage =
@@ -33,6 +34,8 @@ struct DecisionsReferenceCLI {
                 exit(runBackends())
             case "check":
                 exit(runCheck(Array(args.dropFirst())))
+            case "runtime-check":
+                exit(runRuntimeCheck(Array(args.dropFirst())))
             case "tokenize":
                 exit(runTokenize(Array(args.dropFirst())))
             case "tokenize-batch":
@@ -69,6 +72,19 @@ struct DecisionsReferenceCLI {
                 writeError(stderr)
             }
             return outcome.exitCode
+        }
+
+        private static func runRuntimeCheck(_ args: [String]) -> Int32 {
+            guard let parsed = parseModelArgs(args, valueFlag: "--input") else {
+                writeError(usage)
+                return 2
+            }
+            guard validateNoMetalBackends() else { return 1 }
+            return ReferenceRuntimeCheck.run(
+                modelPath: parsed.modelPath,
+                inputPath: parsed.value,
+                writeError: writeError
+            )
         }
 
         private static func registeredBackends() -> [RegisteredBackendInfo] {

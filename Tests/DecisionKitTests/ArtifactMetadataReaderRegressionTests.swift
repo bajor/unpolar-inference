@@ -100,6 +100,7 @@ extension ArtifactMetadataReaderRegressionTests {
             decisionsBin,
             arguments: [
                 "check", "--manifest", manifest.path, "--contract-dir", contractDir.path,
+                "--manifest-only",
             ],
             in: cwd
         )

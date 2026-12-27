@@ -17,12 +17,14 @@
 
         func handleModels() -> LoopbackHTTPResponse {
             let (primTemps, bucketTemps) = runtime.calibration.modelsJSONTemperatures()
+            let modelName = runtime.loadedModelDirectory?.modelName ?? "basal-format2"
+            let nCtx = runtime.loadedSettings?.nCtx ?? 0
             let entry = OrderedJSONValue.object([
-                ("name", .string(runtime.modelDirectory.modelName)),
+                ("name", .string(modelName)),
                 ("mode", .string("llamacpp-metal")),
                 ("prompt_format", .int(Int64(BasalDirectoryDescriptor.requiredPromptFormat))),
                 ("orders", .int(Int64(orders))),
-                ("context", .int(Int64(runtime.settings.nCtx))),
+                ("context", .int(Int64(nCtx))),
                 ("temperature_per_prim", primTemps),
                 ("temperature_per_bucket", bucketTemps),
             ])
@@ -85,8 +87,9 @@
                     ("latency_ms", .double(roundedMs)),
                     ("longest_prompt_tokens", .int(Int64(evaluated.2))),
                 ])
+                let modelName = runtime.loadedModelDirectory?.modelName ?? "basal-format2"
                 let response = OrderedJSONValue.object([
-                    ("model", .string(runtime.modelDirectory.modelName)),
+                    ("model", .string(modelName)),
                     ("answers", .object(evaluated.0)),
                     ("usage", usage),
                 ])

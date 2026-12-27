@@ -554,8 +554,9 @@ struct Format2CalibrationChunkingAndLiveTests {
             let runtime = try loadLivePicoRuntime(picoDirPath: picoDirPath)
             defer { runtime.unload() }
 
+            let modelDirectory = try #require(runtime.loadedModelDirectory)
             #expect(runtime.optionCodeTokenIDs == metadata.codeIDs)
-            #expect(runtime.modelDirectory.specialTokenNames == metadata.specialNames)
+            #expect(modelDirectory.specialTokenNames == metadata.specialNames)
             try verifyGoldenTokenIDs(runtime: runtime, requests: requests)
             try verifyLiveDenseUnicodeCap(runtime: runtime)
         }
@@ -582,6 +583,7 @@ struct Format2CalibrationChunkingAndLiveTests {
             runtime: BasalRuntime,
             requests: [Format2GoldenLoader.GoldenRequestCase]
         ) throws {
+            let renderer = try #require(runtime.loadedRenderer)
             for reqCase in requests {
                 let stateText = try #require(reqCase.request.field("state")).pythonTextValue()
                 let entries = try #require(reqCase.request.field("questions")?.objectEntries)
@@ -593,7 +595,7 @@ struct Format2CalibrationChunkingAndLiveTests {
                         stateText: stateText
                     )
                     actualPrompts.append(
-                        contentsOf: try runtime.renderer.renderOrders(
+                        contentsOf: try renderer.renderOrders(
                             state: stateText,
                             question: question,
                             orders: reqCase.orders
@@ -609,11 +611,12 @@ struct Format2CalibrationChunkingAndLiveTests {
         }
 
         private func verifyLiveDenseUnicodeCap(runtime: BasalRuntime) throws {
+            let settings = try #require(runtime.loadedSettings)
             let denseState = String(repeating: "👨‍👩‍👧‍👦龍🐉🚀", count: 400)
-            #expect(try runtime.tokenize(denseState).count > runtime.settings.nCtx)
+            #expect(try runtime.tokenize(denseState).count > settings.nCtx)
             let maxState = Format2StateCapper.defaultMaxStateTokens(
                 for: .macosDecision,
-                nCtx: runtime.settings.nCtx
+                nCtx: settings.nCtx
             )
             let question = try Format2Question(
                 name: "check",
@@ -630,7 +633,7 @@ struct Format2CalibrationChunkingAndLiveTests {
                 try session.ask(question: question)
             }
             #expect(evalRes.stateWasCapped)
-            #expect(evalRes.longestPromptTokens <= runtime.settings.nCtx)
+            #expect(evalRes.longestPromptTokens <= settings.nCtx)
             #expect(evalRes.longestPromptTokens > 512)
         }
     #endif

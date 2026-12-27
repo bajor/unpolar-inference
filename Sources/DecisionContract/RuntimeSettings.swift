@@ -92,6 +92,7 @@ public enum RuntimeSettingsViolation: Error, Equatable, Hashable, Sendable {
     case shapeOutsideEnvelope(field: String, requested: Int, allowed: Int)
     case threadCountOutsideEnvelope(requested: Int, allowed: Int)
     case iosMetalForbidden
+    case iosSavedSequenceStateForbidden
     case macOSMetalRequired
     case invalidGPUOffload(field: String, detail: String)
     case missingBinaryDigest(slice: RuntimeSlice)
@@ -135,6 +136,9 @@ extension RuntimeSettingsViolation: CustomStringConvertible {
             return "PERF-08: requested n_threads=\(requested) outside envelope (\(allowed))"
         case .iosMetalForbidden:
             return "PERF-08: ios-decision forbids Metal backend and gpu_offload"
+        case .iosSavedSequenceStateForbidden:
+            return
+                "PERF-08: ios-decision forbids saved_sequence_state (24.0 MiB exceeds 124 MiB cap)"
         case .macOSMetalRequired:
             return "PERF-08: macos-decision requires Metal backend and gpu_offload"
         case .invalidGPUOffload(let field, let detail):
@@ -167,6 +171,7 @@ public struct RuntimeSettings: Equatable, Hashable, Sendable {
     public let nRsSeq: Int
     public let nThreads: Int
     public let sequencesPerDecode: Int
+    public let stateReuse: StateReuseMode
     public let gpuOffload: ValidatedGPUOffload?
 
     public static func build(
@@ -187,6 +192,10 @@ public struct RuntimeSettings: Equatable, Hashable, Sendable {
         let shapes = try RuntimeSettingsValidator.validateShapes(
             envelope: envelope,
             requested: requestedShape
+        )
+        let stateReuse = try RuntimeSettingsValidator.validateStateReuse(
+            profile: profile,
+            envelope: envelope
         )
         let gpuOffload = try RuntimeSettingsValidator.validateGPUOffload(
             profile: profile,
@@ -210,6 +219,7 @@ public struct RuntimeSettings: Equatable, Hashable, Sendable {
             nRsSeq: 0,
             nThreads: shapes.nThreads,
             sequencesPerDecode: 1,
+            stateReuse: stateReuse,
             gpuOffload: gpuOffload
         )
     }
@@ -402,6 +412,19 @@ private enum RuntimeSettingsValidator {
 }
 
 extension RuntimeSettingsValidator {
+    static func validateStateReuse(
+        profile: ModelProfileKind,
+        envelope: RuntimeEnvelope
+    ) throws(RuntimeSettingsViolation) -> StateReuseMode {
+        guard let mode = envelope.stateReuse else {
+            throw .unqualifiedEnvelopeField("state_reuse")
+        }
+        if profile == .iosDecision && mode == .savedSequenceState {
+            throw .iosSavedSequenceStateForbidden
+        }
+        return mode
+    }
+
     static func validateGPUOffload(
         profile: ModelProfileKind,
         envelope: RuntimeEnvelope

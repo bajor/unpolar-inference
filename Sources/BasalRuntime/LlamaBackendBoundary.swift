@@ -76,7 +76,7 @@ public protocol LlamaBackendBoundary: Sendable {
 }
 
 /// Production boundary invoking the pinned `LlamaRuntime` XCFramework (`llama.cpp b12110`).
-public final class LiveLlamaBackendBoundary: LlamaBackendBoundary, @unchecked Sendable {
+public final class LiveLlamaBackendBoundary: LlamaExecutionBoundary, @unchecked Sendable {
     private static let loadBackendsOnce: Void = {
         ggml_backend_load_all()
     }()
@@ -188,6 +188,27 @@ public final class LiveLlamaBackendBoundary: LlamaBackendBoundary, @unchecked Se
 
     public func freeModel(_ handle: LoadedModelHandle) {
         llama_model_free(handle.rawPointer)
+    }
+
+    public func createContext(
+        model: LoadedModelHandle,
+        settings: RuntimeSettings,
+        placementProbe: PlacementEvalProbe?
+    ) throws(BasalRuntimeError) -> any LlamaContextSession {
+        let ctxParams = Self.makeContextParams(from: settings, placementProbe: placementProbe)
+        guard let ctx = llama_init_from_model(model.rawPointer, ctxParams) else {
+            throw .contextCreationFailed
+        }
+        return LiveLlamaContextSession(
+            modelPointer: model.rawPointer,
+            contextPointer: ctx,
+            stateReuse: settings.stateReuse,
+            nSeqMax: settings.nSeqMax
+        )
+    }
+
+    public func reportFootprintBytes() -> (currentBytes: UInt64, peakBytes: UInt64) {
+        DarwinFootprintReader.readFootprintBytes()
     }
 
     /// Construct `llama_context_params` exclusively from validated `RuntimeSettings` (`PERF-08`).

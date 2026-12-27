@@ -10,7 +10,7 @@ enum PublishedContractFixtureBuilder {
         var basalBaseSHA256 = BasalBaseRegister.defaultR1.entries[0].sha256
         var fusedAdapterSHA256: SHA256Digest?
         var categoryHead: String?
-        var modelContent = "synthetic-trimmed-gguf-payload"
+        var modelContent: String?
     }
 
     static func writeReleaseFixture(
@@ -21,7 +21,7 @@ enum PublishedContractFixtureBuilder {
         configure(&options)
 
         let prefix = options.profile == .iosDecision ? "ios" : "macos"
-        let files = makeFixtureFiles(prefix: prefix, options: options)
+        let files = try makeFixtureFiles(prefix: prefix, options: options)
         let blobs = try writeBlobs(files, under: directory)
         let spec = ProfileContractSpec.defaultR1Spec(
             for: options.profile,
@@ -41,40 +41,58 @@ enum PublishedContractFixtureBuilder {
     private static func makeFixtureFiles(
         prefix: String,
         options: ReleaseFixtureOptions
-    ) -> [(String, String)] {
+    ) throws -> [(String, Data)] {
         let headLine = options.categoryHead.map { ",\"category_head\":\"\($0)\"" } ?? ""
         let basalJSON =
             "{\"prompt\":2,\"architecture\":\"qwen35\","
             + "\"readout\":{\"kind\":\"code logits\",\"codes\":255,"
             + "\"prefill\":\"{\\\"answer\\\": \\\"\"}\(headLine)}\n"
         let calibrationJSON =
-            "{\"prompt\":2,\"temperature_per_prim\":{\"choice\":1.1,\"noul\":1.9,\"score\":1.4},"
+            "{\"prompt\":2,\"orders\":1,"
+            + "\"temperature_per_prim\":{\"choice\":1.1,\"noul\":1.9,\"score\":1.4},"
             + "\"temperature_per_bucket\":{\"choice\":{\"2-10\":1.1}}}\n"
-        let tokenizerJSON =
-            "{\"model\":{\"vocab\":{\"A\":31928,\"B\":31936,\"C\":31935,"
-            + "\"D\":31934,\"E\":31952}}}\n"
+        let fixtureTokURL = RepositoryFixture.repoRoot
+            .appendingPathComponent("contract/tok01-parity/fixture-tokenizer.json")
+        let tokenizerData = try Data(contentsOf: fixtureTokURL)
+        let modelData: Data
+        if let custom = options.modelContent {
+            modelData = Data(custom.utf8)
+        } else {
+            modelData = try SyntheticQwen35GGUFBuilder.buildGGUFData(
+                fromFixtureTokenizerURL: fixtureTokURL
+            )
+        }
         return [
-            ("\(prefix)/model.gguf", options.modelContent),
-            ("\(prefix)/tokenizer.json", tokenizerJSON),
-            ("\(prefix)/basal.json", basalJSON),
-            ("\(prefix)/chat_template.jinja", "{{ state }}{{ question }}\n"),
-            ("\(prefix)/CALIBRATION.json", calibrationJSON),
-            ("\(prefix)/provenance.json", "{\"schema\":1,\"kind\":\"release-record\"}\n"),
+            ("\(prefix)/model.gguf", modelData),
+            ("\(prefix)/tokenizer.json", tokenizerData),
+            ("\(prefix)/basal.json", Data(basalJSON.utf8)),
+            (
+                "\(prefix)/chat_template.jinja",
+                Data(SyntheticQwen35GGUFBuilder.qwen35ChatTemplate.utf8)
+            ),
+            ("\(prefix)/CALIBRATION.json", Data(calibrationJSON.utf8)),
+            (
+                "\(prefix)/provenance.json",
+                Data("{\"schema\":1,\"kind\":\"release-record\"}\n".utf8)
+            ),
+            (
+                "\(prefix)/tokenizer_config.json",
+                Data(SyntheticQwen35GGUFBuilder.defaultTokenizerConfigJSON.utf8)
+            ),
         ]
     }
 
     private static func writeBlobs(
-        _ files: [(String, String)],
+        _ files: [(String, Data)],
         under directory: URL
     ) throws -> [BlobEntry] {
         var blobs: [BlobEntry] = []
-        for (relPath, content) in files {
+        for (relPath, data) in files {
             let fileURL = directory.appendingPathComponent(relPath)
             try FileManager.default.createDirectory(
                 at: fileURL.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
-            let data = Data(content.utf8)
             try data.write(to: fileURL)
             let digest = PureSHA256.hash(Array(data))
             blobs.append(BlobEntry(path: relPath, bytes: UInt64(data.count), sha256: digest))
@@ -119,7 +137,10 @@ enum PublishedContractFixtureBuilder {
             record: derivation == .none ? nil : PureSHA256.hashUTF8("trim-record-fixture")
         )
         let draft = makeProfile(input, tupleSHA256: PureSHA256.hashUTF8("placeholder"))
-        let tuple = draft.computeTupleSHA256(referencedBlobs: blobs)
+        let referenced = blobs.filter { entry in
+            draft.referencedPaths.contains { $0.path == entry.path }
+        }
+        let tuple = draft.computeTupleSHA256(referencedBlobs: referenced)
         return makeProfile(input, tupleSHA256: tuple)
     }
 
@@ -571,11 +592,13 @@ struct PublishedContractCLIEdgeTests {
         let fixture = try PublishedContractFixtureBuilder.writeReleaseFixture(
             in: tempRoot.appendingPathComponent("release", isDirectory: true)
         )
-        let run = try runCheck(
+        let run = try RepositoryFixture.run(
             decisionsBin,
-            manifest: fixture.manifestURL,
-            contractDir: contractCopy,
-            cwd: tempRoot
+            arguments: [
+                "check", "--manifest", fixture.manifestURL.path,
+                "--contract-dir", contractCopy.path, "--manifest-only",
+            ],
+            in: tempRoot
         )
         #expect(run.status == 2)
         #expect(run.stderr.contains("CONTRACT-INVALID"))
@@ -598,11 +621,13 @@ struct PublishedContractCLIEdgeTests {
             $0.fusedAdapterSHA256 = PureSHA256.hashUTF8("mac-fused-adapter-fixture")
             $0.modelContent = "synthetic-macos-gguf-payload"
         }
-        let run = try runCheck(
+        let run = try RepositoryFixture.run(
             decisionsBin,
-            manifest: fixture.manifestURL,
-            contractDir: contractCopy,
-            cwd: tempRoot
+            arguments: [
+                "check", "--manifest", fixture.manifestURL.path,
+                "--contract-dir", contractCopy.path, "--manifest-only",
+            ],
+            in: tempRoot
         )
         #expect(run.status == 0, "\(run.combinedOutput)")
         #expect(run.stdout.contains("\"status\":\"admitted\""))
@@ -630,11 +655,13 @@ struct PublishedContractCLIEdgeTests {
         )
         let iosDir = tempRoot.appendingPathComponent("ios-release", isDirectory: true)
         let fixture = try PublishedContractFixtureBuilder.writeReleaseFixture(in: iosDir)
-        let run = try runCheck(
+        let run = try RepositoryFixture.run(
             decisionsBin,
-            manifest: fixture.manifestURL,
-            contractDir: contractCopy,
-            cwd: tempRoot
+            arguments: [
+                "check", "--manifest", fixture.manifestURL.path,
+                "--contract-dir", contractCopy.path, "--manifest-only",
+            ],
+            in: tempRoot
         )
         #expect(run.status == 1)
         #expect(run.stderr.contains("envelope.metal"))

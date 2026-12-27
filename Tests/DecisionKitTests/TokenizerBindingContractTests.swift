@@ -335,13 +335,22 @@ extension TokenizerBindingContractTests {
             let basalText =
                 #"{"prompt":2,"architecture":"qwen35","readout":"#
                 + #"{"kind":"code logits","codes":255,"prefill":"{\"answer\": \""}}"#
+            let fixtureTokURL = RepositoryFixture.repoRoot
+                .appendingPathComponent("contract/tok01-parity/fixture-tokenizer.json")
+            let ggufData = try SyntheticQwen35GGUFBuilder.buildGGUFData(
+                fromFixtureTokenizerURL: fixtureTokURL
+            )
             let entries: [(String, Data)] = [
-                ("ios/model.gguf", Data("GGUF-placeholder".utf8)),
+                ("ios/model.gguf", ggufData),
                 ("ios/tokenizer.json", tokenizerData),
+                (
+                    "ios/tokenizer_config.json",
+                    Data(SyntheticQwen35GGUFBuilder.defaultTokenizerConfigJSON.utf8)
+                ),
                 ("ios/basal.json", Data(basalText.utf8)),
                 (
                     "ios/chat_template.jinja",
-                    Data("<|im_start|>system\n{{content}}<|im_end|>\n<think>\n\n</think>\n\n".utf8)
+                    Data(SyntheticQwen35GGUFBuilder.qwen35ChatTemplate.utf8)
                 ),
                 (
                     "ios/CALIBRATION.json",
@@ -366,8 +375,11 @@ extension TokenizerBindingContractTests {
         private static func makeSignedProfile(blobs: [BlobEntry]) -> ProfileArtifactManifest {
             let spec = ProfileContractSpec.defaultR1Spec(for: .iosDecision)
             let draft = buildProfile(tupleSHA: PureSHA256.hashUTF8("placeholder"), spec: spec)
+            let referenced = blobs.filter { entry in
+                draft.referencedPaths.contains { $0.path == entry.path }
+            }
             return buildProfile(
-                tupleSHA: draft.computeTupleSHA256(referencedBlobs: blobs), spec: spec)
+                tupleSHA: draft.computeTupleSHA256(referencedBlobs: referenced), spec: spec)
         }
 
         private static func buildProfile(
