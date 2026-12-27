@@ -30,7 +30,7 @@
       "total_nodes": 1461
     },
     "explicit_metal_device_list_supported": true,
-    "metal_explicit_decode_total_ms": 231.39,
+    "metal_explicit_decode_total_ms": 240.91,
     "metal_explicit_placement": {
       "cpu_nodes": 2,
       "deltanet_cpu": 0,
@@ -44,7 +44,7 @@
       "status": 0,
       "total_nodes": 1461
     },
-    "no_residency_decode_total_ms": 264.77,
+    "no_residency_decode_total_ms": 254.57,
     "no_residency_metal_explicit_placement": {
       "cpu_nodes": 2,
       "deltanet_cpu": 0,
@@ -57,7 +57,8 @@
       "other_nodes": 0,
       "status": 0,
       "total_nodes": 1461
-    }
+    },
+    "placement_parity_verified": true
   },
   "execution_target": "ext_xpc",
   "gpu_signal_verdict": {
@@ -69,6 +70,12 @@
     "idle_post_decode_task_gpu_utilisation_delta": 0,
     "idle_pre_decode_mtl_gpu_time_ms": 0.0,
     "idle_pre_decode_task_gpu_utilisation_delta": 0,
+    "opt_out_decode_mtl_cmd_buf_count": 12,
+    "opt_out_decode_mtl_gpu_time_ms": 219.408,
+    "opt_out_decode_task_gpu_utilisation_delta": 0,
+    "opt_out_idle_post_decode_mtl_gpu_time_ms": 0.0,
+    "opt_out_idle_pre_decode_mtl_gpu_time_ms": 0.0,
+    "opt_out_selected_perf08_signal": "mtl_command_buffer_gpu_time",
     "selected_perf08_signal": "mtl_command_buffer_gpu_time",
     "task_power_info_v2_available_in_sandbox": false
   },
@@ -100,6 +107,12 @@
       18.0,
       18.0
     ],
+    "default_warm_restart_total_ms": 321.12,
+    "default_warm_restart_total_ms_samples": [
+      307.53,
+      546.89,
+      321.12
+    ],
     "opt_out_warm_restart_load_ms": 253.09,
     "opt_out_warm_restart_load_ms_samples": [
       219.89,
@@ -112,11 +125,19 @@
       21.0,
       19.0
     ],
-    "plan_b_gate_basis": "warm_restart_below_500ms_cold_pristine_cache_reported_separately",
+    "opt_out_warm_restart_total_ms": 272.09,
+    "opt_out_warm_restart_total_ms_samples": [
+      238.89,
+      279.49,
+      272.09
+    ],
+    "plan_b_gate_basis": "end_to_end_warm_restart_shader_plus_load_below_500ms_cold_separate",
     "plan_b_precompiled_shaders_required": false,
     "warm_restart_budget_ms": 500.0,
     "warm_restart_load_ms": 253.09,
-    "warm_restart_shader_compile_ms": 19.0
+    "warm_restart_shader_compile_ms": 19.0,
+    "warm_restart_total_max_ms": 279.49,
+    "warm_restart_total_ms": 272.09
   },
   "task_id": "069p",
   "wired_memory_verdict": {
@@ -211,6 +232,9 @@
       }
     ],
     "default_peak_footprint_mib": 220.6,
+    "default_residency_sets_created": true,
+    "default_residency_sets_disabled_opt_out": false,
+    "default_session_decode_total_ms": 231.39,
     "default_unload_wired_release_mib": 49.09,
     "default_wired_delta_after_decode_mib": 796.83,
     "default_wired_delta_after_idle_200s_mib": 869.78,
@@ -309,6 +333,9 @@
       }
     ],
     "opt_out_peak_footprint_mib": 217.92,
+    "opt_out_residency_sets_created": false,
+    "opt_out_residency_sets_disabled_opt_out": true,
+    "opt_out_session_decode_total_ms": 264.77,
     "opt_out_unload_wired_release_mib": -25.05,
     "opt_out_wired_delta_after_decode_mib": 812.33,
     "opt_out_wired_delta_after_idle_200s_mib": -4.91,

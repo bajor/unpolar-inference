@@ -129,10 +129,10 @@ def sha256_file(path: Path) -> tuple[int, str]:
 
 
 def verify_register_alignment(repo_root: Path, spec: PinnedModelSpec) -> list[str]:
-    """Ensure the pinned GGUF file matches contract/basal-register.json when present."""
+    """Ensure the pinned GGUF file matches contract/basal-register.json (fail closed if missing)."""
     register_path = repo_root / "contract" / "basal-register.json"
     if not register_path.is_file():
-        return []
+        return [f"fetch-model: missing required contract register '{register_path}'"]
     try:
         register = json.loads(register_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:

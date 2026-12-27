@@ -21,6 +21,7 @@ sys.path.insert(0, str(PROBE_DIR))
 from evaluate_probe import (
     evaluate_b1_sandboxed_probe,
     evaluate_b2_gpu_signal,
+    evaluate_device_placement,
     validate_a1_handoff_report,
 )
 from run_probe_host import run_safari_probe
@@ -401,25 +402,15 @@ def main() -> int:
         opt_out_warm_restart_runs=nores_warm_runs,
         cold_pristine_run=cold_pristine_run,
     )
-    b2_ok, b2_verdict, b2_errors = evaluate_b2_gpu_signal(default_run)
-
-    explicit_place = explicit_place_run.get("placement") or {}
-    null_place = null_dev_run.get("placement") or {}
-    nores_place = nores_place_run.get("placement") or {}
-    device_verdict = {
-        "explicit_metal_device_list_supported": (
-            explicit_place_run.get("status") == "ok"
-            and explicit_place_run.get("logits_finite") is True
-            and int(explicit_place.get("mul_mat_cpu", 1)) == 0
-            and int(explicit_place.get("deltanet_cpu", 1)) == 0
-        ),
-        "metal_explicit_placement": explicit_place,
-        "devices_null_placement": null_place,
-        "no_residency_metal_explicit_placement": nores_place,
-        "metal_explicit_decode_total_ms": round(float(default_run.get("decode_total_ms", 0.0)), 2),
-        "devices_null_decode_total_ms": round(float(null_dev_run.get("decode_total_ms", 0.0)), 2),
-        "no_residency_decode_total_ms": round(float(nores_run.get("decode_total_ms", 0.0)), 2),
-    }
+    b2_ok, b2_verdict, b2_errors = evaluate_b2_gpu_signal(default_run, opt_out_run=nores_run)
+    place_ok, device_verdict, place_errors = evaluate_device_placement(
+        explicit_run=explicit_place_run,
+        null_run=null_dev_run,
+        nores_run=nores_place_run,
+    )
+    if not place_ok:
+        b1_ok = False
+        b1_errors = [*b1_errors, *place_errors]
 
     report = {
         "schema": 1,
@@ -441,11 +432,19 @@ def main() -> int:
         "wired_memory_verdict": {
             "steady_ledger_budget_mib": b1_verdict["steady_ledger_budget_mib"],
             "macos_xpc_cap_mib": b1_verdict["macos_xpc_cap_mib"],
+            "default_residency_sets_created": b1_verdict["default_residency_sets_created"],
+            "default_residency_sets_disabled_opt_out": b1_verdict[
+                "default_residency_sets_disabled_opt_out"
+            ],
+            "opt_out_residency_sets_created": b1_verdict["opt_out_residency_sets_created"],
+            "opt_out_residency_sets_disabled_opt_out": b1_verdict[
+                "opt_out_residency_sets_disabled_opt_out"
+            ],
             "default_peak_footprint_mib": b1_verdict["default_peak_footprint_mib"],
             "opt_out_peak_footprint_mib": b1_verdict["opt_out_peak_footprint_mib"],
-            "default_wired_delta_after_load_mib": round(
-                float(default_run.get("wired_delta_after_load_mib", 0.0)), 2
-            ),
+            "default_wired_delta_after_load_mib": b1_verdict[
+                "default_wired_delta_after_load_mib"
+            ],
             "default_wired_delta_after_decode_mib": b1_verdict[
                 "default_wired_delta_after_decode_mib"
             ],
@@ -457,9 +456,10 @@ def main() -> int:
             ),
             "default_unload_wired_release_mib": default_run.get("unload_wired_release_mib"),
             "default_xpc_pid_persisted_200s": default_run.get("xpc_pid_persisted_idle_hold"),
-            "opt_out_wired_delta_after_load_mib": round(
-                float(nores_run.get("wired_delta_after_load_mib", 0.0)), 2
-            ),
+            "default_session_decode_total_ms": round(float(default_run.get("decode_total_ms", 0.0)), 2),
+            "opt_out_wired_delta_after_load_mib": b1_verdict[
+                "opt_out_wired_delta_after_load_mib"
+            ],
             "opt_out_wired_delta_after_decode_mib": b1_verdict[
                 "opt_out_wired_delta_after_decode_mib"
             ],
@@ -469,6 +469,7 @@ def main() -> int:
             "opt_out_wired_delta_after_unload_mib": nores_run.get("wired_delta_after_unload_mib"),
             "opt_out_unload_wired_release_mib": nores_run.get("unload_wired_release_mib"),
             "opt_out_xpc_pid_persisted_200s": nores_run.get("xpc_pid_persisted_idle_hold"),
+            "opt_out_session_decode_total_ms": round(float(nores_run.get("decode_total_ms", 0.0)), 2),
             "default_idle_hold_samples": default_run.get("idle_hold_samples", []),
             "opt_out_idle_hold_samples": nores_run.get("idle_hold_samples", []),
             "residency_set_opt_out_required": b1_verdict["residency_set_opt_out_required"],
@@ -487,22 +488,32 @@ def main() -> int:
             "default_warm_restart_shader_compile_ms_samples": b1_verdict[
                 "default_warm_restart_shader_compile_ms_samples"
             ],
+            "default_warm_restart_total_ms_samples": b1_verdict[
+                "default_warm_restart_total_ms_samples"
+            ],
             "default_warm_restart_load_ms": b1_verdict["default_warm_restart_load_ms"],
             "default_warm_restart_shader_compile_ms": b1_verdict[
                 "default_warm_restart_shader_compile_ms"
             ],
+            "default_warm_restart_total_ms": b1_verdict["default_warm_restart_total_ms"],
             "opt_out_warm_restart_load_ms_samples": b1_verdict[
                 "opt_out_warm_restart_load_ms_samples"
             ],
             "opt_out_warm_restart_shader_compile_ms_samples": b1_verdict[
                 "opt_out_warm_restart_shader_compile_ms_samples"
             ],
+            "opt_out_warm_restart_total_ms_samples": b1_verdict[
+                "opt_out_warm_restart_total_ms_samples"
+            ],
             "opt_out_warm_restart_load_ms": b1_verdict["opt_out_warm_restart_load_ms"],
             "opt_out_warm_restart_shader_compile_ms": b1_verdict[
                 "opt_out_warm_restart_shader_compile_ms"
             ],
+            "opt_out_warm_restart_total_ms": b1_verdict["opt_out_warm_restart_total_ms"],
             "warm_restart_load_ms": b1_verdict["warm_restart_load_ms"],
             "warm_restart_shader_compile_ms": b1_verdict["warm_restart_shader_compile_ms"],
+            "warm_restart_total_ms": b1_verdict["warm_restart_total_ms"],
+            "warm_restart_total_max_ms": b1_verdict["warm_restart_total_max_ms"],
             "warm_restart_budget_ms": b1_verdict["warm_restart_budget_ms"],
             "plan_b_gate_basis": b1_verdict["plan_b_gate_basis"],
             "plan_b_precompiled_shaders_required": b1_verdict[
