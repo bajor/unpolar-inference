@@ -7,6 +7,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from lib.fetch_model import sha256_file
 from lib.tok01_fixtures import REQUIRED_FIXTURE_CLASSES
@@ -23,9 +24,9 @@ class Tok01ParityTests(unittest.TestCase):
     def _copy_contract_fixture(self, dest: Path) -> None:
         shutil.copytree(REPO_ROOT / "contract", dest / "contract")
 
-    def test_committed_tok01_parity_passes_and_covers_all_gate_catalog_classes(self) -> None:
+    def test_committed_tok01_corpus_covers_all_gate_catalog_classes(self) -> None:
         """@task-068 A2 committed parity corpus covers all 8 gate-catalog fixture classes."""
-        errors = check_tokenizer_parity(REPO_ROOT)
+        errors = check_tokenizer_parity(REPO_ROOT, corpus_only=True)
         self.assertEqual(errors, [])
 
         manifest = json.loads(
@@ -33,6 +34,20 @@ class Tok01ParityTests(unittest.TestCase):
         )
         self.assertEqual(set(manifest["required_fixture_classes"]), REQUIRED_FIXTURE_CLASSES)
         self.assertEqual(len(manifest["fixture_tokenizer"]["code_ids"]), 255)
+
+    def test_seeded_deviation_missing_python_hf_side_fails_loudly(self) -> None:
+        """@task-068 B2 seeded deviation: skipping/missing Python HF tokenizer fails check_tokenizer_parity."""
+        with mock.patch(
+            "lib.tok01_parity._load_hf_tokenizer",
+            side_effect=RuntimeError(
+                "TOK-01: Python 'tokenizers' library is required for Hugging Face parity checks"
+            ),
+        ):
+            errors = check_tokenizer_parity(REPO_ROOT)
+        self.assertTrue(
+            any("tokenizers" in err for err in errors),
+            f"Expected fail-closed Python HF requirement error, got: {errors}",
+        )
 
     def test_seeded_deviation_dropping_special_tokens_fails_a2(self) -> None:
         """@task-068 A2 seeded deviation: dropping special-tokens from corpus fails parity check."""
@@ -60,7 +75,7 @@ class Tok01ParityTests(unittest.TestCase):
             manifest["case_count"] = len(rows)
             manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
-            errors = check_tokenizer_parity(root)
+            errors = check_tokenizer_parity(root, corpus_only=True)
             self.assertTrue(
                 any("special-tokens" in err for err in errors),
                 f"Expected A2 missing special-tokens error, got: {errors}",
@@ -74,7 +89,7 @@ class Tok01ParityTests(unittest.TestCase):
             tok_path = root / "contract" / "tok01-parity" / "fixture-tokenizer.json"
             tok_path.write_text(tok_path.read_text(encoding="utf-8") + " ", encoding="utf-8")
 
-            errors = check_tokenizer_parity(root)
+            errors = check_tokenizer_parity(root, corpus_only=True)
             self.assertTrue(
                 any("fixture-tokenizer.json bytes/sha256 mismatch" in err for err in errors),
                 f"Expected digest mismatch error, got: {errors}",
@@ -96,10 +111,22 @@ class Tok01ParityTests(unittest.TestCase):
 
     def test_shipped_model_dir_with_wrong_tokenizer_bytes_refused(self) -> None:
         """@task-068 @REQ-MODEL-ATOMIC B5 shipped tokenizer replaced at same path is refused."""
+        from lib.tok01_parity import _check_shipped_model_parity
+
+        manifest = json.loads(
+            (REPO_ROOT / "contract" / "tok01-parity" / "manifest.json").read_text(encoding="utf-8")
+        )
         with tempfile.TemporaryDirectory() as tmp:
             fake_model_dir = Path(tmp)
             (fake_model_dir / "tokenizer.json").write_text('{"wrong": true}\n', encoding="utf-8")
-            errors = check_tokenizer_parity(REPO_ROOT, model_dir=fake_model_dir)
+            errors = _check_shipped_model_parity(
+                repo_root=REPO_ROOT,
+                manifest=manifest,
+                corpus_rows=[],
+                model_dir=fake_model_dir,
+                decisions_bin=None,
+                decisions_reference_bin=None,
+            )
             self.assertTrue(
                 any("shipped tokenizer digest mismatch" in err for err in errors),
                 f"Expected shipped tokenizer digest mismatch, got: {errors}",

@@ -5,7 +5,7 @@ import Foundation
 /// Host CLI command `decisions tokenize-swift` for pure-Swift BPE parity verification (`TOK-01`, `068`).
 enum DecisionsTokenizeSwiftCommand {
     private static let usage =
-        "Usage: decisions tokenize-swift --tokenizer <tokenizer.json|table.utok> "
+        "Usage: decisions tokenize-swift --tokenizer <tokenizer.json> "
         + "[--expected-sha256 <hex>] [--expected-bytes <n>] "
         + "(--text <str> | --input <json-array-path>) [--check-option-codes]"
 
@@ -64,20 +64,11 @@ enum DecisionsTokenizeSwiftCommand {
         }
         let tokenizer: Qwen35BPETokenizer
         do {
-            let url = URL(fileURLWithPath: tokenizerPath)
-            if url.pathExtension.lowercased() == "utok" {
-                tokenizer = try Qwen35BPETokenizer.loadCompactTable(
-                    from: url,
-                    expectedTokenizerSHA256: opts.expectedSHA256,
-                    expectedTokenizerBytes: opts.expectedBytes
-                )
-            } else {
-                tokenizer = try Qwen35BPETokenizer.load(
-                    fromTokenizerJSON: url,
-                    expectedSHA256: opts.expectedSHA256,
-                    expectedBytes: opts.expectedBytes
-                )
-            }
+            tokenizer = try Qwen35BPETokenizer.load(
+                fromTokenizerJSON: URL(fileURLWithPath: tokenizerPath),
+                expectedSHA256: opts.expectedSHA256,
+                expectedBytes: opts.expectedBytes
+            )
         } catch {
             writeError("\(error)")
             return 1

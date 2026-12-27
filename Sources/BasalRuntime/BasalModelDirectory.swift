@@ -13,6 +13,14 @@ public enum BasalCalibrationMode: Equatable, Hashable, Sendable {
     case uncalibrated
 }
 
+/// Explicit tokenizer digest-binding policy for `BasalModelDirectory.load` (`TOK-01`, `068`).
+public enum TokenizerBindingPolicy: Equatable, Hashable, Sendable {
+    /// Enforce exact SHA-256 and byte length from a validated model tuple manifest.
+    case bound(TokenizerDigestBinding)
+    /// Unbound host harness mode (e.g. `decisions serve` against a manifest-less directory).
+    case unboundHarness
+}
+
 /// Parsed metadata from a basal format-2 model directory (`basal.json`, template, tokenizer, calibration).
 public struct BasalModelDirectory: Equatable, Sendable {
     public let modelName: String
@@ -27,7 +35,7 @@ public struct BasalModelDirectory: Equatable, Sendable {
         directoryPath: String,
         explicitGGUFPath: String? = nil,
         explicitTokenizerPath: String? = nil,
-        expectedTokenizer: TokenizerDigestBinding? = nil,
+        tokenizerBindingPolicy: TokenizerBindingPolicy = .unboundHarness,
         calibrationMode: BasalCalibrationMode = .directoryDefault
     ) throws(BasalRuntimeError) -> BasalModelDirectory {
         let dirURL = URL(fileURLWithPath: directoryPath, isDirectory: true)
@@ -36,9 +44,9 @@ public struct BasalModelDirectory: Equatable, Sendable {
         let tokenizerURL =
             explicitTokenizerPath.map { URL(fileURLWithPath: $0) }
             ?? dirURL.appendingPathComponent("tokenizer.json")
-        let observedTokenizer = try verifyTokenizerDigest(
+        let (observedTokenizer, headerPrefix) = try verifyTokenizerAndCaptureHeader(
             at: tokenizerURL,
-            expected: expectedTokenizer
+            policy: tokenizerBindingPolicy
         )
         let (bosToken, configSpecials) = try parseTokenizerConfig(
             at: dirURL.appendingPathComponent("tokenizer_config.json")
@@ -56,7 +64,7 @@ public struct BasalModelDirectory: Equatable, Sendable {
         } catch {
             throw .promptError(error)
         }
-        let (addedSpecials, requiresNFC) = try readTokenizerHeaderMetadata(at: tokenizerURL)
+        let (addedSpecials, requiresNFC) = try parseTokenizerHeaderBytes(headerPrefix)
         let combinedSpecials = Array(Set(configSpecials).union(addedSpecials)).sorted()
         guard combinedSpecials.contains("<|im_start|>"), combinedSpecials.contains("<|im_end|>")
         else {
@@ -99,18 +107,20 @@ public struct BasalModelDirectory: Equatable, Sendable {
             directoryPath: modelDir.path,
             explicitGGUFPath: modelURL.path,
             explicitTokenizerPath: tokenizerURL.path,
-            expectedTokenizer: binding,
+            tokenizerBindingPolicy: .bound(binding),
             calibrationMode: calibrationMode
         )
     }
 
-    /// Streams SHA-256 of `url` in 64 KiB chunks and verifies it against `expected` when supplied.
-    public static func verifyTokenizerDigest(
+    /// Streams SHA-256 of `url` in 64 KiB chunks while capturing the leading 256 KiB header from
+    /// the same open file descriptor (zero TOCTOU window and zero full-file RAM spike).
+    private static func verifyTokenizerAndCaptureHeader(
         at url: URL,
-        expected: TokenizerDigestBinding?
-    ) throws(BasalRuntimeError) -> TokenizerDigestBinding {
-        let snapshot = try streamDigest(at: url)
-        if let expected {
+        policy: TokenizerBindingPolicy
+    ) throws(BasalRuntimeError) -> (TokenizerDigestBinding, Data) {
+        let (snapshot, headerPrefix) = try streamDigestAndHeaderPrefix(at: url, maxHeader: 262_144)
+        switch policy {
+        case .bound(let expected):
             if snapshot.sha256 != expected.sha256 || snapshot.bytes != expected.bytes {
                 throw .tokenizerDigestMismatch(
                     path: expected.path,
@@ -120,36 +130,60 @@ public struct BasalModelDirectory: Equatable, Sendable {
                     actualBytes: snapshot.bytes
                 )
             }
-            return expected
+            return (expected, headerPrefix)
+        case .unboundHarness:
+            return (
+                TokenizerDigestBinding(
+                    path: url.path,
+                    bytes: snapshot.bytes,
+                    sha256: snapshot.sha256
+                ),
+                headerPrefix
+            )
         }
-        return TokenizerDigestBinding(
-            path: url.path,
-            bytes: snapshot.bytes,
-            sha256: snapshot.sha256
-        )
     }
 
-    private static func streamDigest(at url: URL) throws(BasalRuntimeError) -> BlobDigestSnapshot {
+    private static func streamDigestAndHeaderPrefix(
+        at url: URL,
+        maxHeader: Int
+    ) throws(BasalRuntimeError) -> (BlobDigestSnapshot, Data) {
         do {
             let handle = try FileHandle(forReadingFrom: url)
             defer { try? handle.close() }
             var hasher = SHA256()
             var totalBytes: UInt64 = 0
+            var prefix = Data()
+            prefix.reserveCapacity(min(maxHeader, 65_536))
             while true {
                 let chunk = try handle.read(upToCount: 64 * 1024) ?? Data()
                 if chunk.isEmpty { break }
                 hasher.update(data: chunk)
                 totalBytes += UInt64(chunk.count)
+                if prefix.count < maxHeader {
+                    let take = min(chunk.count, maxHeader - prefix.count)
+                    prefix.append(chunk.prefix(take))
+                }
             }
             guard let digest = Qwen35BPETokenizer.formatSHA256Hex(hasher.finalize()) else {
                 preconditionFailure("CryptoKit SHA256 produced invalid hex")
             }
-            return BlobDigestSnapshot(bytes: totalBytes, sha256: digest)
+            return (BlobDigestSnapshot(bytes: totalBytes, sha256: digest), trimUTF8Tail(prefix))
         } catch {
             throw .invalidModelDirectory(
                 "failed hashing tokenizer '\(url.lastPathComponent)': \(error.localizedDescription)"
             )
         }
+    }
+
+    private static func trimUTF8Tail(_ chunk: Data) -> Data {
+        var end = chunk.count
+        while end > 0 && (chunk[end - 1] & 0b1100_0000) == 0b1000_0000 {
+            end -= 1
+        }
+        if end > 0 && (chunk[end - 1] & 0b1000_0000) != 0 {
+            end -= 1
+        }
+        return chunk.prefix(end)
     }
 
     private static func parseBasalJSON(at url: URL) throws(BasalRuntimeError) -> String {
@@ -253,6 +287,12 @@ extension BasalModelDirectory {
         at url: URL
     ) throws(BasalRuntimeError) -> (specialNames: [String], requiresNFC: Bool) {
         let headerBytes = try readBoundedPrefix(at: url, maxBytes: 262_144)
+        return try parseTokenizerHeaderBytes(headerBytes)
+    }
+
+    private static func parseTokenizerHeaderBytes(
+        _ headerBytes: Data
+    ) throws(BasalRuntimeError) -> (specialNames: [String], requiresNFC: Bool) {
         guard let headText = String(data: headerBytes, encoding: .utf8) else {
             throw .invalidModelDirectory("tokenizer.json header is not valid UTF-8")
         }

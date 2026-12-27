@@ -136,7 +136,7 @@ def _build_parser() -> argparse.ArgumentParser:
     tok_cmd.add_argument("--model-dir", type=Path, default=None)
     tok_cmd.add_argument("--decisions-bin", type=Path, default=None)
     tok_cmd.add_argument("--decisions-reference-bin", type=Path, default=None)
-    tok_cmd.add_argument("--require-hf", action="store_true")
+    tok_cmd.add_argument("--corpus-only", action="store_true")
     tok_cmd.add_argument("--generate", action="store_true")
 
     return parser
@@ -198,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
             *check_contract_version(root, base=args.base, staged=args.staged),
             *check_contract_package(root),
             *check_format2_golden(root),
-            *check_tokenizer_parity(root),
+            *check_tokenizer_parity(root, corpus_only=True),
             *check_runtime_build(root, require_binaries=False),
             *check_r2_doc_guards(root),
         ]
@@ -323,14 +323,15 @@ def main(argv: list[str] | None = None) -> int:
                 f"(fixture sha256={summary['fixture_sha256'][:12]}...)"
             )
             return 0
+        label = "check-tokenizer-parity (corpus-only)" if args.corpus_only else "check-tokenizer-parity (full)"
         return _print_result(
-            "check-tokenizer-parity",
+            label,
             check_tokenizer_parity(
                 root,
                 model_dir=args.model_dir,
                 decisions_bin=args.decisions_bin,
                 decisions_reference_bin=args.decisions_reference_bin,
-                require_hf=args.require_hf,
+                corpus_only=args.corpus_only,
             ),
         )
     return 1

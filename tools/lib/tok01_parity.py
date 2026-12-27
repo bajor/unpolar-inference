@@ -329,10 +329,18 @@ def _validate_corpus_and_manifest(
         )
 
     for row in rows:
-        if row.get("fixture_class") == "special-tokens" and "\u200b" not in str(row.get("prompt")):
-            errors.append(
-                f"TOK-01 (A2): special-tokens case '{row.get('id')}' missing ZWSP neutralization"
-            )
+        if row.get("fixture_class") == "special-tokens":
+            raw_state = str(row.get("state") or "")
+            prompt = str(row.get("prompt") or "")
+            if not any(tok in raw_state for tok in TEMPLATE_SPECIAL_NAMES):
+                errors.append(
+                    f"TOK-01 (A2): special-tokens case '{row.get('id')}' state must contain "
+                    "a special-token string"
+                )
+            if "\u200b" not in prompt:
+                errors.append(
+                    f"TOK-01 (A2): special-tokens case '{row.get('id')}' missing ZWSP neutralization"
+                )
         if row.get("fixture_class") == "polish-nfd":
             state = str(row.get("state") or "")
             if unicodedata.normalize("NFC", state) == state:
@@ -348,12 +356,14 @@ def check_tokenizer_parity(
     model_dir: Path | None = None,
     decisions_bin: Path | None = None,
     decisions_reference_bin: Path | None = None,
-    require_hf: bool = False,
+    corpus_only: bool = False,
 ) -> list[str]:
-    """Run portable and (when binaries/model_dir supplied) full 3-way TOK-01 parity verification."""
+    """Run TOK-01 parity verification. Fails closed if HF 'tokenizers' is absent unless corpus_only."""
     manifest, rows, errors = _validate_corpus_and_manifest(repo_root)
     if errors or manifest is None:
         return errors
+    if corpus_only:
+        return []
 
     parity_dir = repo_root / "contract" / "tok01-parity"
     fix_info = manifest["fixture_tokenizer"]
@@ -365,18 +375,15 @@ def check_tokenizer_parity(
     try:
         hf_fixture = _load_hf_tokenizer(fixture_tok_path)
     except RuntimeError as exc:
-        if require_hf:
-            return [str(exc)]
-        hf_fixture = None
+        return [str(exc)]
 
-    if hf_fixture is not None:
-        if [_hf_encode(hf_fixture, p) for p in prompts] != expected_fixture_ids:
-            errors.append("TOK-01 (B1): Python HF fixture-tokenizer IDs differ from corpus.jsonl")
-        code_ids, code_errs = _hf_option_code_ids(hf_fixture)
-        errors.extend(code_errs)
-        if code_ids != fix_info.get("code_ids"):
-            errors.append("TOK-01 (B4): fixture-tokenizer 255 option code IDs mismatch manifest")
-        errors.extend(_check_python_b2_mutations(fixture_tok_obj, prompts, expected_fixture_ids))
+    if [_hf_encode(hf_fixture, p) for p in prompts] != expected_fixture_ids:
+        errors.append("TOK-01 (B1): Python HF fixture-tokenizer IDs differ from corpus.jsonl")
+    code_ids, code_errs = _hf_option_code_ids(hf_fixture)
+    errors.extend(code_errs)
+    if code_ids != fix_info.get("code_ids"):
+        errors.append("TOK-01 (B4): fixture-tokenizer 255 option code IDs mismatch manifest")
+    errors.extend(_check_python_b2_mutations(fixture_tok_obj, prompts, expected_fixture_ids))
 
     if decisions_bin is not None:
         sw_out, sw_err = _run_swift_tokenize_batch(
@@ -407,7 +414,6 @@ def check_tokenizer_parity(
                 model_dir=model_dir,
                 decisions_bin=decisions_bin,
                 decisions_reference_bin=decisions_reference_bin,
-                require_hf=require_hf,
             )
         )
     return errors
@@ -421,7 +427,6 @@ def _check_shipped_model_parity(
     model_dir: Path,
     decisions_bin: Path | None,
     decisions_reference_bin: Path | None,
-    require_hf: bool,
 ) -> list[str]:
     errors: list[str] = []
     shipped = manifest["shipped_tokenizers"][0]
@@ -462,20 +467,16 @@ def _check_shipped_model_parity(
     try:
         hf_pico = _load_hf_tokenizer(tok_path)
     except RuntimeError as exc:
-        if require_hf:
-            return [str(exc)]
-        hf_pico = None
+        return [str(exc)]
 
-    pico_tok_obj: dict[str, Any] | None = None
-    if hf_pico is not None:
-        if [_hf_encode(hf_pico, p) for p in all_prompts] != expected_pico_ids:
-            errors.append("TOK-01 (B1): live Python HF pico token IDs mismatch committed vectors")
-        hf_codes, hf_code_errs = _hf_option_code_ids(hf_pico)
-        errors.extend(hf_code_errs)
-        if hf_codes != expected_code_ids:
-            errors.append("TOK-01 (B4): live Python HF pico option code IDs mismatch metadata")
-        pico_tok_obj = json.loads(tok_path.read_text(encoding="utf-8"))
-        errors.extend(_check_python_b2_mutations(pico_tok_obj, all_prompts[:2], expected_pico_ids[:2]))
+    if [_hf_encode(hf_pico, p) for p in all_prompts] != expected_pico_ids:
+        errors.append("TOK-01 (B1): live Python HF pico token IDs mismatch committed vectors")
+    hf_codes, hf_code_errs = _hf_option_code_ids(hf_pico)
+    errors.extend(hf_code_errs)
+    if hf_codes != expected_code_ids:
+        errors.append("TOK-01 (B4): live Python HF pico option code IDs mismatch metadata")
+    pico_tok_obj = json.loads(tok_path.read_text(encoding="utf-8"))
+    errors.extend(_check_python_b2_mutations(pico_tok_obj, all_prompts[:2], expected_pico_ids[:2]))
 
     if decisions_bin is not None:
         sw_out, sw_err = _run_swift_tokenize_batch(
@@ -493,8 +494,6 @@ def _check_shipped_model_parity(
                 errors.append("TOK-01 (B1): Swift BPE pico token IDs mismatch HF Python")
             if sw_out.get("code_ids") != expected_code_ids:
                 errors.append("TOK-01 (B4): Swift BPE pico option codes mismatch HF Python")
-        if pico_tok_obj is None:
-            pico_tok_obj = json.loads(tok_path.read_text(encoding="utf-8"))
         errors.extend(
             _check_swift_b2_mutations(
                 decisions_bin, pico_tok_obj, all_prompts[:2], expected_pico_ids[:2]

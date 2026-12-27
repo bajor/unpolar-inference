@@ -5,6 +5,29 @@ import struct CryptoKit.SHA256
 
 /// Streaming UTF-8 scanner for Hugging Face `tokenizer.json` avoiding `NSJSONSerialization` RAM spikes.
 enum Qwen35TokenizerJSONLoader {
+    private struct TopLevelFields {
+        var normalizer: Qwen35NormalizerKind = .none
+        var addedTokens: [Qwen35AddedToken] = []
+        var preTokenizerValid = false
+        var parsedModel: ParsedBPEModel?
+
+        mutating func apply(_ key: String, cursor: inout UTF8JSONCursor) throws(BasalRuntimeError) {
+            switch key {
+            case "normalizer":
+                normalizer = try Qwen35TokenizerJSONLoader.parseNormalizer(&cursor)
+            case "added_tokens":
+                addedTokens = try Qwen35TokenizerJSONLoader.parseAddedTokens(&cursor)
+            case "pre_tokenizer":
+                try Qwen35TokenizerJSONLoader.validatePreTokenizer(&cursor)
+                preTokenizerValid = true
+            case "model":
+                parsedModel = try Qwen35TokenizerJSONLoader.parseModel(&cursor)
+            default:
+                try cursor.skipValue()
+            }
+        }
+    }
+
     static func parse(
         data: Data,
         sourceSHA256: SHA256Digest,
@@ -12,46 +35,37 @@ enum Qwen35TokenizerJSONLoader {
     ) throws(BasalRuntimeError) -> Qwen35BPETokenizer {
         let result: Result<Qwen35BPETokenizer, BasalRuntimeError> = data.withUnsafeBytes { rawBuf in
             do throws(BasalRuntimeError) {
-                let bytes = rawBuf.bindMemory(to: UInt8.self)
-                var cursor = UTF8JSONCursor(bytes: bytes)
-                try cursor.expectByte(0x7B)  // '{'
-                var normalizer: Qwen35NormalizerKind = .none
-                var addedTokens: [Qwen35AddedToken] = []
-                var parsedModel: ParsedBPEModel?
-
+                var cursor = UTF8JSONCursor(bytes: rawBuf.bindMemory(to: UInt8.self))
+                try cursor.expectByte(0x7B)
+                var fields = TopLevelFields()
                 cursor.skipWhitespace()
                 if cursor.peek() != 0x7D {
-                    while true {
+                    repeat {
                         let key = try cursor.readString()
-                        try cursor.expectByte(0x3A)  // ':'
-                        switch key {
-                        case "normalizer":
-                            normalizer = try parseNormalizer(&cursor)
-                        case "added_tokens":
-                            addedTokens = try parseAddedTokens(&cursor)
-                        case "model":
-                            parsedModel = try parseModel(&cursor)
-                        default:
-                            try cursor.skipValue()
-                        }
+                        try cursor.expectByte(0x3A)
+                        try fields.apply(key, cursor: &cursor)
                         cursor.skipWhitespace()
-                        if cursor.consumeIf(0x2C) { continue }
-                        break
-                    }
+                    } while cursor.consumeIf(0x2C)
                 }
-                try cursor.expectByte(0x7D)  // '}'
-                guard let model = parsedModel else {
+                try cursor.expectByte(0x7D)
+                guard fields.preTokenizerValid else {
+                    return .failure(
+                        .invalidTokenizer("tokenizer.json missing required Qwen3.5 'pre_tokenizer'")
+                    )
+                }
+                guard let model = fields.parsedModel else {
                     return .failure(.invalidTokenizer("tokenizer.json missing 'model' object"))
                 }
-                let tokenizer = Qwen35BPETokenizer(
-                    sourceSHA256: sourceSHA256,
-                    sourceBytes: sourceBytes,
-                    normalizer: normalizer,
-                    addedTokens: addedTokens,
-                    byteToTokenID: model.byteToTokenID,
-                    mergeTable: model.mergeTable
+                return .success(
+                    try Qwen35BPETokenizer(
+                        sourceSHA256: sourceSHA256,
+                        sourceBytes: sourceBytes,
+                        normalizer: fields.normalizer,
+                        addedTokens: fields.addedTokens,
+                        byteToTokenID: model.byteToTokenID,
+                        mergeTable: model.mergeTable
+                    )
                 )
-                return .success(tokenizer)
             } catch {
                 return .failure(error)
             }
@@ -180,52 +194,107 @@ enum Qwen35TokenizerJSONLoader {
 }
 
 extension Qwen35TokenizerJSONLoader {
+    /// Fail-closed validation of the exact Qwen3.5 `pre_tokenizer` pipeline (`Split` + `ByteLevel`).
+    private static func validatePreTokenizer(
+        _ cursor: inout UTF8JSONCursor
+    ) throws(BasalRuntimeError) {
+        let start = cursor.offset
+        try cursor.skipValue()
+        let end = cursor.offset
+        let rawBytes = UnsafeBufferPointer(rebasing: cursor.bytes[start..<end])
+        guard
+            let root = try? JSONSerialization.jsonObject(with: Data(rawBytes)) as? [String: Any],
+            root["type"] as? String == "Sequence",
+            let stages = root["pretokenizers"] as? [[String: Any]],
+            stages.count == 2
+        else {
+            throw .invalidTokenizer(
+                "pre_tokenizer must be a 2-stage Qwen3.5 Sequence([Split, ByteLevel])"
+            )
+        }
+        try validateSplitStage(stages[0])
+        try validateByteLevelStage(stages[1])
+    }
+
+    private static func validateSplitStage(_ stage: [String: Any]) throws(BasalRuntimeError) {
+        let pattern = stage["pattern"] as? [String: Any]
+        let regex = pattern?["Regex"] as? String
+        let behavior = stage["behavior"] as? String
+        let invert = stage["invert"] as? Bool ?? false
+        guard stage["type"] as? String == "Split",
+            regex == Qwen35BPETokenizer.qwen35PreTokenizerPattern,
+            behavior == "Isolated",
+            !invert
+        else {
+            throw .invalidTokenizer("pre_tokenizer stage 0 does not match Qwen3.5 Split regex")
+        }
+    }
+
+    private static func validateByteLevelStage(_ stage: [String: Any]) throws(BasalRuntimeError) {
+        let addPrefix = stage["add_prefix_space"] as? Bool ?? false
+        let useRegex = stage["use_regex"] as? Bool ?? false
+        guard stage["type"] as? String == "ByteLevel", !addPrefix, !useRegex else {
+            throw .invalidTokenizer(
+                "pre_tokenizer stage 1 must be ByteLevel(add_prefix_space: false, use_regex: false)"
+            )
+        }
+    }
+
+    private struct RawModelFields {
+        var modelType: String?
+        var vocab: [String: Int32]?
+        var mergesStartOffset: Int?
+        var byteFallback = false
+        var ignoreMerges = false
+
+        mutating func apply(_ key: String, cursor: inout UTF8JSONCursor) throws(BasalRuntimeError) {
+            switch key {
+            case "type": modelType = try cursor.readString()
+            case "byte_fallback": byteFallback = try cursor.readBool()
+            case "ignore_merges": ignoreMerges = try cursor.readBool()
+            case "vocab": vocab = try Qwen35TokenizerJSONLoader.parseVocab(&cursor)
+            case "merges":
+                cursor.skipWhitespace()
+                mergesStartOffset = cursor.offset
+                try cursor.skipValue()
+            default: try cursor.skipValue()
+            }
+        }
+    }
+
     private static func parseModel(
         _ cursor: inout UTF8JSONCursor
     ) throws(BasalRuntimeError) -> ParsedBPEModel {
         try cursor.expectByte(0x7B)
-        var modelType: String?
-        var vocab: [String: Int32]?
-        var mergesStartOffset: Int?
-
+        var raw = RawModelFields()
         cursor.skipWhitespace()
         if cursor.peek() != 0x7D {
-            while true {
+            repeat {
                 let key = try cursor.readString()
                 try cursor.expectByte(0x3A)
-                switch key {
-                case "type":
-                    modelType = try cursor.readString()
-                case "vocab":
-                    vocab = try parseVocab(&cursor)
-                case "merges":
-                    cursor.skipWhitespace()
-                    mergesStartOffset = cursor.offset
-                    try cursor.skipValue()
-                default:
-                    try cursor.skipValue()
-                }
+                try raw.apply(key, cursor: &cursor)
                 cursor.skipWhitespace()
-                if cursor.consumeIf(0x2C) { continue }
-                break
-            }
+            } while cursor.consumeIf(0x2C)
         }
         try cursor.expectByte(0x7D)
 
-        guard modelType == "BPE" else {
-            throw .invalidTokenizer("unsupported model.type '\(modelType ?? "nil")' (expected BPE)")
+        guard raw.modelType == "BPE" else {
+            throw .invalidTokenizer(
+                "unsupported model.type '\(raw.modelType ?? "nil")' (expected BPE)"
+            )
         }
-        guard let vocab else {
-            throw .invalidTokenizer("tokenizer.json model missing 'vocab'")
+        guard !raw.byteFallback, !raw.ignoreMerges else {
+            throw .invalidTokenizer("model must have byte_fallback=false and ignore_merges=false")
         }
-        guard let mergesOffset = mergesStartOffset else {
-            throw .invalidTokenizer("tokenizer.json model missing 'merges'")
+        guard let vocab = raw.vocab, let mergesOffset = raw.mergesStartOffset else {
+            throw .invalidTokenizer("tokenizer.json model missing 'vocab' or 'merges'")
         }
-
         let byteToTokenID = try buildByteToTokenID(vocab: vocab)
         var mergeCursor = cursor.forked(at: mergesOffset)
-        let mergeTable = try parseMerges(&mergeCursor, vocab: vocab)
-        return ParsedBPEModel(byteToTokenID: byteToTokenID, mergeTable: mergeTable)
+        return ParsedBPEModel(
+            byteToTokenID: byteToTokenID,
+            mergeTable: try parseMerges(&mergeCursor, vocab: vocab)
+        )
     }
 
     private static func parseVocab(
@@ -233,12 +302,22 @@ extension Qwen35TokenizerJSONLoader {
     ) throws(BasalRuntimeError) -> [String: Int32] {
         try cursor.expectByte(0x7B)
         var vocab: [String: Int32] = [:]
+        var seenIDs: Set<Int32> = []
         cursor.skipWhitespace()
         if cursor.peek() != 0x7D {
             while true {
                 let piece = try cursor.readString()
                 try cursor.expectByte(0x3A)
                 let id = try cursor.readInt32()
+                guard id >= 0 else {
+                    throw .invalidTokenizer("model.vocab contains negative token ID \(id)")
+                }
+                guard vocab[piece] == nil else {
+                    throw .invalidTokenizer("model.vocab contains duplicate token '\(piece)'")
+                }
+                guard seenIDs.insert(id).inserted else {
+                    throw .invalidTokenizer("model.vocab contains duplicate token ID \(id)")
+                }
                 vocab[piece] = id
                 cursor.skipWhitespace()
                 if cursor.consumeIf(0x2C) { continue }
@@ -269,9 +348,10 @@ extension Qwen35TokenizerJSONLoader {
                     )
                 }
                 let key = Qwen35BPETokenizer.packPair(left: leftID, right: rightID)
-                if table[key] == nil {
-                    table[key] = Qwen35BPETokenizer.packMergeValue(rank: rank, mergedID: mergedID)
+                guard table[key] == nil else {
+                    throw .invalidTokenizer("duplicate merge pair at rank \(rank)")
                 }
+                table[key] = Qwen35BPETokenizer.packMergeValue(rank: rank, mergedID: mergedID)
                 rank += 1
                 cursor.skipWhitespace()
                 if cursor.consumeIf(0x2C) { continue }
@@ -400,8 +480,7 @@ enum Qwen35CompactVocabCodec {
     static func decode(
         data: Data,
         pathLabel: String,
-        expectedTokenizerSHA256: SHA256Digest?,
-        expectedTokenizerBytes: UInt64?
+        expectedSourceTokenizer: TokenizerDigestBinding
     ) throws(BasalRuntimeError) -> Qwen35BPETokenizer {
         let body = try verifyTrailerAndSliceBody(data)
         var reader = BinaryReader(data: body)
@@ -410,8 +489,8 @@ enum Qwen35CompactVocabCodec {
             pathLabel: pathLabel,
             actualSHA256: header.sourceSHA256,
             actualBytes: header.sourceBytes,
-            expectedSHA256: expectedTokenizerSHA256,
-            expectedBytes: expectedTokenizerBytes
+            expectedSHA256: expectedSourceTokenizer.sha256,
+            expectedBytes: expectedSourceTokenizer.bytes
         )
         let byteToTokenID = try decodeByteTable(&reader)
         let added = try decodeAddedTokens(&reader, count: header.addedCount)
@@ -419,7 +498,7 @@ enum Qwen35CompactVocabCodec {
         guard reader.remaining == 0 else {
             throw .invalidTokenizer("compact vocab table has \(reader.remaining) trailing bytes")
         }
-        return Qwen35BPETokenizer(
+        return try Qwen35BPETokenizer(
             sourceSHA256: header.sourceSHA256,
             sourceBytes: header.sourceBytes,
             normalizer: header.normalizer,
@@ -494,10 +573,16 @@ enum Qwen35CompactVocabCodec {
         return byteToTokenID
     }
 
+    private static let maxAddedTokens = 65_536
+    private static let maxMerges = 1_048_576
+
     private static func decodeAddedTokens(
         _ reader: inout BinaryReader,
         count: Int
     ) throws(BasalRuntimeError) -> [Qwen35AddedToken] {
+        guard count >= 0, count <= maxAddedTokens, count <= reader.remaining / 7 else {
+            throw .invalidTokenizer("compact vocab table added_tokens count \(count) out of bounds")
+        }
         var added: [Qwen35AddedToken] = []
         added.reserveCapacity(count)
         for _ in 0..<count {
@@ -528,6 +613,9 @@ enum Qwen35CompactVocabCodec {
         _ reader: inout BinaryReader,
         count: Int
     ) throws(BasalRuntimeError) -> [UInt64: UInt64] {
+        guard count >= 0, count <= maxMerges, count <= reader.remaining / 16 else {
+            throw .invalidTokenizer("compact vocab table merge count \(count) out of bounds")
+        }
         var merges: [UInt64: UInt64] = [:]
         merges.reserveCapacity(count)
         for _ in 0..<count {

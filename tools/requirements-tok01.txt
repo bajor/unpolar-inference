@@ -1,0 +1,2 @@
+# Pinned Hugging Face tokenizers wheel for TOK-01 parity verification (Apache-2.0, card 068).
+tokenizers==0.23.2
