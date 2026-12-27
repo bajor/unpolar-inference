@@ -69,9 +69,6 @@ public struct PreparationStampStore: Sendable {
         if let extra = keys.subtracting(allowedKeys).sorted().first {
             return .corrupted("unexpected field '\(extra)'")
         }
-        if let missing = allowedKeys.subtracting(keys).sorted().first {
-            return .corrupted("missing required field '\(missing)'")
-        }
         return buildStamp(from: root)
     }
 
@@ -122,8 +119,7 @@ public struct PreparationStampStore: Sendable {
         try validateFileName(fileName)
         let resolvedDir = stampDirectory.standardizedFileURL
         let stampURL = resolvedDir.appendingPathComponent(fileName, isDirectory: false)
-        let readResult = try readStampBytesLockFree(at: stampURL)
-        switch readResult {
+        switch try readStampBytesLockFree(at: stampURL) {
         case .missing:
             return .needsPreparation(.missingStamp)
         case .corrupted(let reason):
@@ -217,12 +213,8 @@ extension PreparationStampStore {
         guard fileDescriptor >= 0 else {
             throw .ioFailed(operation: "open", path: tempURL.path, errnoCode: errno)
         }
-        var closed = false
         func cleanupOnError() {
-            if !closed {
-                _ = Darwin.close(fileDescriptor)
-                closed = true
-            }
+            _ = Darwin.close(fileDescriptor)
             _ = Darwin.unlink(tempURL.path)
         }
 
@@ -237,7 +229,6 @@ extension PreparationStampStore {
         }
         if Darwin.close(fileDescriptor) != 0 {
             let err = errno
-            closed = true
             _ = Darwin.unlink(tempURL.path)
             throw .ioFailed(operation: "close", path: tempURL.path, errnoCode: err)
         }
@@ -297,13 +288,6 @@ extension PreparationStampStore {
         _ directory: URL
     ) throws(PreparationStampStoreError) -> URL {
         let standardized = directory.standardizedFileURL
-        var isDir: ObjCBool = false
-        if FileManager.default.fileExists(atPath: standardized.path, isDirectory: &isDir) {
-            guard isDir.boolValue else {
-                throw .invalidDirectory("'\(standardized.path)' exists and is not a directory")
-            }
-            return standardized
-        }
         do {
             try FileManager.default.createDirectory(
                 at: standardized,

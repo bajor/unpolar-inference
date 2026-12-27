@@ -35,20 +35,6 @@ public enum NeedsPreparationReason: Equatable, Hashable, Sendable {
 public enum PreparationReadiness: Equatable, Hashable, Sendable {
     case usable(PreparationStamp)
     case needsPreparation(NeedsPreparationReason)
-
-    public var isUsable: Bool {
-        if case .usable = self {
-            return true
-        }
-        return false
-    }
-
-    public var isNeedsPreparation: Bool {
-        if case .needsPreparation = self {
-            return true
-        }
-        return false
-    }
 }
 
 /// Compiled constants supplied by the caller to verify a persisted `PreparationStamp` (`MODEL-03`).
@@ -56,11 +42,13 @@ public enum PreparationReadiness: Equatable, Hashable, Sendable {
 /// Intentionally omits OS build and app build number so routine OS patches and selector updates do
 /// not silently pause filtering (`ADR-0064` decision 11).
 public struct PreparationConstants: Equatable, Hashable, Sendable {
-    public let artifactDigest: SHA256Digest
-    public let artifactValidationVersion: Int
-    public let runtimeBinaryDigest: SHA256Digest
-    public let tokenizerDigest: SHA256Digest
-    public let nUbatch: Int
+    public let expectedStamp: PreparationStamp
+
+    public var artifactDigest: SHA256Digest { expectedStamp.artifactDigest }
+    public var artifactValidationVersion: Int { expectedStamp.artifactValidationVersion }
+    public var runtimeBinaryDigest: SHA256Digest { expectedStamp.runtimeBinaryDigest }
+    public var tokenizerDigest: SHA256Digest { expectedStamp.tokenizerDigest }
+    public var nUbatch: Int { expectedStamp.nUbatch }
 
     public init(
         artifactDigest: SHA256Digest,
@@ -69,31 +57,13 @@ public struct PreparationConstants: Equatable, Hashable, Sendable {
         tokenizerDigest: SHA256Digest,
         nUbatch: Int
     ) throws(PreparationStampValidationError) {
-        guard artifactValidationVersion > 0 else {
-            throw .invalidArtifactValidationVersion(artifactValidationVersion)
-        }
-        guard nUbatch > 0 else {
-            throw .invalidNUbatch(nUbatch)
-        }
-        self.artifactDigest = artifactDigest
-        self.artifactValidationVersion = artifactValidationVersion
-        self.runtimeBinaryDigest = runtimeBinaryDigest
-        self.tokenizerDigest = tokenizerDigest
-        self.nUbatch = nUbatch
-    }
-
-    public var expectedStamp: PreparationStamp {
-        do {
-            return try PreparationStamp(
-                artifactDigest: artifactDigest,
-                artifactValidationVersion: artifactValidationVersion,
-                runtimeBinaryDigest: runtimeBinaryDigest,
-                tokenizerDigest: tokenizerDigest,
-                nUbatch: nUbatch
-            )
-        } catch {
-            preconditionFailure("PreparationConstants invariant violated: \(error)")
-        }
+        self.expectedStamp = try PreparationStamp(
+            artifactDigest: artifactDigest,
+            artifactValidationVersion: artifactValidationVersion,
+            runtimeBinaryDigest: runtimeBinaryDigest,
+            tokenizerDigest: tokenizerDigest,
+            nUbatch: nUbatch
+        )
     }
 }
 
@@ -173,10 +143,5 @@ extension PreparationStamp {
             return .needsPreparation(.mismatchedFields(mismatches))
         }
         return .usable(stamp)
-    }
-
-    /// Instance convenience for `PreparationStamp.evaluate(self, against: expected)`.
-    public func evaluate(against expected: PreparationConstants) -> PreparationReadiness {
-        Self.evaluate(self, against: expected)
     }
 }

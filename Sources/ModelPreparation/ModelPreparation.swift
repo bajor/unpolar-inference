@@ -41,18 +41,6 @@ public struct ModelPreparationResult: Equatable, Sendable {
     public let stamp: PreparationStamp
     public let selfCheck: PreparationSelfCheckOutcome
     public let stampURL: URL
-
-    public init(
-        admitted: AdmittedArtifact,
-        stamp: PreparationStamp,
-        selfCheck: PreparationSelfCheckOutcome,
-        stampURL: URL
-    ) {
-        self.admitted = admitted
-        self.stamp = stamp
-        self.selfCheck = selfCheck
-        self.stampURL = stampURL
-    }
 }
 
 /// Verifies digests, runs the self-check, and atomically writes the 5-field `PreparationStamp` (`070`).
@@ -71,9 +59,7 @@ public enum ModelPreparation: Sendable {
         runtimeSettings: RuntimeSettings,
         stampDirectory: URL,
         stampFileName: String = PreparationStampStore.defaultFileName,
-        basalRegister: BasalBaseRegister = .defaultR1,
         selfCheckRunner: any PreparationSelfCheckRunner = LiveBasalSelfCheckRunner(),
-        stampStore: PreparationStampStore = PreparationStampStore(),
         deadline: MonotonicDeadline? = nil
     ) throws(ModelPreparationError) -> ModelPreparationResult {
         guard spec.profile == runtimeSettings.profile else {
@@ -85,8 +71,7 @@ public enum ModelPreparation: Sendable {
         let (admitted, profileManifest) = try admitRelease(
             releaseDirectory: releaseDirectory,
             manifest: manifest,
-            spec: spec,
-            basalRegister: basalRegister
+            spec: spec
         )
         let selfCheck = try selfCheckRunner.runSelfCheck(
             releaseDirectory: releaseDirectory,
@@ -96,12 +81,7 @@ public enum ModelPreparation: Sendable {
             deadline: deadline
         )
         let stamp = try buildStamp(admitted: admitted, runtimeSettings: runtimeSettings)
-        let stampURL = try persistStamp(
-            stamp,
-            store: stampStore,
-            directory: stampDirectory,
-            fileName: stampFileName
-        )
+        let stampURL = try persistStamp(stamp, directory: stampDirectory, fileName: stampFileName)
         return ModelPreparationResult(
             admitted: admitted,
             stamp: stamp,
@@ -115,29 +95,19 @@ public enum ModelPreparation: Sendable {
     public static func checkPreparedStamp(
         in stampDirectory: URL,
         fileName: String = PreparationStampStore.defaultFileName,
-        against expected: PreparationConstants,
-        stampStore: PreparationStampStore = PreparationStampStore()
+        against expected: PreparationConstants
     ) throws(PreparationStampStoreError) -> PreparationReadiness {
-        try stampStore.readAndEvaluate(
+        try PreparationStampStore().readAndEvaluate(
             in: stampDirectory,
             fileName: fileName,
             against: expected
         )
     }
 
-    /// Pure comparison of an optional `PreparationStamp` against compiled `PreparationConstants`.
-    public static func compareStamp(
-        _ stamp: PreparationStamp?,
-        against expected: PreparationConstants
-    ) -> PreparationReadiness {
-        PreparationStamp.evaluate(stamp, against: expected)
-    }
-
     private static func admitRelease(
         releaseDirectory: URL,
         manifest: ReleaseArtifactManifest,
-        spec: ProfileContractSpec,
-        basalRegister: BasalBaseRegister
+        spec: ProfileContractSpec
     ) throws(ModelPreparationError) -> (AdmittedArtifact, ProfileArtifactManifest) {
         let inspection = try ReleaseArtifactInspector.inspect(
             releaseDirectory: releaseDirectory,
@@ -145,11 +115,7 @@ public enum ModelPreparation: Sendable {
             targetProfile: spec.profile
         )
         let admitted: AdmittedArtifact
-        switch ArtifactValidation.validate(
-            inspection,
-            against: spec,
-            basalRegister: basalRegister
-        ) {
+        switch ArtifactValidation.validate(inspection, against: spec) {
         case .admitted(let artifact):
             admitted = artifact
         case .refused(let reasons):
@@ -170,13 +136,10 @@ public enum ModelPreparation: Sendable {
         runtimeSettings: RuntimeSettings
     ) throws(ModelPreparationError) -> PreparationStamp {
         do {
-            return try PreparationStamp(
-                artifactDigest: admitted.tupleSHA256,
-                artifactValidationVersion: ArtifactValidation.version,
-                runtimeBinaryDigest: runtimeSettings.expectedBinarySHA256,
-                tokenizerDigest: admitted.tokenizerBinding.sha256,
-                nUbatch: runtimeSettings.nUbatch
-            )
+            return try PreparationConstants(
+                admitted: admitted,
+                runtimeSettings: runtimeSettings
+            ).expectedStamp
         } catch {
             throw .stampValidationFailed(error)
         }
@@ -184,12 +147,15 @@ public enum ModelPreparation: Sendable {
 
     private static func persistStamp(
         _ stamp: PreparationStamp,
-        store: PreparationStampStore,
         directory: URL,
         fileName: String
     ) throws(ModelPreparationError) -> URL {
         do {
-            return try store.writeAtomically(stamp, to: directory, fileName: fileName)
+            return try PreparationStampStore().writeAtomically(
+                stamp,
+                to: directory,
+                fileName: fileName
+            )
         } catch {
             throw .stampWriteFailed(error)
         }
