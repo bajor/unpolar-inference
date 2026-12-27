@@ -7,6 +7,7 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import math
 import shutil
 import subprocess
 import sys
@@ -162,6 +163,9 @@ def _run_resident_idle_session(
             timeout_seconds=30,
             out_path=raw_out_dir / f"{file_prefix}-sample-{checkpoint_sec:03d}s.json",
         )
+        def _is_finite_num(value: Any) -> bool:
+            return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(float(value))
+
         required_numeric = (
             "host_wired_mib",
             "wired_delta_vs_before_load_mib",
@@ -169,11 +173,7 @@ def _run_resident_idle_session(
             "peak_footprint_mib",
         )
         missing_metric = next(
-            (
-                key
-                for key in required_numeric
-                if isinstance(sample.get(key), bool) or not isinstance(sample.get(key), (int, float))
-            ),
+            (key for key in required_numeric if not _is_finite_num(sample.get(key))),
             None,
         )
         if (
@@ -223,20 +223,27 @@ def _run_resident_idle_session(
     merged["xpc_pid_persisted_idle_hold"] = pid_persisted
     merged["idle_hold_samples"] = samples
     merged["max_idle_peak_footprint_mib"] = round(max_idle_peak_mib, 2)
-    unload_snap = unload.get("snapshot") or {}
+    unload_ok = unload.get("status") == "ok"
+    unload_snap = unload.get("snapshot") if unload_ok and isinstance(unload.get("snapshot"), dict) else {}
     if pid_persisted and last_sample is not None:
         merged["wired_delta_after_idle_200s_mib"] = float(
             last_sample["wired_delta_vs_before_load_mib"]
         )
         idle_wired_mib = float(last_sample["host_wired_mib"])
-        after_unload_wired_mib = float(unload_snap.get("host_wired_mib", idle_wired_mib))
-        merged["unload_wired_release_mib"] = round(idle_wired_mib - after_unload_wired_mib, 2)
+        after_unload_wired = unload_snap.get("host_wired_mib")
+        if unload_ok and not isinstance(after_unload_wired, bool) and isinstance(after_unload_wired, (int, float)):
+            merged["unload_wired_release_mib"] = round(idle_wired_mib - float(after_unload_wired), 2)
+        else:
+            merged["unload_wired_release_mib"] = None
         snapshots = dict(merged.get("snapshots") or {})
         snapshots["after_idle_200s"] = last_sample.get("snapshot", {})
         snapshots["after_unload"] = unload_snap
         merged["snapshots"] = snapshots
-    merged["wired_delta_after_unload_mib"] = round(
-        float(unload.get("wired_delta_after_unload_mib", 0.0)), 2
+    unload_delta = unload.get("wired_delta_after_unload_mib")
+    merged["wired_delta_after_unload_mib"] = (
+        round(float(unload_delta), 2)
+        if unload_ok and not isinstance(unload_delta, bool) and isinstance(unload_delta, (int, float))
+        else None
     )
     (raw_out_dir / f"{file_prefix}.json").write_text(
         json.dumps(merged, indent=2, sort_keys=True) + "\n", encoding="utf-8"
@@ -266,6 +273,46 @@ def _run_warm_restart_series(
         )
         runs.append(run)
     return runs
+
+
+def _opt_round(mapping: dict[str, Any], key: str, digits: int) -> float | None:
+    value = mapping.get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+        return None
+    return round(float(value), digits)
+
+
+def _opt_int(mapping: dict[str, Any], key: str) -> int | None:
+    value = mapping.get(key)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def _build_appex_direct_parity(run: dict[str, Any]) -> dict[str, Any]:
+    sig = run.get("gpu_signals") if isinstance(run.get("gpu_signals"), dict) else {}
+    snap = (run.get("snapshots") or {}).get("after_first_decode")
+    snap_dict = snap if isinstance(snap, dict) else {}
+    return {
+        "status": run.get("status"),
+        "process_role": run.get("process_role"),
+        "sandbox_entitled": run.get("sandbox_entitled"),
+        "load_ms": _opt_round(run, "load_ms", 2),
+        "shader_compile_ms": _opt_round(run, "shader_compile_ms", 2),
+        "decode_total_ms": _opt_round(run, "decode_total_ms", 2),
+        "peak_footprint_mib": _opt_round(snap_dict, "peak_footprint_mib", 2),
+        "power_info_kern_return": _opt_int(sig, "power_info_kern_return"),
+        "idle_pre_decode_task_gpu_utilisation_delta": _opt_int(
+            sig, "idle_pre_decode_task_gpu_utilisation_delta"
+        ),
+        "decode_task_gpu_utilisation_delta": _opt_int(sig, "decode_task_gpu_utilisation_delta"),
+        "idle_post_decode_task_gpu_utilisation_delta": _opt_int(
+            sig, "idle_post_decode_task_gpu_utilisation_delta"
+        ),
+        "idle_pre_decode_mtl_gpu_time_ms": _opt_round(sig, "idle_pre_decode_mtl_gpu_time_ms", 3),
+        "decode_mtl_gpu_time_ms": _opt_round(sig, "decode_mtl_gpu_time_ms", 3),
+        "idle_post_decode_mtl_gpu_time_ms": _opt_round(sig, "idle_post_decode_mtl_gpu_time_ms", 3),
+    }
 
 
 def main() -> int:
@@ -541,60 +588,7 @@ def main() -> int:
             ],
         },
         "gpu_signal_verdict": b2_verdict,
-        "appex_direct_parity": {
-            "status": appex_direct_run.get("status"),
-            "process_role": appex_direct_run.get("process_role"),
-            "sandbox_entitled": appex_direct_run.get("sandbox_entitled"),
-            "load_ms": round(float(appex_direct_run.get("load_ms", 0.0)), 2),
-            "shader_compile_ms": round(float(appex_direct_run.get("shader_compile_ms", 0.0)), 2),
-            "decode_total_ms": round(float(appex_direct_run.get("decode_total_ms", 0.0)), 2),
-            "peak_footprint_mib": round(
-                float(
-                    (appex_direct_run.get("snapshots") or {})
-                    .get("after_first_decode", {})
-                    .get("peak_footprint_mib", 0.0)
-                ),
-                2,
-            ),
-            "power_info_kern_return": int(
-                (appex_direct_run.get("gpu_signals") or {}).get("power_info_kern_return", -1)
-            ),
-            "idle_pre_decode_task_gpu_utilisation_delta": int(
-                (appex_direct_run.get("gpu_signals") or {}).get(
-                    "idle_pre_decode_task_gpu_utilisation_delta", 0
-                )
-            ),
-            "decode_task_gpu_utilisation_delta": int(
-                (appex_direct_run.get("gpu_signals") or {}).get(
-                    "decode_task_gpu_utilisation_delta", 0
-                )
-            ),
-            "idle_post_decode_task_gpu_utilisation_delta": int(
-                (appex_direct_run.get("gpu_signals") or {}).get(
-                    "idle_post_decode_task_gpu_utilisation_delta", 0
-                )
-            ),
-            "idle_pre_decode_mtl_gpu_time_ms": round(
-                float(
-                    (appex_direct_run.get("gpu_signals") or {}).get(
-                        "idle_pre_decode_mtl_gpu_time_ms", 0.0
-                    )
-                ),
-                3,
-            ),
-            "decode_mtl_gpu_time_ms": round(
-                float((appex_direct_run.get("gpu_signals") or {}).get("decode_mtl_gpu_time_ms", 0.0)),
-                3,
-            ),
-            "idle_post_decode_mtl_gpu_time_ms": round(
-                float(
-                    (appex_direct_run.get("gpu_signals") or {}).get(
-                        "idle_post_decode_mtl_gpu_time_ms", 0.0
-                    )
-                ),
-                3,
-            ),
-        },
+        "appex_direct_parity": _build_appex_direct_parity(appex_direct_run),
         "device_list_verdict": device_verdict,
         "xpc_sandbox_wiring_verdict": xpc_verdict,
         "b1_passed": b1_ok,
