@@ -9,7 +9,7 @@ import ModelPreparation
 struct DecisionsCLI {
     private static let checkUsage =
         "Usage: decisions check --manifest <release.json> [--profile <ios-decision|macos-decision>] "
-        + "[--contract-dir <dir>] [--report <path>] | "
+        + "[--contract-dir <dir>] [--report <path>] [--reference-bin <path>] [--manifest-only] | "
         + "--profiles-yaml <path> | "
         + "--profile <ios-decision|macos-decision> --peak-bytes <bytes> "
         + "[--cache-bytes <bytes>] [--format json|markdown]"
@@ -82,7 +82,13 @@ struct DecisionsCLI {
             return checkProfilesYAML(at: args[1])
         }
         if args.contains("--manifest") {
-            let outcome = ManifestReleaseChecker.run(arguments: args, usage: checkUsage)
+            let outcome: ManifestCheckOutcome
+            switch ManifestReleaseChecker.evaluateStatic(arguments: args, usage: checkUsage) {
+            case .earlyOutcome(let early):
+                outcome = early
+            case .admitted(let context):
+                outcome = DecisionsCheckRuntimeRunner.run(context: context)
+            }
             if let stdout = outcome.stdout {
                 print(stdout)
             }

@@ -8,44 +8,64 @@ package struct ManifestCheckOutcome {
     package let stderr: String?
 }
 
+package struct StaticManifestCheckContext: Sendable {
+    package let contractPackage: LoadedContractPackage
+    package let manifest: ReleaseArtifactManifest
+    package let releaseDir: URL
+    package let admitted: [AdmittedArtifact]
+    package let reportPath: String?
+    package let manifestOnly: Bool
+    package let referenceBinaryPath: String?
+}
+
+package enum StaticManifestCheckResult: Sendable {
+    case earlyOutcome(ManifestCheckOutcome)
+    case admitted(StaticManifestCheckContext)
+}
+
 private struct ManifestCheckOptions {
-    let manifestPath: String
-    let profileFilter: ModelProfileKind?
-    let contractDir: String?
-    let reportPath: String?
+    var manifestPath: String?
+    var profileFilter: ModelProfileKind?
+    var contractDir: String?
+    var reportPath: String?
+    var manifestOnly = false
+    var referenceBinaryPath: String?
 
     static func parse(_ args: [String]) -> Self? {
-        var manifestPath: String?
-        var profileFilter: ModelProfileKind?
-        var contractDir: String?
-        var reportPath: String?
+        var opts = Self()
         var idx = 0
         while idx < args.count {
-            guard idx + 1 < args.count else { return nil }
             let flag = args[idx]
-            let value = args[idx + 1]
-            idx += 2
-            switch flag {
-            case "--manifest":
-                manifestPath = value
-            case "--profile":
-                guard let kind = ModelProfileKind(rawValue: value) else { return nil }
-                profileFilter = kind
-            case "--contract-dir":
-                contractDir = value
-            case "--report":
-                reportPath = value
-            default:
-                return nil
+            if flag == "--manifest-only" {
+                opts.manifestOnly = true
+                idx += 1
+                continue
             }
+            guard idx + 1 < args.count,
+                opts.applyFlag(flag, value: args[idx + 1])
+            else { return nil }
+            idx += 2
         }
-        guard let manifestPath else { return nil }
-        return Self(
-            manifestPath: manifestPath,
-            profileFilter: profileFilter,
-            contractDir: contractDir,
-            reportPath: reportPath
-        )
+        return opts.manifestPath == nil ? nil : opts
+    }
+
+    private mutating func applyFlag(_ flag: String, value: String) -> Bool {
+        switch flag {
+        case "--manifest":
+            manifestPath = value
+        case "--profile":
+            guard let kind = ModelProfileKind(rawValue: value) else { return false }
+            profileFilter = kind
+        case "--contract-dir":
+            contractDir = value
+        case "--report":
+            reportPath = value
+        case "--reference-bin":
+            referenceBinaryPath = value
+        default:
+            return false
+        }
+        return true
     }
 }
 
@@ -53,18 +73,56 @@ package enum ManifestReleaseChecker {
     private static let maxManifestBytes = 256 * 1024
 
     package static func run(arguments: [String], usage: String) -> ManifestCheckOutcome {
+        switch evaluateStatic(arguments: arguments, usage: usage) {
+        case .earlyOutcome(let outcome):
+            return outcome
+        case .admitted(let context):
+            return formatAdmittedOutcome(context: context, deviceChecksByProfile: [:])
+        }
+    }
+
+    package static func evaluateStatic(
+        arguments: [String],
+        usage: String
+    ) -> StaticManifestCheckResult {
         guard let options = ManifestCheckOptions.parse(arguments) else {
-            return ManifestCheckOutcome(exitCode: 2, stdout: nil, stderr: usage)
+            return .earlyOutcome(ManifestCheckOutcome(exitCode: 2, stdout: nil, stderr: usage))
         }
         let package: LoadedContractPackage
         do {
             package = try ContractPackageLoader.load(explicitPath: options.contractDir)
         } catch {
-            return ManifestCheckOutcome(exitCode: 2, stdout: nil, stderr: "\(error)")
+            return .earlyOutcome(
+                ManifestCheckOutcome(exitCode: 2, stdout: nil, stderr: "\(error)")
+            )
         }
         return evaluateManifest(options: options, package: package)
     }
 
+    package static func formatAdmittedOutcome(
+        context: StaticManifestCheckContext,
+        deviceChecksByProfile: [ModelProfileKind: CanonicalJSONValue]
+    ) -> ManifestCheckOutcome {
+        ManifestReportFormatter.admittedOutcome(
+            context: context,
+            deviceChecksByProfile: deviceChecksByProfile
+        )
+    }
+
+    package static func formatRuntimeFailureOutcome(
+        context: StaticManifestCheckContext,
+        failures: [String],
+        deviceChecksByProfile: [ModelProfileKind: CanonicalJSONValue]
+    ) -> ManifestCheckOutcome {
+        ManifestReportFormatter.runtimeFailureOutcome(
+            context: context,
+            failures: failures,
+            deviceChecksByProfile: deviceChecksByProfile
+        )
+    }
+}
+
+extension ManifestReleaseChecker {
     private enum ManifestReadResult {
         case decoded(ReleaseArtifactManifest)
         case outcome(ManifestCheckOutcome)
@@ -73,14 +131,14 @@ package enum ManifestReleaseChecker {
     private static func evaluateManifest(
         options: ManifestCheckOptions,
         package: LoadedContractPackage
-    ) -> ManifestCheckOutcome {
-        let manifestURL = URL(fileURLWithPath: options.manifestPath).standardizedFileURL
+    ) -> StaticManifestCheckResult {
+        let manifestURL = URL(fileURLWithPath: options.manifestPath ?? "").standardizedFileURL
         let releaseDir = manifestURL.deletingLastPathComponent()
             .resolvingSymlinksInPath()
             .standardizedFileURL
         switch readAndDecodeManifest(at: manifestURL, options: options, package: package) {
         case .outcome(let earlyOutcome):
-            return earlyOutcome
+            return .earlyOutcome(earlyOutcome)
         case .decoded(let manifest):
             return scanAndValidate(
                 manifest: manifest,
@@ -115,7 +173,7 @@ package enum ManifestReleaseChecker {
                 ManifestCheckOutcome(
                     exitCode: 2,
                     stdout: nil,
-                    stderr: "Failed to read manifest '\(options.manifestPath)': "
+                    stderr: "Failed to read manifest '\(options.manifestPath ?? "")': "
                         + error.localizedDescription
                 )
             )
@@ -163,7 +221,7 @@ package enum ManifestReleaseChecker {
         releaseDir: URL,
         options: ManifestCheckOptions,
         package: LoadedContractPackage
-    ) -> ManifestCheckOutcome {
+    ) -> StaticManifestCheckResult {
         let scanResult: (digests: [String: BlobDigestSnapshot], refused: [ArtifactRefusalReason])
         do {
             scanResult = try ArtifactMetadataReader.scanReleaseFiles(
@@ -171,18 +229,22 @@ package enum ManifestReleaseChecker {
                 manifestFilename: manifestFilename
             )
         } catch {
-            return ManifestCheckOutcome(
-                exitCode: 2,
-                stdout: nil,
-                stderr: "Failed to scan release files: \(error.localizedDescription)"
+            return .earlyOutcome(
+                ManifestCheckOutcome(
+                    exitCode: 2,
+                    stdout: nil,
+                    stderr: "Failed to scan release files: \(error.localizedDescription)"
+                )
             )
         }
         if !scanResult.refused.isEmpty {
-            return ManifestReportFormatter.refusalOutcome(
-                contractVersion: package.contractVersion,
-                releaseID: manifest.releaseID,
-                reasons: scanResult.refused,
-                reportPath: options.reportPath
+            return .earlyOutcome(
+                ManifestReportFormatter.refusalOutcome(
+                    contractVersion: package.contractVersion,
+                    releaseID: manifest.releaseID,
+                    reasons: scanResult.refused,
+                    reportPath: options.reportPath
+                )
             )
         }
         return validateProfiles(
@@ -200,7 +262,7 @@ package enum ManifestReleaseChecker {
         digests: [String: BlobDigestSnapshot],
         options: ManifestCheckOptions,
         package: LoadedContractPackage
-    ) -> ManifestCheckOutcome {
+    ) -> StaticManifestCheckResult {
         let targets = resolveTargetProfiles(manifest: manifest, explicit: options.profileFilter)
         var admitted: [AdmittedArtifact] = []
         var refusals: [ArtifactRefusalReason] = []
@@ -220,18 +282,25 @@ package enum ManifestReleaseChecker {
             }
         }
         guard refusals.isEmpty else {
-            return ManifestReportFormatter.refusalOutcome(
-                contractVersion: package.contractVersion,
-                releaseID: manifest.releaseID,
-                reasons: refusals,
-                reportPath: options.reportPath
+            return .earlyOutcome(
+                ManifestReportFormatter.refusalOutcome(
+                    contractVersion: package.contractVersion,
+                    releaseID: manifest.releaseID,
+                    reasons: refusals,
+                    reportPath: options.reportPath
+                )
             )
         }
-        return ManifestReportFormatter.admittedOutcome(
-            contractVersion: package.contractVersion,
-            manifest: manifest,
-            admitted: admitted,
-            reportPath: options.reportPath
+        return .admitted(
+            StaticManifestCheckContext(
+                contractPackage: package,
+                manifest: manifest,
+                releaseDir: releaseDir,
+                admitted: admitted,
+                reportPath: options.reportPath,
+                manifestOnly: options.manifestOnly,
+                referenceBinaryPath: options.referenceBinaryPath
+            )
         )
     }
 
@@ -309,13 +378,55 @@ private enum ManifestReportFormatter {
     }
 
     static func admittedOutcome(
-        contractVersion: Int,
-        manifest: ReleaseArtifactManifest,
-        admitted: [AdmittedArtifact],
-        reportPath: String?
+        context: StaticManifestCheckContext,
+        deviceChecksByProfile: [ModelProfileKind: CanonicalJSONValue]
     ) -> ManifestCheckOutcome {
-        let profileObjects: [CanonicalJSONValue] = admitted.map { item in
-            .object([
+        let profileObjects = buildProfileObjects(
+            admitted: context.admitted,
+            deviceChecksByProfile: deviceChecksByProfile
+        )
+        let payload = CanonicalJSONValue.object([
+            "contract_version": .int(Int64(context.contractPackage.contractVersion)),
+            "profiles": .array(profileObjects),
+            "release_id": .string(context.manifest.releaseID),
+            "release_kind": .string(context.manifest.releaseKind.rawValue),
+            "status": .string("admitted"),
+        ])
+        let report = payload.canonicalString()
+        if let writeError = writeReportIfRequested(report, path: context.reportPath) {
+            return ManifestCheckOutcome(exitCode: 2, stdout: nil, stderr: writeError)
+        }
+        return ManifestCheckOutcome(exitCode: 0, stdout: report, stderr: nil)
+    }
+
+    static func runtimeFailureOutcome(
+        context: StaticManifestCheckContext,
+        failures: [String],
+        deviceChecksByProfile: [ModelProfileKind: CanonicalJSONValue]
+    ) -> ManifestCheckOutcome {
+        let profileObjects = buildProfileObjects(
+            admitted: context.admitted,
+            deviceChecksByProfile: deviceChecksByProfile
+        )
+        let payload = CanonicalJSONValue.object([
+            "contract_version": .int(Int64(context.contractPackage.contractVersion)),
+            "failures": .array(failures.map { .string($0) }),
+            "profiles": .array(profileObjects),
+            "release_id": .string(context.manifest.releaseID),
+            "release_kind": .string(context.manifest.releaseKind.rawValue),
+            "status": .string("failed"),
+        ])
+        _ = writeReportIfRequested(payload.canonicalString(), path: context.reportPath)
+        let stderr = failures.map { "FAILED: \($0)" }.joined(separator: "\n")
+        return ManifestCheckOutcome(exitCode: 1, stdout: nil, stderr: stderr)
+    }
+
+    private static func buildProfileObjects(
+        admitted: [AdmittedArtifact],
+        deviceChecksByProfile: [ModelProfileKind: CanonicalJSONValue]
+    ) -> [CanonicalJSONValue] {
+        admitted.map { item in
+            var entry: [String: CanonicalJSONValue] = [
                 "basal_base_id": .string(item.basalBase.id),
                 "ledger_load_increment": .uint(item.ledgerLoadIncrement),
                 "model_bytes": .uint(item.modelBytes),
@@ -325,20 +436,12 @@ private enum ManifestReportFormatter {
                 "tokenizer_path": .string(item.tokenizerBinding.path),
                 "tokenizer_sha256": .string(item.tokenizerBinding.sha256.rawValue),
                 "tuple_sha256": .string(item.tupleSHA256.rawValue),
-            ])
+            ]
+            if let checks = deviceChecksByProfile[item.profile] {
+                entry["device_checks"] = checks
+            }
+            return .object(entry)
         }
-        let payload = CanonicalJSONValue.object([
-            "contract_version": .int(Int64(contractVersion)),
-            "profiles": .array(profileObjects),
-            "release_id": .string(manifest.releaseID),
-            "release_kind": .string(manifest.releaseKind.rawValue),
-            "status": .string("admitted"),
-        ])
-        let report = payload.canonicalString()
-        if let writeError = writeReportIfRequested(report, path: reportPath) {
-            return ManifestCheckOutcome(exitCode: 2, stdout: nil, stderr: writeError)
-        }
-        return ManifestCheckOutcome(exitCode: 0, stdout: report, stderr: nil)
     }
 
     private static func writeReportIfRequested(_ content: String, path: String?) -> String? {

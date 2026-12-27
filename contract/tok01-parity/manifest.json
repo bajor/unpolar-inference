@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "contract_version": 4,
+  "contract_version": 5,
   "required_fixture_classes": [
     "dec01-golden",
     "emoji-cjk",

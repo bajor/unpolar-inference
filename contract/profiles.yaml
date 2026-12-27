@@ -2,7 +2,7 @@ schema: 1
 # contract/profiles.yaml of github.com/bajor/unpolar-inference (ADR-0037, ADR-0070, ADR-0072).
 # Authoritative model artifact caps, runtime envelopes, and engine memory ledger per profile.
 # Any edit under contract/ must raise contract/VERSION (MODEL-08).
-contract_version: 4
+contract_version: 5
 memory_unit: MiB
 status: >-
   ios-decision engine entries measured M-2026-11-24 (floor iPad), M-2026-11-27
