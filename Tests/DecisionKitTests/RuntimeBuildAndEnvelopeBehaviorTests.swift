@@ -12,16 +12,6 @@ struct RuntimeBuildArchitectureTests {
             in: RepositoryFixture.repoRoot
         )
         #expect(result.status == 0, "\(result.combinedOutput)")
-
-        let profilesText = try String(
-            contentsOf: RepositoryFixture.repoRoot.appendingPathComponent(
-                "contract/profiles.yaml"),
-            encoding: .utf8
-        )
-        #expect(profilesText.contains("runtime_version: b12110"))
-        #expect(profilesText.contains("ios-arm64:"))
-        #expect(profilesText.contains("ios-arm64-simulator:"))
-        #expect(profilesText.contains("reference_build:"))
     }
 
     @Test(

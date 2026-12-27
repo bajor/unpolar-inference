@@ -44,14 +44,9 @@ private enum RuntimeEnvelopeTestFixtures {
         kvUnified: Bool = true,
         flashAttnType: String = "disabled",
         lazyMode: String = "off",
-        sequencesPerDecode: Int = 1,
         nRsSeq: Int = 0,
         nSeqMax: Int? = 2,
-        nCtx: Int? = 1024,
-        nBatch: Int? = 512,
-        nUbatch: Int? = 64,
-        nOutputsMax: Int? = 2,
-        nThreads: Int? = 4
+        nOutputsMax: Int? = 2
     ) -> RuntimeEnvelope {
         RuntimeEnvelope(
             runtime: "llama.cpp",
@@ -68,14 +63,14 @@ private enum RuntimeEnvelopeTestFixtures {
             kvUnified: kvUnified,
             flashAttnType: flashAttnType,
             lazyMode: lazyMode,
-            sequencesPerDecode: sequencesPerDecode,
+            sequencesPerDecode: 1,
             nRsSeq: nRsSeq,
             nSeqMax: nSeqMax,
-            nCtx: nCtx,
-            nBatch: nBatch,
-            nUbatch: nUbatch,
+            nCtx: 1024,
+            nBatch: 512,
+            nUbatch: 64,
             nOutputsMax: nOutputsMax,
-            nThreads: nThreads,
+            nThreads: 4,
             stateReuse: .sequenceCopy
         )
     }
@@ -83,8 +78,6 @@ private enum RuntimeEnvelopeTestFixtures {
     static func validMacOSEnvelope(
         devices: [String]? = ["metal"],
         nGPULayers: Int = -1,
-        splitMode: String = "none",
-        mainGPU: Int = 0,
         offloadKQV: Bool = true,
         opOffload: Bool = true
     ) -> RuntimeEnvelope {
@@ -97,8 +90,8 @@ private enum RuntimeEnvelopeTestFixtures {
             gpuOffload: GPUOffloadEnvelope(
                 devices: devices,
                 nGPULayers: nGPULayers,
-                splitMode: splitMode,
-                mainGPU: mainGPU,
+                splitMode: "none",
+                mainGPU: 0,
                 offloadKQV: offloadKQV,
                 opOffload: opOffload
             ),

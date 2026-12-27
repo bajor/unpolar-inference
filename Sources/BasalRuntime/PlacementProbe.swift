@@ -3,16 +3,16 @@ import LlamaRuntime
 
 /// Aggregated tensor placement counters captured by `cb_eval` during a `bench/` placement pass.
 public struct PlacementSnapshot: Equatable, Hashable, Sendable {
-    public let totalNodes: UInt64
-    public let metalNodes: UInt64
-    public let cpuNodes: UInt64
-    public let otherNodes: UInt64
-    public let mulMatMetal: UInt64
-    public let mulMatCPU: UInt64
-    public let getRowsMetal: UInt64
-    public let getRowsCPU: UInt64
-    public let deltaNetMetal: UInt64
-    public let deltaNetCPU: UInt64
+    public internal(set) var totalNodes: UInt64
+    public internal(set) var metalNodes: UInt64
+    public internal(set) var cpuNodes: UInt64
+    public internal(set) var otherNodes: UInt64
+    public internal(set) var mulMatMetal: UInt64
+    public internal(set) var mulMatCPU: UInt64
+    public internal(set) var getRowsMetal: UInt64
+    public internal(set) var getRowsCPU: UInt64
+    public internal(set) var deltaNetMetal: UInt64
+    public internal(set) var deltaNetCPU: UInt64
 
     public init(
         totalNodes: UInt64 = 0,
@@ -49,16 +49,7 @@ public struct PlacementSnapshot: Equatable, Hashable, Sendable {
 /// Production handlers never install this callback because it synchronizes every graph node;
 /// `bench/` installs it in dedicated placement passes (`section 30.4`, task `078`).
 public final class PlacementEvalProbe: @unchecked Sendable {
-    private var totalNodes: UInt64 = 0
-    private var metalNodes: UInt64 = 0
-    private var cpuNodes: UInt64 = 0
-    private var otherNodes: UInt64 = 0
-    private var mulMatMetal: UInt64 = 0
-    private var mulMatCPU: UInt64 = 0
-    private var getRowsMetal: UInt64 = 0
-    private var getRowsCPU: UInt64 = 0
-    private var deltaNetMetal: UInt64 = 0
-    private var deltaNetCPU: UInt64 = 0
+    private var counts = PlacementSnapshot()
 
     public init() {}
 
@@ -68,31 +59,11 @@ public final class PlacementEvalProbe: @unchecked Sendable {
     }
 
     public func reset() {
-        totalNodes = 0
-        metalNodes = 0
-        cpuNodes = 0
-        otherNodes = 0
-        mulMatMetal = 0
-        mulMatCPU = 0
-        getRowsMetal = 0
-        getRowsCPU = 0
-        deltaNetMetal = 0
-        deltaNetCPU = 0
+        counts = PlacementSnapshot()
     }
 
     public func snapshot() -> PlacementSnapshot {
-        PlacementSnapshot(
-            totalNodes: totalNodes,
-            metalNodes: metalNodes,
-            cpuNodes: cpuNodes,
-            otherNodes: otherNodes,
-            mulMatMetal: mulMatMetal,
-            mulMatCPU: mulMatCPU,
-            getRowsMetal: getRowsMetal,
-            getRowsCPU: getRowsCPU,
-            deltaNetMetal: deltaNetMetal,
-            deltaNetCPU: deltaNetCPU
-        )
+        counts
     }
 
     /// C trampoline assigned to `llama_context_params.cb_eval`.
@@ -114,27 +85,25 @@ public final class PlacementEvalProbe: @unchecked Sendable {
         let isMetal = bufferName.hasPrefix("MTL")
         let isCPU = bufferName.hasPrefix("CPU") || bufferName.hasPrefix("BLAS")
 
-        totalNodes += 1
+        counts.totalNodes += 1
         if isMetal {
-            metalNodes += 1
+            counts.metalNodes += 1
         } else if isCPU {
-            cpuNodes += 1
+            counts.cpuNodes += 1
         } else {
-            otherNodes += 1
+            counts.otherNodes += 1
         }
 
-        if operation == GGML_OP_MUL_MAT || operation == GGML_OP_MUL_MAT_ID {
-            if isMetal { mulMatMetal += 1 } else { mulMatCPU += 1 }
-        } else if operation == GGML_OP_GET_ROWS {
-            if isMetal { getRowsMetal += 1 } else { getRowsCPU += 1 }
-        } else if isDeltaNetOp(operation) {
-            if isMetal { deltaNetMetal += 1 } else { deltaNetCPU += 1 }
-        }
-    }
-
-    private func isDeltaNetOp(_ operation: ggml_op) -> Bool {
-        operation == GGML_OP_SSM_CONV || operation == GGML_OP_SSM_SCAN
+        let isDeltaNet =
+            operation == GGML_OP_SSM_CONV || operation == GGML_OP_SSM_SCAN
             || operation == GGML_OP_GATED_DELTA_NET || operation == GGML_OP_L2_NORM
+        if operation == GGML_OP_MUL_MAT || operation == GGML_OP_MUL_MAT_ID {
+            if isMetal { counts.mulMatMetal += 1 } else { counts.mulMatCPU += 1 }
+        } else if operation == GGML_OP_GET_ROWS {
+            if isMetal { counts.getRowsMetal += 1 } else { counts.getRowsCPU += 1 }
+        } else if isDeltaNet {
+            if isMetal { counts.deltaNetMetal += 1 } else { counts.deltaNetCPU += 1 }
+        }
     }
 }
 

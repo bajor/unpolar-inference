@@ -213,8 +213,12 @@ def _apple_dev_artifacts_dir(root: Path) -> Path | None:
     return None
 
 
-def _swift_scratch_artifacts_dir(root: Path) -> Path | None:
-    return _apple_dev_artifacts_dir(root)
+def _find_xcframework(base: Path, name: str) -> Path | None:
+    direct = base / name
+    if direct.is_dir():
+        return direct
+    found = sorted(base.rglob(name))
+    return found[0] if found else None
 
 
 def locate_xcframeworks(root: Path, explicit_dir: Path | None = None) -> tuple[Path | None, Path | None]:
@@ -225,7 +229,7 @@ def locate_xcframeworks(root: Path, explicit_dir: Path | None = None) -> tuple[P
     env_dir = os.environ.get("UNPOLAR_LOCAL_XCFRAMEWORK_DIR", "").strip()
     if env_dir:
         candidates.append(Path(env_dir))
-    scratch_artifacts = _swift_scratch_artifacts_dir(root)
+    scratch_artifacts = _apple_dev_artifacts_dir(root)
     if scratch_artifacts is not None:
         candidates.append(scratch_artifacts)
     candidates.extend(
@@ -242,21 +246,9 @@ def locate_xcframeworks(root: Path, explicit_dir: Path | None = None) -> tuple[P
         if not base.is_dir():
             continue
         if runtime_xcf is None:
-            direct = base / "LlamaRuntime.xcframework"
-            if direct.is_dir():
-                runtime_xcf = direct
-            else:
-                found = sorted(base.rglob("LlamaRuntime.xcframework"))
-                if found:
-                    runtime_xcf = found[0]
+            runtime_xcf = _find_xcframework(base, "LlamaRuntime.xcframework")
         if ref_xcf is None:
-            direct = base / "LlamaReference.xcframework"
-            if direct.is_dir():
-                ref_xcf = direct
-            else:
-                found = sorted(base.rglob("LlamaReference.xcframework"))
-                if found:
-                    ref_xcf = found[0]
+            ref_xcf = _find_xcframework(base, "LlamaReference.xcframework")
         if runtime_xcf and ref_xcf:
             break
     return runtime_xcf, ref_xcf
@@ -304,15 +296,8 @@ def check_runtime_build(
             )
 
     if not errors:
-        errors.extend(check_slice_no_metal(slice_paths["ios-arm64"], label="ios-arm64"))
-        errors.extend(
-            check_slice_no_metal(slice_paths["ios-arm64-simulator"], label="ios-arm64-simulator")
-        )
-        errors.extend(
-            check_slice_no_metal(
-                slice_paths["reference-macos-arm64"], label="reference-macos-arm64"
-            )
-        )
+        for no_metal_slice in ("ios-arm64", "ios-arm64-simulator", "reference-macos-arm64"):
+            errors.extend(check_slice_no_metal(slice_paths[no_metal_slice], label=no_metal_slice))
         errors.extend(
             check_macos_slice_metal_negative_control(
                 slice_paths["macos-arm64"], label="macos-arm64"
