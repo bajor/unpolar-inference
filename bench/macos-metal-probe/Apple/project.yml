@@ -1,0 +1,177 @@
+name: MacOSMetalProbe
+options:
+  bundleIdPrefix: org.unpolar
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: "Apple Development"
+    DEVELOPMENT_TEAM: $(UNPOLAR_DEVELOPMENT_TEAM)
+    MACOSX_DEPLOYMENT_TARGET: "26.0"
+    ENABLE_HARDENED_RUNTIME: NO
+    CLANG_CXX_LANGUAGE_STANDARD: gnu++17
+
+targets:
+  MacOSMetalProbe:
+    type: application
+    platform: macOS
+    sources:
+      - path: App
+      - path: Shared
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: MacOS Metal Probe
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        LSMinimumSystemVersion: "26.0"
+        NSPrincipalClass: NSApplication
+    entitlements:
+      path: Shared/Sandbox.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.unpolar.MacOSMetalProbe
+    dependencies:
+      - target: MacOSMetalProbeExtension
+        embed: true
+      - target: MacOSMetalProbeAppXPC
+        embed: true
+
+  MacOSMetalProbeAppXPC:
+    type: xpc-service
+    platform: macOS
+    sources:
+      - path: XPC
+      - path: Shared
+      - path: ../Native
+    info:
+      path: XPC/AppXPC-Info.plist
+      properties:
+        CFBundleDisplayName: MacOS Metal Probe App XPC
+        CFBundlePackageType: XPC!
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        XPCService:
+          ServiceType: Application
+    entitlements:
+      path: Shared/Sandbox.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.unpolar.MacOSMetalProbe.AppXPC
+        SWIFT_OBJC_BRIDGING_HEADER: $(PROJECT_DIR)/Shared/ProbeBridgingHeader.h
+        HEADER_SEARCH_PATHS:
+          - $(inherited)
+          - '"$(PROJECT_DIR)/../Native"'
+          - '"$(UNPOLAR_LLAMA_INCLUDE_DIR)"'
+        LIBRARY_SEARCH_PATHS:
+          - $(inherited)
+          - '"$(UNPOLAR_LLAMA_LIB_DIR)"'
+        OTHER_LDFLAGS:
+          - $(inherited)
+          - -lllama_probe
+          - -lc++
+          - -framework
+          - Metal
+          - -framework
+          - Accelerate
+          - -framework
+          - Security
+
+  MacOSMetalProbeExtXPC:
+    type: xpc-service
+    platform: macOS
+    sources:
+      - path: XPC
+      - path: Shared
+      - path: ../Native
+    info:
+      path: XPC/ExtXPC-Info.plist
+      properties:
+        CFBundleDisplayName: MacOS Metal Probe Extension XPC
+        CFBundlePackageType: XPC!
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        XPCService:
+          ServiceType: Application
+    entitlements:
+      path: Shared/Sandbox.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.unpolar.MacOSMetalProbe.ExtXPC
+        SWIFT_OBJC_BRIDGING_HEADER: $(PROJECT_DIR)/Shared/ProbeBridgingHeader.h
+        HEADER_SEARCH_PATHS:
+          - $(inherited)
+          - '"$(PROJECT_DIR)/../Native"'
+          - '"$(UNPOLAR_LLAMA_INCLUDE_DIR)"'
+        LIBRARY_SEARCH_PATHS:
+          - $(inherited)
+          - '"$(UNPOLAR_LLAMA_LIB_DIR)"'
+        OTHER_LDFLAGS:
+          - $(inherited)
+          - -lllama_probe
+          - -lc++
+          - -framework
+          - Metal
+          - -framework
+          - Accelerate
+          - -framework
+          - Security
+
+  MacOSMetalProbeExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Extension
+      - path: Shared
+      - path: ../Native
+      - path: WebExtension
+        buildPhase: resources
+    info:
+      path: Extension/Info.plist
+      properties:
+        CFBundleDisplayName: MacOS Metal Probe Extension
+        CFBundlePackageType: XPC!
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.Safari.web-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler
+    entitlements:
+      path: Shared/Sandbox.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.unpolar.MacOSMetalProbe.Extension
+        SWIFT_OBJC_BRIDGING_HEADER: $(PROJECT_DIR)/Shared/ProbeBridgingHeader.h
+        HEADER_SEARCH_PATHS:
+          - $(inherited)
+          - '"$(PROJECT_DIR)/../Native"'
+          - '"$(UNPOLAR_LLAMA_INCLUDE_DIR)"'
+        LIBRARY_SEARCH_PATHS:
+          - $(inherited)
+          - '"$(UNPOLAR_LLAMA_LIB_DIR)"'
+        OTHER_LDFLAGS:
+          - $(inherited)
+          - -lllama_probe
+          - -lc++
+          - -framework
+          - Metal
+          - -framework
+          - Accelerate
+          - -framework
+          - Security
+    dependencies:
+      - target: MacOSMetalProbeExtXPC
+        embed: true
