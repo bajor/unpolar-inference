@@ -77,7 +77,8 @@ package enum ManifestReleaseChecker {
         case .earlyOutcome(let outcome):
             return outcome
         case .admitted(let context):
-            return formatAdmittedOutcome(context: context, deviceChecksByProfile: [:])
+            return ManifestReportFormatter.admittedOutcome(
+                context: context, deviceChecksByProfile: [:])
         }
     }
 
@@ -97,28 +98,6 @@ package enum ManifestReleaseChecker {
             )
         }
         return evaluateManifest(options: options, package: package)
-    }
-
-    package static func formatAdmittedOutcome(
-        context: StaticManifestCheckContext,
-        deviceChecksByProfile: [ModelProfileKind: CanonicalJSONValue]
-    ) -> ManifestCheckOutcome {
-        ManifestReportFormatter.admittedOutcome(
-            context: context,
-            deviceChecksByProfile: deviceChecksByProfile
-        )
-    }
-
-    package static func formatRuntimeFailureOutcome(
-        context: StaticManifestCheckContext,
-        failures: [String],
-        deviceChecksByProfile: [ModelProfileKind: CanonicalJSONValue]
-    ) -> ManifestCheckOutcome {
-        ManifestReportFormatter.runtimeFailureOutcome(
-            context: context,
-            failures: failures,
-            deviceChecksByProfile: deviceChecksByProfile
-        )
     }
 }
 
@@ -358,8 +337,8 @@ extension ManifestReleaseChecker {
     }
 }
 
-private enum ManifestReportFormatter {
-    static func refusalOutcome(
+package enum ManifestReportFormatter {
+    package static func refusalOutcome(
         contractVersion: Int,
         releaseID: String,
         reasons: [ArtifactRefusalReason],
@@ -377,7 +356,7 @@ private enum ManifestReportFormatter {
         return ManifestCheckOutcome(exitCode: 1, stdout: nil, stderr: stderr)
     }
 
-    static func admittedOutcome(
+    package static func admittedOutcome(
         context: StaticManifestCheckContext,
         deviceChecksByProfile: [ModelProfileKind: CanonicalJSONValue]
     ) -> ManifestCheckOutcome {
@@ -399,7 +378,7 @@ private enum ManifestReportFormatter {
         return ManifestCheckOutcome(exitCode: 0, stdout: report, stderr: nil)
     }
 
-    static func runtimeFailureOutcome(
+    package static func runtimeFailureOutcome(
         context: StaticManifestCheckContext,
         failures: [String],
         deviceChecksByProfile: [ModelProfileKind: CanonicalJSONValue]

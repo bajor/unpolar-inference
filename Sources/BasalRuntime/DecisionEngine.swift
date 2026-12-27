@@ -4,24 +4,22 @@ import Foundation
 import LlamaRuntime
 
 /// Typed single-sequence decode step passed across `LlamaContextSession` (`PERF-08`, `072`).
+/// Carries exactly one `seqID`, making multi-sequence `llama_decode` unconstructable at the type level.
 public struct LlamaDecodeStep: Equatable, Hashable, Sendable {
     public let tokens: [Int32]
     public let startPosition: Int32
     public let seqID: Int32
-    public let sequenceCountPerToken: Int
     public let requestLogitsOnLastToken: Bool
 
     public init(
         tokens: [Int32],
         startPosition: Int32,
         seqID: Int32,
-        sequenceCountPerToken: Int = 1,
         requestLogitsOnLastToken: Bool
     ) {
         self.tokens = tokens
         self.startPosition = startPosition
         self.seqID = seqID
-        self.sequenceCountPerToken = sequenceCountPerToken
         self.requestLogitsOnLastToken = requestLogitsOnLastToken
     }
 }
@@ -34,7 +32,6 @@ public protocol LlamaContextSession: AnyObject, Sendable {
     var supportsSequenceCopy: Bool { get }
     func tokenize(_ text: String, normalizeNFC: Bool) throws(BasalRuntimeError) -> [Int32]
     func clearMemory() throws(BasalRuntimeError)
-    func removeSequence(_ seqID: Int32) throws(BasalRuntimeError)
     func copySequence(from sourceSeqID: Int32, to destSeqID: Int32) -> Bool
     func decode(_ step: LlamaDecodeStep) throws(BasalRuntimeError)
     func readLogits(for tokenIDs: [Int32]) throws(BasalRuntimeError) -> [Float]
@@ -235,13 +232,6 @@ final class LiveLlamaContextSession: LlamaContextSession, @unchecked Sendable {
         llama_memory_clear(mem, true)
     }
 
-    func removeSequence(_ seqID: Int32) throws(BasalRuntimeError) {
-        guard let ctx = contextPointer, let mem = llama_get_memory(ctx) else {
-            throw .runtimeUnloaded
-        }
-        _ = llama_memory_seq_rm(mem, seqID, -1, -1)
-    }
-
     func copySequence(from sourceSeqID: Int32, to destSeqID: Int32) -> Bool {
         guard supportsSequenceCopy,
             let ctx = contextPointer,
@@ -257,9 +247,6 @@ final class LiveLlamaContextSession: LlamaContextSession, @unchecked Sendable {
     func decode(_ step: LlamaDecodeStep) throws(BasalRuntimeError) {
         guard let ctx = contextPointer else {
             throw .runtimeUnloaded
-        }
-        guard step.sequenceCountPerToken == 1 else {
-            throw .decodeFailed(code: -1)
         }
         let count = step.tokens.count
         var batch = llama_batch_init(Int32(count), 0, 1)

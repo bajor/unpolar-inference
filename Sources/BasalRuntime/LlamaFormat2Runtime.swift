@@ -10,7 +10,6 @@ public struct Format2EvaluationResult: Equatable, Sendable {
     public let longestPromptTokens: Int
     public let reusedStatePrefixTokens: Int
     public let stateWasCapped: Bool
-    public let resolvedLanguage: Format2Language
 }
 
 /// Internal lock-guarded snapshot of one loaded model and its context session.
@@ -55,10 +54,6 @@ final class LoadedBasalState {
         try contextSession.tokenize(text, normalizeNFC: modelDirectory.requiresNFCBeforeTokenize)
     }
 
-    func prefillSharedPrefix(tokens: [Int32]) throws(BasalRuntimeError) {
-        try decodeSingleSequence(tokens: tokens, requestLogitsAtEnd: false)
-    }
-
     func decodeSuffixFromSharedPrefix(
         prefixCount: Int,
         suffixTokens: [Int32],
@@ -74,17 +69,7 @@ final class LoadedBasalState {
             batchLimit: settings.nBatch,
             requestLogitsAtEnd: true
         )
-        for chunk in chunks {
-            try contextSession.decode(
-                LlamaDecodeStep(
-                    tokens: chunk.tokens,
-                    startPosition: chunk.startPosition,
-                    seqID: chunk.seqID,
-                    sequenceCountPerToken: 1,
-                    requestLogitsOnLastToken: chunk.requestLogitsOnLastToken
-                )
-            )
-        }
+        try decode(chunks: chunks)
         return try readCodeLogits(optionCount: optionCount)
     }
 
@@ -133,7 +118,7 @@ final class LoadedBasalState {
         }
     }
 
-    private func decodeSingleSequence(
+    func decodeSingleSequence(
         tokens: [Int32],
         requestLogitsAtEnd: Bool
     ) throws(BasalRuntimeError) {
@@ -143,13 +128,16 @@ final class LoadedBasalState {
             batchLimit: settings.nBatch,
             requestLogitsAtEnd: requestLogitsAtEnd
         )
+        try decode(chunks: chunks)
+    }
+
+    private func decode(chunks: [Format2PrefillChunk]) throws(BasalRuntimeError) {
         for chunk in chunks {
             try contextSession.decode(
                 LlamaDecodeStep(
                     tokens: chunk.tokens,
                     startPosition: chunk.startPosition,
                     seqID: chunk.seqID,
-                    sequenceCountPerToken: 1,
                     requestLogitsOnLastToken: chunk.requestLogitsOnLastToken
                 )
             )
@@ -227,7 +215,7 @@ public final class BasalStateSession: DecisionStateSession {
             let result = try ask(question: format2Question, orders: 1)
             let provenance = ObservationProvenance(
                 modelTuple: modelTuple,
-                language: result.resolvedLanguage == .polish ? .polish : .english,
+                language: detected == .polish ? .polish : .english,
                 stateReuseUsed: result.reusedStatePrefixTokens > 0,
                 stateWasCapped: result.stateWasCapped,
                 reusedStatePrefixTokens: result.reusedStatePrefixTokens
@@ -299,8 +287,7 @@ public final class BasalStateSession: DecisionStateSession {
             inputTokenCount: totalTokens,
             longestPromptTokens: longestPrompt,
             reusedStatePrefixTokens: reusedPrefixCount,
-            stateWasCapped: cappedState.wasCapped,
-            resolvedLanguage: question.language
+            stateWasCapped: cappedState.wasCapped
         )
     }
 
@@ -404,7 +391,7 @@ public final class BasalStateSession: DecisionStateSession {
             activePrefixTokens = []
             return
         }
-        try activeState.prefillSharedPrefix(tokens: prefixTokens)
+        try activeState.decodeSingleSequence(tokens: prefixTokens, requestLogitsAtEnd: false)
         activePrefixLanguage = language
         activePrefixTokens = prefixTokens
     }
@@ -452,10 +439,6 @@ public final class BasalRuntime: DecisionEngine, Format2Tokenizer, @unchecked Se
         withLock { loadedState?.renderer }
     }
 
-    public var loadedModelTuple: ModelTuple? {
-        withLock { loadedState?.modelTuple }
-    }
-
     public var optionCodeTokenIDs: [Int32] {
         withLock { loadedState?.optionCodeTokenIDs ?? [] }
     }
@@ -501,7 +484,7 @@ public final class BasalRuntime: DecisionEngine, Format2Tokenizer, @unchecked Se
     public func load(_ request: PreparedModelLoadRequest) throws(DecisionEngineError) {
         let settings = try Self.validateLoadRequest(request)
         try withLock { () throws(DecisionEngineError) in
-            do {
+            do throws(BasalRuntimeError) {
                 try loadLocked(
                     modelTuple: request.modelTuple,
                     modelDirectory: request.modelDirectory,
@@ -509,13 +492,11 @@ public final class BasalRuntime: DecisionEngine, Format2Tokenizer, @unchecked Se
                     placementProbe: request.placementProbe,
                     deadline: request.deadline
                 )
-            } catch let error as BasalRuntimeError {
+            } catch {
                 if case .loadError(let loadErr) = error {
                     throw .loadError(loadErr)
                 }
                 throw .runtimeError(error)
-            } catch {
-                throw .runtimeError(.tokenizationFailed(error.localizedDescription))
             }
         }
     }
