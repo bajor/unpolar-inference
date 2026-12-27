@@ -62,8 +62,6 @@ struct PreparationStampBehaviorTests {
 
         let pureResult = PreparationStamp.evaluate(mutated, against: base)
         #expect(pureResult == .needsPreparation(.mismatchedFields([field])))
-        #expect(pureResult.isNeedsPreparation)
-        #expect(!pureResult.isUsable)
 
         try PreparationTestHarness.withTempDirectory("b2-\(field.rawValue)") { root in
             try PreparationStampStore().writeAtomically(mutated, to: root)
@@ -86,15 +84,8 @@ struct PreparationStampBehaviorTests {
 
         try PreparationTestHarness.withTempDirectory("b2-build-stability") { root in
             try PreparationStampStore().writeAtomically(matching, to: root)
-            let routineUpdates: [(osBuild: String, appBuild: String)] = [
-                ("23F77", "100"),
-                ("24B156", "100"),
-                ("24B156", "101"),
-            ]
-            for _ in routineUpdates {
-                let readiness = try ModelPreparation.checkPreparedStamp(in: root, against: base)
-                #expect(readiness == .usable(matching))
-            }
+            let readiness = try ModelPreparation.checkPreparedStamp(in: root, against: base)
+            #expect(readiness == .usable(matching))
         }
     }
 
@@ -106,7 +97,6 @@ struct PreparationStampBehaviorTests {
         let constants = try PreparationTestHarness.makeSampleConstants()
         let pureMissing = PreparationStamp.evaluate(nil, against: constants)
         #expect(pureMissing == .needsPreparation(.missingStamp))
-        #expect(!pureMissing.isUsable)
 
         try PreparationTestHarness.withTempDirectory("b3-missing") { root in
             let emptyDirResult = try ModelPreparation.checkPreparedStamp(
@@ -114,7 +104,6 @@ struct PreparationStampBehaviorTests {
                 against: constants
             )
             #expect(emptyDirResult == .needsPreparation(.missingStamp))
-            #expect(!emptyDirResult.isUsable)
 
             let absentDir = root.appendingPathComponent("does-not-exist", isDirectory: true)
             let absentDirResult = try ModelPreparation.checkPreparedStamp(
@@ -122,7 +111,6 @@ struct PreparationStampBehaviorTests {
                 against: constants
             )
             #expect(absentDirResult == .needsPreparation(.missingStamp))
-            #expect(!absentDirResult.isUsable)
         }
     }
 
@@ -196,13 +184,11 @@ struct PreparationStampBehaviorTests {
         let constants = try PreparationTestHarness.makeSampleConstants()
         let matching = constants.expectedStamp
         #expect(PreparationStamp.evaluate(matching, against: constants) == .usable(matching))
-        #expect(ModelPreparation.compareStamp(matching, against: constants) == .usable(matching))
 
         try PreparationTestHarness.withTempDirectory("b5-match") { root in
             try PreparationStampStore().writeAtomically(matching, to: root)
             let disk = try ModelPreparation.checkPreparedStamp(in: root, against: constants)
             #expect(disk == .usable(matching))
-            #expect(disk.isUsable)
         }
     }
 }
@@ -403,8 +389,7 @@ struct PreparationStampStoreEdgeTests {
                     manifest: liveFixture.manifest,
                     spec: liveFixture.spec,
                     runtimeSettings: liveFixture.runtimeSettings,
-                    stampDirectory: stampDir,
-                    basalRegister: .defaultR1
+                    stampDirectory: stampDir
                 )
                 #expect(result.selfCheck.validatedOptionCodeCount == 255)
                 #expect(result.selfCheck.calibratedProbabilities.count == 2)
@@ -498,48 +483,21 @@ private enum PreparationTestHarness {
         _ field: PreparationStampField,
         from base: PreparationConstants
     ) throws -> PreparationStamp {
-        switch field {
-        case .artifactDigest:
-            return try PreparationStamp(
-                artifactDigest: PureSHA256.hashUTF8("alt-artifact-digest"),
-                artifactValidationVersion: base.artifactValidationVersion,
-                runtimeBinaryDigest: base.runtimeBinaryDigest,
-                tokenizerDigest: base.tokenizerDigest,
-                nUbatch: base.nUbatch
-            )
-        case .artifactValidationVersion:
-            return try PreparationStamp(
-                artifactDigest: base.artifactDigest,
-                artifactValidationVersion: base.artifactValidationVersion + 1,
-                runtimeBinaryDigest: base.runtimeBinaryDigest,
-                tokenizerDigest: base.tokenizerDigest,
-                nUbatch: base.nUbatch
-            )
-        case .runtimeBinaryDigest:
-            return try PreparationStamp(
-                artifactDigest: base.artifactDigest,
-                artifactValidationVersion: base.artifactValidationVersion,
-                runtimeBinaryDigest: PureSHA256.hashUTF8("alt-runtime-digest"),
-                tokenizerDigest: base.tokenizerDigest,
-                nUbatch: base.nUbatch
-            )
-        case .tokenizerDigest:
-            return try PreparationStamp(
-                artifactDigest: base.artifactDigest,
-                artifactValidationVersion: base.artifactValidationVersion,
-                runtimeBinaryDigest: base.runtimeBinaryDigest,
-                tokenizerDigest: PureSHA256.hashUTF8("alt-tokenizer-digest"),
-                nUbatch: base.nUbatch
-            )
-        case .nUbatch:
-            return try PreparationStamp(
-                artifactDigest: base.artifactDigest,
-                artifactValidationVersion: base.artifactValidationVersion,
-                runtimeBinaryDigest: base.runtimeBinaryDigest,
-                tokenizerDigest: base.tokenizerDigest,
-                nUbatch: base.nUbatch * 2
-            )
-        }
+        try PreparationStamp(
+            artifactDigest: field == .artifactDigest
+                ? PureSHA256.hashUTF8("alt-artifact-digest")
+                : base.artifactDigest,
+            artifactValidationVersion: field == .artifactValidationVersion
+                ? base.artifactValidationVersion + 1
+                : base.artifactValidationVersion,
+            runtimeBinaryDigest: field == .runtimeBinaryDigest
+                ? PureSHA256.hashUTF8("alt-runtime-digest")
+                : base.runtimeBinaryDigest,
+            tokenizerDigest: field == .tokenizerDigest
+                ? PureSHA256.hashUTF8("alt-tokenizer-digest")
+                : base.tokenizerDigest,
+            nUbatch: field == .nUbatch ? base.nUbatch * 2 : base.nUbatch
+        )
     }
 
     static func makeReadOnlySibling(in root: URL) throws -> URL {

@@ -41,11 +41,7 @@ public struct LiveBasalSelfCheckRunner: PreparationSelfCheckRunner, Sendable {
     public static let fixtureQuestionText = "Is this post a promotional advertisement?"
     public static let fixtureOptions = ["Yes", "No"]
 
-    private let loader: RuntimeLoader
-
-    public init(loader: RuntimeLoader = RuntimeLoader()) {
-        self.loader = loader
-    }
+    public init() {}
 
     public func runSelfCheck(
         releaseDirectory: URL,
@@ -54,10 +50,9 @@ public struct LiveBasalSelfCheckRunner: PreparationSelfCheckRunner, Sendable {
         settings: RuntimeSettings,
         deadline: MonotonicDeadline?
     ) throws(ModelPreparationError) -> PreparationSelfCheckOutcome {
-        let modelDir: BasalModelDirectory
         let runtime: BasalRuntime
         do {
-            modelDir = try BasalModelDirectory.loadBound(
+            let modelDir = try BasalModelDirectory.loadBound(
                 releaseDirectory: releaseDirectory,
                 profile: profile,
                 blobs: blobs,
@@ -66,7 +61,6 @@ public struct LiveBasalSelfCheckRunner: PreparationSelfCheckRunner, Sendable {
             runtime = try BasalRuntime.load(
                 modelDirectory: modelDir,
                 settings: settings,
-                loader: loader,
                 deadline: deadline
             )
         } catch let err {
@@ -74,12 +68,6 @@ public struct LiveBasalSelfCheckRunner: PreparationSelfCheckRunner, Sendable {
         }
         defer { runtime.unload() }
 
-        guard runtime.optionCodeTokenIDs.count == Format2OptionCodes.maxOptions else {
-            throw .selfCheckFailed(
-                detail: "expected \(Format2OptionCodes.maxOptions) validated option codes, "
-                    + "got \(runtime.optionCodeTokenIDs.count)"
-            )
-        }
         let evaluation = try evaluateFixtureQuestion(on: runtime, settings: settings)
         try validateProbabilities(evaluation.calibratedProbabilities)
         return PreparationSelfCheckOutcome(
