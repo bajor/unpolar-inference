@@ -192,7 +192,7 @@ struct TokenizerBindingBehaviorTests {
             expectedSHA256: manifestInfo.sha256,
             expectedBytes: manifestInfo.bytes
         )
-        let tableData = tokenizer.serializeCompactTable()
+        let tableData = try tokenizer.serializeCompactTable()
         let tableBinding = TokenizerDigestBinding(
             path: "fixture.utok",
             bytes: UInt64(tableData.count),

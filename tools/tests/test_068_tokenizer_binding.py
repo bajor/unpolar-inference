@@ -132,6 +132,29 @@ class Tok01ParityTests(unittest.TestCase):
                 f"Expected shipped tokenizer digest mismatch, got: {errors}",
             )
 
+    def test_require_shipped_3way_fails_loudly_and_scope_label_reports_skipped_legs(self) -> None:
+        """@task-068 B1 partial runs never report full and --require-shipped-3way fails loudly."""
+        from lib.tok01_parity import check_tokenizer_parity, describe_parity_scope
+
+        partial_label = describe_parity_scope(decisions_bin=Path("/tmp/decisions"))
+        self.assertNotIn("full", partial_label)
+        self.assertIn("shipped-pico=SKIPPED", partial_label)
+        self.assertIn("llama-tokenize=SKIPPED", partial_label)
+
+        full_label = describe_parity_scope(
+            model_dir=Path("/tmp/pico"),
+            decisions_bin=Path("/tmp/decisions"),
+            decisions_reference_bin=Path("/tmp/decisions-reference"),
+        )
+        self.assertIn("full-3way-shipped+fixture", full_label)
+        self.assertNotIn("SKIPPED", full_label)
+
+        errors = check_tokenizer_parity(REPO_ROOT, require_shipped_3way=True)
+        self.assertTrue(
+            any("--require-shipped-3way" in err and "--model-dir" in err for err in errors),
+            f"Expected --require-shipped-3way refusal, got: {errors}",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

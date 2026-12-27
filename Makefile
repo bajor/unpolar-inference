@@ -7,7 +7,7 @@ SKILLS_SOURCE ?=
 PERF_REPO ?= $(UNPOLAR_PERFORMANCE_REPO)
 REPORT_COMMIT ?= HEAD
 
-.PHONY: help install-hooks skills-sync check-skills gen-arch-diagram check-arch-diagram check-perf-reports check-contract-version check-runtime-build check-tokenizer-parity check-fast-portable check-fast-staged check-hygiene check-format-swift check-lint-swift check-fast check-swift check test
+.PHONY: help install-hooks skills-sync check-skills gen-arch-diagram check-arch-diagram check-perf-reports check-contract-version check-runtime-build check-tokenizer-parity check-tokenizer-parity-3way check-fast-portable check-fast-staged check-hygiene check-format-swift check-lint-swift check-fast check-swift check test
 
 help:
 	@echo "Targets: install-hooks, skills-sync REF=<commit>, check-skills, gen-arch-diagram, check-arch-diagram, check-perf-reports, check-contract-version, check-tokenizer-parity, check-fast, check-fast-portable, check-swift, check, test"
@@ -75,14 +75,14 @@ check-contract-version:
 check-runtime-build:
 	@$(PYTHON) tools/inference check-runtime-build --require-binaries
 
-# TOK-01 full Hugging Face Python + Swift BPE (+ llama_tokenize when MODEL_DIR/UNPOLAR_PICO_DIR set).
+# TOK-01 Hugging Face Python + Swift BPE (+ mandatory 3-way llama_tokenize when MODEL_DIR/UNPOLAR_PICO_DIR set).
 check-tokenizer-parity:
 	@set -eu; \
 	bin_dir="$$(env -u BASE_SHA -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u STAGED swift build --disable-keychain --show-bin-path)"; \
 	set -- --decisions-bin "$$bin_dir/decisions"; \
 	model_dir="$${MODEL_DIR:-$${UNPOLAR_PICO_DIR:-}}"; \
 	if [ -n "$$model_dir" ]; then \
-		set -- "$$@" --model-dir "$$model_dir" --decisions-reference-bin "$$bin_dir/decisions-reference"; \
+		set -- "$$@" --model-dir "$$model_dir" --decisions-reference-bin "$$bin_dir/decisions-reference" --require-shipped-3way; \
 	fi; \
 	if [ -n "$${TOK01_PYTHON:-}" ]; then \
 		"$$TOK01_PYTHON" tools/inference check-tokenizer-parity "$$@"; \
@@ -94,6 +94,16 @@ check-tokenizer-parity:
 		echo "TOK-01: install tools/requirements-tok01.txt or set TOK01_PYTHON for HF parity" >&2; \
 		exit 1; \
 	fi
+
+# Strict 3-way TOK-01 gate requiring MODEL_DIR/UNPOLAR_PICO_DIR (fails loudly if unset).
+check-tokenizer-parity-3way:
+	@set -eu; \
+	model_dir="$${MODEL_DIR:-$${UNPOLAR_PICO_DIR:-}}"; \
+	if [ -z "$$model_dir" ]; then \
+		echo "TOK-01: check-tokenizer-parity-3way requires MODEL_DIR or UNPOLAR_PICO_DIR" >&2; \
+		exit 1; \
+	fi; \
+	MODEL_DIR="$$model_dir" $(MAKE) check-tokenizer-parity
 
 check-fast-portable:
 	@if [ -n "$(BASE_SHA)" ]; then \

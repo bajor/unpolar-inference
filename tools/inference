@@ -28,7 +28,7 @@ from lib.runtime_checks import (
 )
 from lib.skills_lock import check_skills, sync_skills
 from lib.source_checks import check_lint_and_size, check_purity, run_diff_swift_tool
-from lib.tok01_parity import check_tokenizer_parity, write_tok01_parity_fixtures
+from lib.tok01_parity import check_tokenizer_parity, describe_parity_scope, write_tok01_parity_fixtures
 
 
 def _print_result(name: str, errors: list[str]) -> int:
@@ -137,6 +137,7 @@ def _build_parser() -> argparse.ArgumentParser:
     tok_cmd.add_argument("--decisions-bin", type=Path, default=None)
     tok_cmd.add_argument("--decisions-reference-bin", type=Path, default=None)
     tok_cmd.add_argument("--corpus-only", action="store_true")
+    tok_cmd.add_argument("--require-shipped-3way", action="store_true")
     tok_cmd.add_argument("--generate", action="store_true")
 
     return parser
@@ -323,7 +324,12 @@ def main(argv: list[str] | None = None) -> int:
                 f"(fixture sha256={summary['fixture_sha256'][:12]}...)"
             )
             return 0
-        label = "check-tokenizer-parity (corpus-only)" if args.corpus_only else "check-tokenizer-parity (full)"
+        label = describe_parity_scope(
+            model_dir=args.model_dir,
+            decisions_bin=args.decisions_bin,
+            decisions_reference_bin=args.decisions_reference_bin,
+            corpus_only=args.corpus_only,
+        )
         return _print_result(
             label,
             check_tokenizer_parity(
@@ -332,6 +338,7 @@ def main(argv: list[str] | None = None) -> int:
                 decisions_bin=args.decisions_bin,
                 decisions_reference_bin=args.decisions_reference_bin,
                 corpus_only=args.corpus_only,
+                require_shipped_3way=args.require_shipped_3way,
             ),
         )
     return 1

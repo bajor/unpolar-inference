@@ -320,7 +320,16 @@ def _validate_corpus_and_manifest(
         )
 
     present_classes = {r.get("fixture_class") for r in rows}
-    present_classes.add("dec01-golden")
+    golden_rows = [
+        json.loads(line)
+        for line in golden_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    golden_prompt_count = sum(
+        len(g.get("prompts", [])) for g in golden_rows if isinstance(g.get("prompts"), list)
+    )
+    if golden_prompt_count > 0:
+        present_classes.add("dec01-golden")
     missing_classes = sorted(REQUIRED_FIXTURE_CLASSES - present_classes)
     if missing_classes:
         errors.append(
@@ -350,6 +359,41 @@ def _validate_corpus_and_manifest(
     return manifest, rows, errors
 
 
+def describe_parity_scope(
+    *,
+    model_dir: Path | None = None,
+    decisions_bin: Path | None = None,
+    decisions_reference_bin: Path | None = None,
+    corpus_only: bool = False,
+) -> str:
+    """Return an honest label naming executed and skipped TOK-01 legs (never claims full when legs skip)."""
+    if corpus_only:
+        return (
+            "check-tokenizer-parity (corpus-only; "
+            "hf=SKIPPED, swift=SKIPPED, shipped-pico=SKIPPED, llama-tokenize=SKIPPED)"
+        )
+    if model_dir is not None and decisions_bin is not None and decisions_reference_bin is not None:
+        return "check-tokenizer-parity (full-3way-shipped+fixture: hf+swift+llama_tokenize)"
+    executed = ["fixture-hf"]
+    skipped: list[str] = []
+    if decisions_bin is not None:
+        executed.append("fixture-swift")
+    else:
+        skipped.append("swift=SKIPPED(no --decisions-bin)")
+    if model_dir is not None:
+        executed.append("shipped-pico-hf")
+        if decisions_bin is not None:
+            executed.append("shipped-pico-swift")
+        if decisions_reference_bin is not None:
+            executed.append("llama-tokenize")
+        else:
+            skipped.append("llama-tokenize=SKIPPED(no --decisions-reference-bin)")
+    else:
+        skipped.append("shipped-pico=SKIPPED(no MODEL_DIR)")
+        skipped.append("llama-tokenize=SKIPPED(no MODEL_DIR)")
+    return f"check-tokenizer-parity ({'+'.join(executed)}; {', '.join(skipped)})"
+
+
 def check_tokenizer_parity(
     repo_root: Path,
     *,
@@ -357,8 +401,25 @@ def check_tokenizer_parity(
     decisions_bin: Path | None = None,
     decisions_reference_bin: Path | None = None,
     corpus_only: bool = False,
+    require_shipped_3way: bool = False,
 ) -> list[str]:
     """Run TOK-01 parity verification. Fails closed if HF 'tokenizers' is absent unless corpus_only."""
+    if require_shipped_3way:
+        missing: list[str] = []
+        if corpus_only:
+            missing.append("incompatible --corpus-only")
+        if model_dir is None:
+            missing.append("--model-dir")
+        if decisions_bin is None:
+            missing.append("--decisions-bin")
+        if decisions_reference_bin is None:
+            missing.append("--decisions-reference-bin")
+        if missing:
+            return [
+                "TOK-01 (--require-shipped-3way): refusing partial run; missing "
+                + ", ".join(missing)
+            ]
+
     manifest, rows, errors = _validate_corpus_and_manifest(repo_root)
     if errors or manifest is None:
         return errors

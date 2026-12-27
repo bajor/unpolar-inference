@@ -193,6 +193,7 @@
                 let modelDir = try BasalModelDirectory.load(
                     directoryPath: modelDirPath,
                     explicitGGUFPath: options.ggufPath,
+                    tokenizerBindingPolicy: .unboundHarness,
                     calibrationMode: options.calibrationMode
                 )
                 let settings = try resolveRuntimeSettings(options: options)
