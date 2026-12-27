@@ -9,20 +9,18 @@
     final class BasalServeHandler: LoopbackDecisionHandler, @unchecked Sendable {
         private let runtime: BasalRuntime
         private let orders: Int
-        private let modeLabel: String
 
-        init(runtime: BasalRuntime, orders: Int, modeLabel: String = "llamacpp-metal") {
+        init(runtime: BasalRuntime, orders: Int) {
             self.runtime = runtime
             self.orders = orders
-            self.modeLabel = modeLabel
         }
 
         func handleModels() -> LoopbackHTTPResponse {
             let (primTemps, bucketTemps) = runtime.calibration.modelsJSONTemperatures()
             let entry = OrderedJSONValue.object([
                 ("name", .string(runtime.modelDirectory.modelName)),
-                ("mode", .string(modeLabel)),
-                ("prompt_format", .int(Int64(runtime.modelDirectory.promptFormat))),
+                ("mode", .string("llamacpp-metal")),
+                ("prompt_format", .int(Int64(BasalDirectoryDescriptor.requiredPromptFormat))),
                 ("orders", .int(Int64(orders))),
                 ("context", .int(Int64(runtime.settings.nCtx))),
                 ("temperature_per_prim", primTemps),
@@ -71,9 +69,7 @@
                         let res = try session.ask(question: question, orders: orders)
                         answers.append((question.name, res.answer.toOrderedJSON()))
                         totalInputTokens += res.inputTokenCount
-                        if res.longestPromptTokens > longestPrompt {
-                            longestPrompt = res.longestPromptTokens
-                        }
+                        longestPrompt = max(longestPrompt, res.longestPromptTokens)
                     }
                     return (answers, totalInputTokens, longestPrompt)
                 }
@@ -286,21 +282,13 @@
                 }
                 guard idx + 1 < args.count else { return nil }
                 let value = args[idx + 1]
-                guard applyFlag(flag, value: value, to: &opts) else { return nil }
+                guard
+                    applyStringFlag(flag, value: value, to: &opts)
+                        || applyNumericFlag(flag, value: value, to: &opts)
+                else { return nil }
                 idx += 2
             }
             return opts
-        }
-
-        private static func applyFlag(
-            _ flag: String,
-            value: String,
-            to opts: inout Options
-        ) -> Bool {
-            if applyStringFlag(flag, value: value, to: &opts) {
-                return true
-            }
-            return applyNumericFlag(flag, value: value, to: &opts)
         }
 
         private static func applyStringFlag(

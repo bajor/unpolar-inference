@@ -67,10 +67,6 @@ public struct Format2OptionBucket: Equatable, Hashable, Sendable {
     public func contains(optionCount: Int) -> Bool {
         optionCount >= low && optionCount <= high
     }
-
-    public var keyString: String {
-        "\(low)-\(high)"
-    }
 }
 
 /// Pure float32 readout math: softmax over option-code logits, order averaging, temperature scaling.
@@ -95,9 +91,6 @@ public enum Format2Readout: Sendable {
             let expVal = expf(codeLogits[idx] - maxVal)
             exps[idx] = expVal
             sum += expVal
-        }
-        guard sum.isFinite && sum > 0 else {
-            throw .nonFiniteLogits
         }
         return exps.map { $0 / sum }
     }
@@ -145,29 +138,13 @@ public enum Format2Readout: Sendable {
 
 /// Validated format-2 calibration file (`FORMAT2.md` §7).
 public struct Format2Calibration: Equatable, Hashable, Sendable {
-    public let promptFormat: Int
-    public let orders: Int?
     public let temperaturePerPrim: [Format2QuestionKind: Float]
     public let temperaturePerBucket: [Format2QuestionKind: [Format2OptionBucket]]
 
     public static let uncalibrated = Format2Calibration(
-        promptFormat: 2,
-        orders: nil,
         temperaturePerPrim: [:],
         temperaturePerBucket: [:]
     )
-
-    public init(
-        promptFormat: Int = 2,
-        orders: Int? = nil,
-        temperaturePerPrim: [Format2QuestionKind: Float],
-        temperaturePerBucket: [Format2QuestionKind: [Format2OptionBucket]] = [:]
-    ) {
-        self.promptFormat = promptFormat
-        self.orders = orders
-        self.temperaturePerPrim = temperaturePerPrim
-        self.temperaturePerBucket = temperaturePerBucket
-    }
 
     /// Parses and validates `CALIBRATION.json` / `CALIBRATION.gguf.json` (`FORMAT2.md` §7.1–7.2).
     public static func parse(
@@ -183,7 +160,6 @@ public struct Format2Calibration: Equatable, Hashable, Sendable {
         guard case .object = root else {
             throw .invalidJSON("calibration root must be a JSON object")
         }
-        let promptFormat: Int
         if let rawPrompt = root.field("prompt"), rawPrompt != .null {
             guard let parsedPrompt = rawPrompt.intValue else {
                 throw .invalidJSON("'prompt' must be an integer")
@@ -191,19 +167,10 @@ public struct Format2Calibration: Equatable, Hashable, Sendable {
             guard parsedPrompt == expectedPromptFormat else {
                 throw .wrongPromptFormat(expected: expectedPromptFormat, actual: parsedPrompt)
             }
-            promptFormat = parsedPrompt
-        } else {
-            promptFormat = expectedPromptFormat
         }
-
-        let orders =
-            root.field("orders")?.intValue
-            ?? root.field("fitted_on")?.field("orders")?.intValue
         let perPrim = try parsePerPrim(root.field("temperature_per_prim"))
         let perBucket = try parsePerBucket(root.field("temperature_per_bucket"))
         return Format2Calibration(
-            promptFormat: promptFormat,
-            orders: orders,
             temperaturePerPrim: perPrim,
             temperaturePerBucket: perBucket
         )
@@ -235,7 +202,9 @@ public struct Format2Calibration: Equatable, Hashable, Sendable {
         }
         let bucketEntries: [(String, OrderedJSONValue)] = Format2QuestionKind.allCases.compactMap {
             guard let list = temperaturePerBucket[$0], !list.isEmpty else { return nil }
-            let inner = list.map { ($0.keyString, OrderedJSONValue.double(Double($0.temperature))) }
+            let inner = list.map {
+                ("\($0.low)-\($0.high)", OrderedJSONValue.double(Double($0.temperature)))
+            }
             return ($0.rawValue, .object(inner))
         }
         return (.object(primEntries), .object(bucketEntries))
@@ -326,22 +295,15 @@ public enum Format2Answer: Equatable, Sendable {
             .score(let expB, let legB, let mapB, let confB)
         ):
             return expA == expB && confA == confB
-                && stringPairsEqual(legA, legB) && pairsEqual(mapA, mapB)
+                && pairsEqual(legA, legB) && pairsEqual(mapA, mapB)
         default:
             return false
         }
     }
 
-    private static func pairsEqual(
-        _ lhs: [(String, Float)],
-        _ rhs: [(String, Float)]
-    ) -> Bool {
-        lhs.count == rhs.count && zip(lhs, rhs).allSatisfy { $0.0 == $1.0 && $0.1 == $1.1 }
-    }
-
-    private static func stringPairsEqual(
-        _ lhs: [(String, String)],
-        _ rhs: [(String, String)]
+    private static func pairsEqual<Value: Equatable>(
+        _ lhs: [(String, Value)],
+        _ rhs: [(String, Value)]
     ) -> Bool {
         lhs.count == rhs.count && zip(lhs, rhs).allSatisfy { $0.0 == $1.0 && $0.1 == $1.1 }
     }
@@ -365,8 +327,7 @@ public enum Format2Answer: Equatable, Sendable {
         question: Format2Question,
         calibratedProbabilities: [Float]
     ) throws(Format2CalibrationError) -> Format2Answer {
-        guard calibratedProbabilities.count == question.keys.count, !calibratedProbabilities.isEmpty
-        else {
+        guard calibratedProbabilities.count == question.keys.count else {
             throw .emptyLogits
         }
         let pairs = Array(zip(question.keys, calibratedProbabilities))

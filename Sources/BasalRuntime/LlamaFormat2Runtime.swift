@@ -5,19 +5,11 @@ import LlamaRuntime
 /// Evaluation metrics returned alongside a `Format2Answer`.
 public struct Format2EvaluationResult: Equatable, Sendable {
     public let answer: Format2Answer
-    public let rawProbabilities: [Float]
     public let calibratedProbabilities: [Float]
     public let inputTokenCount: Int
     public let longestPromptTokens: Int
     public let reusedStatePrefixTokens: Int
     public let stateWasCapped: Bool
-}
-
-struct Format2EvaluationMetrics {
-    let inputTokens: Int
-    let longestPromptTokens: Int
-    let reusedPrefixTokens: Int
-    let stateWasCapped: Bool
 }
 
 /// Scoped single-item state session reusing the tokenized state prefix across questions (`30.2`, `067`, `072`).
@@ -64,23 +56,24 @@ public final class BasalStateSession {
                 )
             }
             totalTokens += fullTokens.count
-            if fullTokens.count > longestPrompt { longestPrompt = fullTokens.count }
+            longestPrompt = max(longestPrompt, fullTokens.count)
 
             let (rawProbs, reused) = try evaluatePrompt(rendered: rendered, fullTokens: fullTokens)
             orderProbs.append(rawProbs)
             reusedPrefixCount = max(reusedPrefixCount, reused)
         }
 
-        let metrics = Format2EvaluationMetrics(
-            inputTokens: totalTokens,
-            longestPromptTokens: longestPrompt,
-            reusedPrefixTokens: reusedPrefixCount,
-            stateWasCapped: cappedState.wasCapped
-        )
-        return try runtime.finishAnswer(
+        let (answer, calibrated) = try runtime.finishAnswer(
             question: question,
-            orderProbabilities: orderProbs,
-            metrics: metrics
+            orderProbabilities: orderProbs
+        )
+        return Format2EvaluationResult(
+            answer: answer,
+            calibratedProbabilities: calibrated,
+            inputTokenCount: totalTokens,
+            longestPromptTokens: longestPrompt,
+            reusedStatePrefixTokens: reusedPrefixCount,
+            stateWasCapped: cappedState.wasCapped
         )
     }
 
@@ -89,12 +82,7 @@ public final class BasalStateSession {
         fullTokens: [Int32]
     ) throws(BasalRuntimeError) -> (rawProbs: [Float], reusedPrefixTokens: Int) {
         let optionCount = rendered.options.count
-        let canReusePrefix =
-            runtime.settings.nSeqMax >= 2
-            && rendered.statePrefix != nil
-            && !cappedState.stateText.isEmpty
-
-        guard canReusePrefix, let statePrefix = rendered.statePrefix else {
+        guard runtime.settings.nSeqMax >= 2, let statePrefix = rendered.statePrefix else {
             return try runFreshSingleSequence(fullTokens: fullTokens, optionCount: optionCount)
         }
         if activePrefixLanguage != rendered.language {
@@ -223,8 +211,7 @@ public final class BasalRuntime: Format2Tokenizer, @unchecked Sendable {
         do {
             codeIDs = try Format2OptionCodeValidator.validate(
                 tokenizer: tokenizerAdapter,
-                probePrompt: renderer.optionCodeProbePrompt(),
-                codeCount: Format2OptionCodes.maxOptions
+                probePrompt: renderer.optionCodeProbePrompt()
             )
         } catch {
             llama_free(ctx)
@@ -293,9 +280,6 @@ public final class BasalRuntime: Format2Tokenizer, @unchecked Sendable {
         maxStateTokens: Int? = nil,
         _ body: (BasalStateSession) throws -> T
     ) throws -> T {
-        guard contextPointer != nil, modelHandle != nil else {
-            throw BasalRuntimeError.runtimeUnloaded
-        }
         let capped: Format2CappedState
         if let maxStateTokens {
             capped = try Format2StateCapper.capStateOnce(
@@ -305,11 +289,9 @@ public final class BasalRuntime: Format2Tokenizer, @unchecked Sendable {
                 tokenizer: self
             )
         } else {
-            let count = try tokenize(renderer.neutralizer.neutralize(stateText)).count
             capped = Format2CappedState(
                 stateText: stateText,
-                originalTokenCount: count,
-                cappedTokenCount: count,
+                cappedTokenCount: 0,
                 wasCapped: false
             )
         }
@@ -320,20 +302,7 @@ public final class BasalRuntime: Format2Tokenizer, @unchecked Sendable {
 
 extension BasalRuntime {
     func prefillSharedPrefix(tokens: [Int32]) throws(BasalRuntimeError) {
-        guard let ctx = contextPointer, let mem = llama_get_memory(ctx) else {
-            throw .runtimeUnloaded
-        }
-        llama_memory_clear(mem, true)
-        let chunks = try Format2PrefillPlanner.planChunks(
-            tokens: tokens,
-            startPosition: 0,
-            seqID: 0,
-            batchLimit: settings.nBatch,
-            requestLogitsAtEnd: false
-        )
-        for chunk in chunks {
-            try decodeChunk(ctx: ctx, chunk: chunk)
-        }
+        try decodeSingleSequence(tokens: tokens, requestLogitsAtEnd: false)
     }
 
     func decodeSuffixFromSharedPrefix(
@@ -363,21 +332,27 @@ extension BasalRuntime {
         tokens: [Int32],
         optionCount: Int
     ) throws(BasalRuntimeError) -> [Float] {
+        try decodeSingleSequence(tokens: tokens, requestLogitsAtEnd: true)
+        guard let ctx = contextPointer else { throw .runtimeUnloaded }
+        return try readCodeLogits(ctx: ctx, optionCount: optionCount)
+    }
+
+    private func decodeSingleSequence(
+        tokens: [Int32],
+        requestLogitsAtEnd: Bool
+    ) throws(BasalRuntimeError) {
         guard let ctx = contextPointer, let mem = llama_get_memory(ctx) else {
             throw .runtimeUnloaded
         }
         llama_memory_clear(mem, true)
         let chunks = try Format2PrefillPlanner.planChunks(
             tokens: tokens,
-            startPosition: 0,
-            seqID: 0,
             batchLimit: settings.nBatch,
-            requestLogitsAtEnd: true
+            requestLogitsAtEnd: requestLogitsAtEnd
         )
         for chunk in chunks {
             try decodeChunk(ctx: ctx, chunk: chunk)
         }
-        return try readCodeLogits(ctx: ctx, optionCount: optionCount)
     }
 
     private func decodeChunk(
@@ -434,9 +409,8 @@ extension BasalRuntime {
 
     func finishAnswer(
         question: Format2Question,
-        orderProbabilities: [[Float]],
-        metrics: Format2EvaluationMetrics
-    ) throws(BasalRuntimeError) -> Format2EvaluationResult {
+        orderProbabilities: [[Float]]
+    ) throws(BasalRuntimeError) -> (answer: Format2Answer, calibrated: [Float]) {
         do {
             let combined: [Float]
             if orderProbabilities.count == 2 {
@@ -456,15 +430,7 @@ extension BasalRuntime {
                 question: question,
                 calibratedProbabilities: calibrated
             )
-            return Format2EvaluationResult(
-                answer: answer,
-                rawProbabilities: combined,
-                calibratedProbabilities: calibrated,
-                inputTokenCount: metrics.inputTokens,
-                longestPromptTokens: metrics.longestPromptTokens,
-                reusedStatePrefixTokens: metrics.reusedPrefixTokens,
-                stateWasCapped: metrics.stateWasCapped
-            )
+            return (answer, calibrated)
         } catch {
             throw .calibrationError(error)
         }
@@ -485,27 +451,26 @@ private struct LoadedLlamaTokenizer: Format2Tokenizer, @unchecked Sendable {
             return []
         }
         let byteCount = Int32(utf8.count)
-        var tokens = [llama_token](repeating: 0, count: max(64, utf8.count + 16))
-        var count = utf8.withUnsafeBufferPointer { buf in
-            buf.baseAddress!.withMemoryRebound(to: CChar.self, capacity: utf8.count) { cPtr in
-                llama_tokenize(vocab, cPtr, byteCount, &tokens, Int32(tokens.count), false, true)
-            }
-        }
-        if count < 0 {
-            tokens = [llama_token](repeating: 0, count: Int(-count))
-            count = utf8.withUnsafeBufferPointer { buf in
-                buf.baseAddress!.withMemoryRebound(to: CChar.self, capacity: utf8.count) { cPtr in
+        func runTokenize(capacity: Int) -> (Int32, [llama_token]) {
+            var buffer = [llama_token](repeating: 0, count: capacity)
+            let produced = utf8.withUnsafeBufferPointer { ptr in
+                ptr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: utf8.count) { cPtr in
                     llama_tokenize(
                         vocab,
                         cPtr,
                         byteCount,
-                        &tokens,
-                        Int32(tokens.count),
+                        &buffer,
+                        Int32(buffer.count),
                         false,
                         true
                     )
                 }
             }
+            return (produced, buffer)
+        }
+        var (count, tokens) = runTokenize(capacity: max(64, utf8.count + 16))
+        if count < 0 {
+            (count, tokens) = runTokenize(capacity: Int(-count))
         }
         guard count >= 0 else {
             throw .tokenizationFailed("llama_tokenize returned \(count)")

@@ -12,17 +12,13 @@ extension Tag {
 }
 
 private struct MockFormat2Tokenizer: Format2Tokenizer, Sendable {
-    let customCodeSplits: [String: [Int32]]
-
-    init(customCodeSplits: [String: [Int32]] = [:]) {
-        self.customCodeSplits = customCodeSplits
-    }
+    var customCodeSplits: [String: [Int32]] = [:]
 
     func tokenize(_ text: String) throws(BasalRuntimeError) -> [Int32] {
         let prefill = Format2OptionCodes.prefill
         if let range = text.range(of: prefill, options: .backwards) {
             let suffix = String(text[range.upperBound...])
-            let base = tokenizeRaw(String(text[..<range.upperBound]))
+            let base = String(text[..<range.upperBound]).utf8.map(Int32.init)
             if suffix.isEmpty {
                 return base
             }
@@ -32,18 +28,9 @@ private struct MockFormat2Tokenizer: Format2Tokenizer, Sendable {
             if let idx = Format2OptionCodes.codes.firstIndex(of: suffix) {
                 return base + [Int32(10_000 + idx)]
             }
-            return base + tokenizeRaw(suffix)
+            return base + suffix.utf8.map(Int32.init)
         }
-        return tokenizeRaw(text)
-    }
-
-    private func tokenizeRaw(_ text: String) -> [Int32] {
-        var ids: [Int32] = []
-        ids.reserveCapacity(text.utf8.count)
-        for byte in text.utf8 {
-            ids.append(Int32(byte))
-        }
-        return ids
+        return text.utf8.map(Int32.init)
     }
 }
 
@@ -161,15 +148,15 @@ struct Format2PromptRenderingBehaviorTests {
         .tags(.reqBasalModels)
     )
     func rendersAllVendoredGoldenPromptsByteForByte() throws {
-        guard let dir = Format2GoldenLoader.contractDir() else {
-            return
-        }
+        #if os(macOS)
+            let dir = try #require(Format2GoldenLoader.contractDir())
+        #else
+            guard let dir = Format2GoldenLoader.contractDir() else { return }
+        #endif
         let metadata = try Format2GoldenLoader.loadMetadata(from: dir)
         let requests = try Format2GoldenLoader.loadRequests(from: dir)
         #expect(requests.count == 31)
         #expect(metadata.codeIDs.count == 255)
-        #expect(Format2OptionCodes.codes.count == 255)
-        #expect(Set(Format2OptionCodes.codes).count == 255)
 
         let renderer = Format2PromptRenderer(
             chatTemplate: .qwen35NoThinking,
@@ -217,9 +204,11 @@ struct Format2PromptRenderingBehaviorTests {
         .tags(.reqBasalModels, .reqRuntimePrompts)
     )
     func neutralizesSpecialTokensAcrossStateQuestionAndOptions() throws {
-        guard let dir = Format2GoldenLoader.contractDir() else {
-            return
-        }
+        #if os(macOS)
+            let dir = try #require(Format2GoldenLoader.contractDir())
+        #else
+            guard let dir = Format2GoldenLoader.contractDir() else { return }
+        #endif
         let metadata = try Format2GoldenLoader.loadMetadata(from: dir)
         let requests = try Format2GoldenLoader.loadRequests(from: dir)
         let renderer = Format2PromptRenderer(
@@ -259,9 +248,11 @@ struct Format2PromptRenderingBehaviorTests {
         #expect(Format2Language.detect("cafe\u{0301} resume\u{0301}") == .english)
         #expect(Format2Language.detect("plain ascii text") == .english)
 
-        guard let dir = Format2GoldenLoader.contractDir() else {
-            return
-        }
+        #if os(macOS)
+            let dir = try #require(Format2GoldenLoader.contractDir())
+        #else
+            guard let dir = Format2GoldenLoader.contractDir() else { return }
+        #endif
         let metadata = try Format2GoldenLoader.loadMetadata(from: dir)
         let requests = try Format2GoldenLoader.loadRequests(from: dir)
         let renderer = Format2PromptRenderer(

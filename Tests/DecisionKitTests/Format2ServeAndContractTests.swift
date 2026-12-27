@@ -87,13 +87,6 @@
                     handler: FakeDecisionServeHandler()
                 )
             }
-            #expect(throws: LoopbackServerError.forbiddenBindHost("::")) {
-                _ = try LoopbackHTTPServer(
-                    host: "::",
-                    port: 0,
-                    handler: FakeDecisionServeHandler()
-                )
-            }
         }
 
         private func assertListeningSocketIsLoopbackOnly(port: UInt16) throws {

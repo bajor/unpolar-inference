@@ -104,10 +104,6 @@
     /// `POST /v1/systemone` (`REQ-LOCAL-INFERENCE`, `067-bdd` A2).
     package final class LoopbackHTTPServer: @unchecked Sendable {
         package static let allowedBindHost = "127.0.0.1"
-        package static let allowedRoutes: [(method: String, path: String)] = [
-            ("GET", "/v1/models"),
-            ("POST", "/v1/systemone"),
-        ]
         private static let maxHeaderBytes = 64 * 1024
         private static let maxBodyBytes = 16 * 1024 * 1024
 
@@ -239,18 +235,16 @@
                 &timeout,
                 socklen_t(MemoryLayout<timeval>.size)
             )
-            let response = readAndDispatch(socketFD: socketFD)
+            let response: LoopbackHTTPResponse
+            if let raw = readHTTPMessage(socketFD: socketFD) {
+                response =
+                    raw.payloadTooLarge
+                    ? .payloadTooLarge()
+                    : route(method: raw.method, path: raw.path, body: raw.body)
+            } else {
+                response = .unprocessable("malformed or incomplete HTTP request")
+            }
             writeResponse(socketFD: socketFD, response: response)
-        }
-
-        private func readAndDispatch(socketFD: Int32) -> LoopbackHTTPResponse {
-            guard let raw = readHTTPMessage(socketFD: socketFD) else {
-                return .unprocessable("malformed or incomplete HTTP request")
-            }
-            if raw.payloadTooLarge {
-                return .payloadTooLarge()
-            }
-            return route(method: raw.method, path: raw.path, body: raw.body)
         }
 
         private func route(method: String, path: String, body: Data) -> LoopbackHTTPResponse {

@@ -145,18 +145,6 @@ public enum Format2ChatTemplate: Equatable, Hashable, Sendable {
         }
     }
 
-    /// Prefix of the prompt up to the start of the user message content.
-    public func userContentPrefix(system: String) -> String {
-        switch self {
-        case .qwen35NoThinking:
-            let trimmedSys = Self.pythonStrip(system)
-            return "<|im_start|>system\n\(trimmedSys)<|im_end|>\n<|im_start|>user\n"
-        case .chatML(let bosToken):
-            let bos = bosToken ?? ""
-            return "\(bos)<|im_start|>system\n\(system)<|im_end|>\n<|im_start|>user\n"
-        }
-    }
-
     private static func pythonStrip(_ text: String) -> String {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -164,8 +152,6 @@ public enum Format2ChatTemplate: Equatable, Hashable, Sendable {
 
 /// Zero-width-space neutralizer matching `basal/prompt.py`'s `defang(tok, text)` (`B2`).
 public struct Format2Neutralizer: Equatable, Hashable, Sendable {
-    public static let zeroWidthSpace = "\u{200B}"
-
     /// Sorted special token strings with length > 1 and non-whitespace content.
     public let specialTokenNames: [String]
     private let sortedLongestFirst: [String]
@@ -229,17 +215,10 @@ public struct Format2Neutralizer: Equatable, Hashable, Sendable {
         at start: Int,
         candidates: [[UnicodeScalar]]
     ) -> [UnicodeScalar]? {
-        for pat in candidates {
+        candidates.first { pat in
             let end = start + pat.count
-            guard end <= scalars.count else { continue }
-            var equal = true
-            for offset in 1..<pat.count where scalars[start + offset] != pat[offset] {
-                equal = false
-                break
-            }
-            if equal { return pat }
+            return end <= scalars.count && scalars[start..<end].elementsEqual(pat)
         }
-        return nil
     }
 }
 
@@ -469,7 +448,6 @@ public struct Format2RenderedPrompt: Equatable, Hashable, Sendable {
     public let prompt: String
     public let statePrefix: String?
     public let language: Format2Language
-    public let keys: [String]
     public let options: [String]
     public let optionOrder: [Int]
 }
@@ -499,7 +477,6 @@ public struct Format2PromptRenderer: Equatable, Hashable, Sendable {
             throw .invalidRequest("invalid optionOrder permutation for question '\(question.name)'")
         }
         let orderedOptions = order.map { question.options[$0] }
-        let orderedKeys = order.map { question.keys[$0] }
         let safeState = neutralizer.neutralize(state)
         let safeQuestion = neutralizer.neutralize(question.instructions)
         let optionLines = orderedOptions.enumerated().map { idx, opt in
@@ -527,7 +504,6 @@ public struct Format2PromptRenderer: Equatable, Hashable, Sendable {
             prompt: fullPrompt,
             statePrefix: statePrefix,
             language: lang,
-            keys: orderedKeys,
             options: orderedOptions,
             optionOrder: order
         )

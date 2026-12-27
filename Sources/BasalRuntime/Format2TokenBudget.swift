@@ -58,19 +58,16 @@ public protocol Format2Tokenizer: Sendable {
 public enum Format2OptionCodeValidator: Sendable {
     public static func validate(
         tokenizer: any Format2Tokenizer,
-        probePrompt: String,
-        codeCount: Int = Format2OptionCodes.maxOptions
+        probePrompt: String
     ) throws(BasalRuntimeError) -> [Int32] {
-        let clampedCount = min(
-            max(codeCount, Format2OptionCodes.minOptions), Format2OptionCodes.maxOptions)
+        let codes = Format2OptionCodes.codes
         let baseTokens = try tokenizer.tokenize(probePrompt)
         var resolvedIDs: [Int32] = []
-        resolvedIDs.reserveCapacity(clampedCount)
+        resolvedIDs.reserveCapacity(codes.count)
         var seen: Set<Int32> = []
-        seen.reserveCapacity(clampedCount)
+        seen.reserveCapacity(codes.count)
 
-        for idx in 0..<clampedCount {
-            let code = Format2OptionCodes.codes[idx]
+        for code in codes {
             let fullTokens = try tokenizer.tokenize(probePrompt + code)
             guard fullTokens.count == baseTokens.count + 1 else {
                 let extra = fullTokens.count - baseTokens.count
@@ -118,9 +115,6 @@ public enum Format2PrefillPlanner: Sendable {
         guard batchLimit > 0 else {
             throw .invalidBatchLimit(batchLimit)
         }
-        guard !tokens.isEmpty else {
-            return []
-        }
         var chunks: [Format2PrefillChunk] = []
         var offset = 0
         while offset < tokens.count {
@@ -143,16 +137,12 @@ public enum Format2PrefillPlanner: Sendable {
 /// Result of deterministic once-per-item state-token capping (`BUDGET-04` / `DEC-02`, `B6`).
 public struct Format2CappedState: Equatable, Hashable, Sendable {
     public let stateText: String
-    public let originalTokenCount: Int
     public let cappedTokenCount: Int
     public let wasCapped: Bool
 }
 
 /// Deterministic once-per-item state-token capper for dense non-EN/PL Unicode (`BUDGET-04` / `DEC-02`).
 public enum Format2StateCapper: Sendable {
-    /// Standalone `contract/profiles.yaml` default `min_post_token_allowance` (600 tokens).
-    public static let defaultMinPostTokenAllowance = 600
-
     /// Computes default `maxStateTokens` from the profile's `n_ctx` and `max_empty_state_prompt_tokens`
     /// (`424` on `ios-decision` -> `600`; `1448` on `macos-decision` -> `600`).
     public static func defaultMaxStateTokens(
@@ -176,23 +166,13 @@ public enum Format2StateCapper: Sendable {
         neutralizer: Format2Neutralizer,
         tokenizer: any Format2Tokenizer
     ) throws(BasalRuntimeError) -> Format2CappedState {
-        let clampedLimit = max(0, maxStateTokens)
         let neutralizedFull = neutralizer.neutralize(stateText)
         let fullTokens = try tokenizer.tokenize(neutralizedFull)
-        if fullTokens.count <= clampedLimit {
+        if fullTokens.count <= maxStateTokens {
             return Format2CappedState(
                 stateText: stateText,
-                originalTokenCount: fullTokens.count,
                 cappedTokenCount: fullTokens.count,
                 wasCapped: false
-            )
-        }
-        if clampedLimit == 0 {
-            return Format2CappedState(
-                stateText: "",
-                originalTokenCount: fullTokens.count,
-                cappedTokenCount: 0,
-                wasCapped: true
             )
         }
 
@@ -206,7 +186,7 @@ public enum Format2StateCapper: Sendable {
             let mid = low + (high - low) / 2
             let candidate = String(characters[0..<mid])
             let count = try tokenizer.tokenize(neutralizer.neutralize(candidate)).count
-            if count <= clampedLimit {
+            if count <= maxStateTokens {
                 bestPrefix = candidate
                 bestCount = count
                 low = mid + 1
@@ -216,7 +196,6 @@ public enum Format2StateCapper: Sendable {
         }
         return Format2CappedState(
             stateText: bestPrefix,
-            originalTokenCount: fullTokens.count,
             cappedTokenCount: bestCount,
             wasCapped: true
         )
