@@ -2,6 +2,9 @@ import DecisionContract
 
 /// Pure manifest, lineage, and DEC-02 validator (`MODEL-01/03/04`, `DEC-02`, `PERF-08`, `PURE-01`).
 public enum ArtifactValidation: Sendable {
+    /// Compiled `ArtifactValidation` version bound into `PreparationStamp` (`MODEL-03`, `070`).
+    public static let version: Int = ProfileContractSpec.currentR1ContractVersion
+
     public static func validate(
         _ input: ArtifactInspectionInput,
         against spec: ProfileContractSpec,

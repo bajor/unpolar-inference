@@ -15,6 +15,18 @@ public struct SHA256Digest: RawRepresentable, Equatable, Hashable, Comparable, S
         lhs.rawValue < rhs.rawValue
     }
 
+    public static func fromBytes<S: Sequence>(_ bytes: S) -> SHA256Digest?
+    where S.Element == UInt8 {
+        let hexDigits: [Character] = Array("0123456789abcdef")
+        var chars: [Character] = []
+        chars.reserveCapacity(expectedHexLength)
+        for byte in bytes {
+            chars.append(hexDigits[Int(byte >> 4)])
+            chars.append(hexDigits[Int(byte & 0x0f)])
+        }
+        return SHA256Digest(rawValue: String(chars))
+    }
+
     public static func isValidLowercaseHex(_ value: String) -> Bool {
         let utf8 = value.utf8
         guard utf8.count == expectedHexLength else {
