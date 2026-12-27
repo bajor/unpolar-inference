@@ -1,0 +1,330 @@
+{
+  "appex_direct_parity": {
+    "decode_mtl_gpu_time_ms": 251.55,
+    "decode_task_gpu_utilisation_delta": 0,
+    "decode_total_ms": 709.26,
+    "load_ms": 1608.59,
+    "peak_footprint_mib": 196.45,
+    "process_role": "appex",
+    "sandbox_entitled": true,
+    "shader_compile_ms": 5460.0,
+    "status": "ok"
+  },
+  "b1_errors": [],
+  "b1_passed": true,
+  "b2_errors": [],
+  "b2_passed": true,
+  "device_list_verdict": {
+    "devices_null_decode_total_ms": 248.93,
+    "devices_null_placement": {
+      "cpu_nodes": 2,
+      "deltanet_cpu": 0,
+      "deltanet_mtl": 36,
+      "get_rows_cpu": 2,
+      "get_rows_mtl": 38,
+      "mtl_nodes": 1459,
+      "mul_mat_cpu": 0,
+      "mul_mat_mtl": 199,
+      "other_nodes": 0,
+      "status": 0,
+      "total_nodes": 1461
+    },
+    "explicit_metal_device_list_supported": true,
+    "metal_explicit_decode_total_ms": 231.39,
+    "metal_explicit_placement": {
+      "cpu_nodes": 2,
+      "deltanet_cpu": 0,
+      "deltanet_mtl": 36,
+      "get_rows_cpu": 2,
+      "get_rows_mtl": 38,
+      "mtl_nodes": 1459,
+      "mul_mat_cpu": 0,
+      "mul_mat_mtl": 199,
+      "other_nodes": 0,
+      "status": 0,
+      "total_nodes": 1461
+    },
+    "no_residency_decode_total_ms": 264.77,
+    "no_residency_metal_explicit_placement": {
+      "cpu_nodes": 2,
+      "deltanet_cpu": 0,
+      "deltanet_mtl": 36,
+      "get_rows_cpu": 2,
+      "get_rows_mtl": 38,
+      "mtl_nodes": 1459,
+      "mul_mat_cpu": 0,
+      "mul_mat_mtl": 199,
+      "other_nodes": 0,
+      "status": 0,
+      "total_nodes": 1461
+    }
+  },
+  "execution_target": "ext_xpc",
+  "gpu_signal_verdict": {
+    "decode_mtl_cmd_buf_count": 12,
+    "decode_mtl_gpu_time_ms": 214.257,
+    "decode_task_gpu_utilisation_delta": 0,
+    "fallback_to_mtl_command_buffer": true,
+    "idle_post_decode_mtl_gpu_time_ms": 0.0,
+    "idle_post_decode_task_gpu_utilisation_delta": 0,
+    "idle_pre_decode_mtl_gpu_time_ms": 0.0,
+    "idle_pre_decode_task_gpu_utilisation_delta": 0,
+    "selected_perf08_signal": "mtl_command_buffer_gpu_time",
+    "task_power_info_v2_available_in_sandbox": false
+  },
+  "hardware_model": "Mac16,12",
+  "libllama_default_sha256": "6da465c57d66891895b1c2a9f1ccb272014542be2427e832396adc6c678d390e",
+  "libllama_no_residency_sha256": "d85d002e55ca8f0cb6533ee85e7ed344ab8a3a28ef923c88fb46905bb909829a",
+  "llama_tag": "b12110",
+  "llama_tarball_sha256": "442a8ec2c5e8b8895175abfcede851964572370f0a56b33166c94905260da008",
+  "measured_at_utc": "2026-12-27T10:58:09Z",
+  "model_id": "basal-omni-pico-q8_0",
+  "model_sha256": "f8ef7349c730fca055c01255cdaa5c7b94848285d634b61996bbde5835437354",
+  "os_build": "25F84",
+  "os_version": "26.5.2",
+  "probe_git_commit": "207348dbacf32f8423e22b5bf778a21640e0bd59",
+  "probe_git_dirty": false,
+  "schema": 1,
+  "shader_compile_verdict": {
+    "appex_direct_shader_compile_ms": 5460.0,
+    "cold_pristine_cache_shader_compile_ms": 4576.0,
+    "default_warm_restart_load_ms": 303.12,
+    "default_warm_restart_load_ms_samples": [
+      289.53,
+      528.89,
+      303.12
+    ],
+    "default_warm_restart_shader_compile_ms": 18.0,
+    "default_warm_restart_shader_compile_ms_samples": [
+      18.0,
+      18.0,
+      18.0
+    ],
+    "opt_out_warm_restart_load_ms": 253.09,
+    "opt_out_warm_restart_load_ms_samples": [
+      219.89,
+      258.49,
+      253.09
+    ],
+    "opt_out_warm_restart_shader_compile_ms": 19.0,
+    "opt_out_warm_restart_shader_compile_ms_samples": [
+      19.0,
+      21.0,
+      19.0
+    ],
+    "plan_b_gate_basis": "warm_restart_below_500ms_cold_pristine_cache_reported_separately",
+    "plan_b_precompiled_shaders_required": false,
+    "warm_restart_budget_ms": 500.0,
+    "warm_restart_load_ms": 253.09,
+    "warm_restart_shader_compile_ms": 19.0
+  },
+  "task_id": "069p",
+  "wired_memory_verdict": {
+    "default_idle_hold_samples": [
+      {
+        "elapsed_seconds": 10,
+        "host_wired_mib": 3401.88,
+        "peak_footprint_mib": 220.6,
+        "phys_footprint_mib": 180.66,
+        "pid": 93310,
+        "wired_delta_vs_before_load_mib": 815.73
+      },
+      {
+        "elapsed_seconds": 20,
+        "host_wired_mib": 3493.44,
+        "peak_footprint_mib": 220.6,
+        "phys_footprint_mib": 180.66,
+        "pid": 93310,
+        "wired_delta_vs_before_load_mib": 907.3
+      },
+      {
+        "elapsed_seconds": 40,
+        "host_wired_mib": 3418.75,
+        "peak_footprint_mib": 220.6,
+        "phys_footprint_mib": 180.66,
+        "pid": 93310,
+        "wired_delta_vs_before_load_mib": 832.61
+      },
+      {
+        "elapsed_seconds": 60,
+        "host_wired_mib": 3429.61,
+        "peak_footprint_mib": 220.6,
+        "phys_footprint_mib": 180.67,
+        "pid": 93310,
+        "wired_delta_vs_before_load_mib": 843.47
+      },
+      {
+        "elapsed_seconds": 80,
+        "host_wired_mib": 3407.8,
+        "peak_footprint_mib": 220.6,
+        "phys_footprint_mib": 180.69,
+        "pid": 93310,
+        "wired_delta_vs_before_load_mib": 821.66
+      },
+      {
+        "elapsed_seconds": 100,
+        "host_wired_mib": 3421.55,
+        "peak_footprint_mib": 220.6,
+        "phys_footprint_mib": 180.69,
+        "pid": 93310,
+        "wired_delta_vs_before_load_mib": 835.41
+      },
+      {
+        "elapsed_seconds": 120,
+        "host_wired_mib": 3431.2,
+        "peak_footprint_mib": 220.6,
+        "phys_footprint_mib": 180.69,
+        "pid": 93310,
+        "wired_delta_vs_before_load_mib": 845.06
+      },
+      {
+        "elapsed_seconds": 140,
+        "host_wired_mib": 3463.78,
+        "peak_footprint_mib": 220.6,
+        "phys_footprint_mib": 180.69,
+        "pid": 93310,
+        "wired_delta_vs_before_load_mib": 877.64
+      },
+      {
+        "elapsed_seconds": 160,
+        "host_wired_mib": 3419.02,
+        "peak_footprint_mib": 220.6,
+        "phys_footprint_mib": 180.64,
+        "pid": 93310,
+        "wired_delta_vs_before_load_mib": 832.88
+      },
+      {
+        "elapsed_seconds": 180,
+        "host_wired_mib": 3384.55,
+        "peak_footprint_mib": 220.6,
+        "phys_footprint_mib": 180.64,
+        "pid": 93310,
+        "wired_delta_vs_before_load_mib": 798.41
+      },
+      {
+        "elapsed_seconds": 200,
+        "host_wired_mib": 3455.92,
+        "peak_footprint_mib": 220.6,
+        "phys_footprint_mib": 180.64,
+        "pid": 93310,
+        "wired_delta_vs_before_load_mib": 869.78
+      }
+    ],
+    "default_peak_footprint_mib": 220.6,
+    "default_unload_wired_release_mib": 49.09,
+    "default_wired_delta_after_decode_mib": 796.83,
+    "default_wired_delta_after_idle_200s_mib": 869.78,
+    "default_wired_delta_after_load_mib": 786.48,
+    "default_wired_delta_after_unload_mib": 820.69,
+    "default_xpc_pid_persisted_200s": true,
+    "macos_xpc_cap_mib": 730.0,
+    "opt_out_idle_hold_samples": [
+      {
+        "elapsed_seconds": 10,
+        "host_wired_mib": 2571.8,
+        "peak_footprint_mib": 217.92,
+        "phys_footprint_mib": 177.89,
+        "pid": 18141,
+        "wired_delta_vs_before_load_mib": 34.92
+      },
+      {
+        "elapsed_seconds": 20,
+        "host_wired_mib": 2556.0,
+        "peak_footprint_mib": 217.92,
+        "phys_footprint_mib": 177.92,
+        "pid": 18141,
+        "wired_delta_vs_before_load_mib": 19.12
+      },
+      {
+        "elapsed_seconds": 40,
+        "host_wired_mib": 2595.78,
+        "peak_footprint_mib": 217.92,
+        "phys_footprint_mib": 177.91,
+        "pid": 18141,
+        "wired_delta_vs_before_load_mib": 58.91
+      },
+      {
+        "elapsed_seconds": 60,
+        "host_wired_mib": 2572.19,
+        "peak_footprint_mib": 217.92,
+        "phys_footprint_mib": 177.92,
+        "pid": 18141,
+        "wired_delta_vs_before_load_mib": 35.31
+      },
+      {
+        "elapsed_seconds": 80,
+        "host_wired_mib": 2612.89,
+        "peak_footprint_mib": 217.92,
+        "phys_footprint_mib": 177.92,
+        "pid": 18141,
+        "wired_delta_vs_before_load_mib": 76.02
+      },
+      {
+        "elapsed_seconds": 100,
+        "host_wired_mib": 2669.78,
+        "peak_footprint_mib": 217.92,
+        "phys_footprint_mib": 177.92,
+        "pid": 18141,
+        "wired_delta_vs_before_load_mib": 132.91
+      },
+      {
+        "elapsed_seconds": 120,
+        "host_wired_mib": 2652.72,
+        "peak_footprint_mib": 217.92,
+        "phys_footprint_mib": 177.92,
+        "pid": 18141,
+        "wired_delta_vs_before_load_mib": 115.84
+      },
+      {
+        "elapsed_seconds": 140,
+        "host_wired_mib": 2548.69,
+        "peak_footprint_mib": 217.92,
+        "phys_footprint_mib": 177.92,
+        "pid": 18141,
+        "wired_delta_vs_before_load_mib": 11.81
+      },
+      {
+        "elapsed_seconds": 160,
+        "host_wired_mib": 2683.92,
+        "peak_footprint_mib": 217.92,
+        "phys_footprint_mib": 177.92,
+        "pid": 18141,
+        "wired_delta_vs_before_load_mib": 147.05
+      },
+      {
+        "elapsed_seconds": 180,
+        "host_wired_mib": 2568.38,
+        "peak_footprint_mib": 217.92,
+        "phys_footprint_mib": 177.92,
+        "pid": 18141,
+        "wired_delta_vs_before_load_mib": 31.5
+      },
+      {
+        "elapsed_seconds": 200,
+        "host_wired_mib": 2531.97,
+        "peak_footprint_mib": 217.92,
+        "phys_footprint_mib": 177.92,
+        "pid": 18141,
+        "wired_delta_vs_before_load_mib": -4.91
+      }
+    ],
+    "opt_out_peak_footprint_mib": 217.92,
+    "opt_out_unload_wired_release_mib": -25.05,
+    "opt_out_wired_delta_after_decode_mib": 812.33,
+    "opt_out_wired_delta_after_idle_200s_mib": -4.91,
+    "opt_out_wired_delta_after_load_mib": 0.14,
+    "opt_out_wired_delta_after_unload_mib": 20.14,
+    "opt_out_xpc_pid_persisted_200s": true,
+    "residency_set_opt_out_required": true,
+    "selected_variant_for_069": "no-residency",
+    "steady_ledger_budget_mib": 272.29
+  },
+  "xcode_version": "Xcode 26.6 Build version 17F113",
+  "xpc_sandbox_wiring_verdict": {
+    "app_xpc_from_appex_connected": false,
+    "app_xpc_from_appex_error": "xpc_invalidated",
+    "ext_xpc_from_appex_connected": true,
+    "ext_xpc_from_appex_error": null,
+    "recommended_topology": "ext_xpc"
+  }
+}
