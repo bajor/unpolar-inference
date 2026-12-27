@@ -19,12 +19,11 @@ public struct PreparationSelfCheckOutcome: Equatable, Sendable {
     }
 }
 
-/// Injectable boundary for the `ModelPreparation` self-check step (`070`).
+/// Package-scoped boundary for the `ModelPreparation` self-check step (`070`).
 ///
-/// Production callers use `LiveBasalSelfCheckRunner`, which loads the artifact read-only via
-/// `BasalRuntime.load` (verifying all 255 option codes), runs one synthetic fixture decision,
-/// and unloads immediately before the caller writes the `PreparationStamp`.
-public protocol PreparationSelfCheckRunner: Sendable {
+/// External production callers always invoke `ModelPreparation.prepare(...)` backed by
+/// `LiveBasalSelfCheckRunner` so the self-check cannot be bypassed with a no-op stub.
+package protocol PreparationSelfCheckRunner: Sendable {
     func runSelfCheck(
         releaseDirectory: URL,
         profile: ProfileArtifactManifest,
@@ -69,7 +68,7 @@ public struct LiveBasalSelfCheckRunner: PreparationSelfCheckRunner, Sendable {
         defer { runtime.unload() }
 
         let evaluation = try evaluateFixtureQuestion(on: runtime, settings: settings)
-        try validateProbabilities(evaluation.calibratedProbabilities)
+        try Self.validateProbabilities(evaluation.calibratedProbabilities)
         return PreparationSelfCheckOutcome(
             validatedOptionCodeCount: runtime.optionCodeTokenIDs.count,
             fixtureAnswer: evaluation.answer,
@@ -112,13 +111,13 @@ public struct LiveBasalSelfCheckRunner: PreparationSelfCheckRunner, Sendable {
         }
     }
 
-    private func validateProbabilities(
+    package static func validateProbabilities(
         _ probabilities: [Float]
     ) throws(ModelPreparationError) {
-        guard probabilities.count == Self.fixtureOptions.count else {
+        guard probabilities.count == fixtureOptions.count else {
             throw .selfCheckFailed(
                 detail: "fixture decision returned \(probabilities.count) probabilities, "
-                    + "expected \(Self.fixtureOptions.count)"
+                    + "expected \(fixtureOptions.count)"
             )
         }
         var sum: Float = 0
@@ -137,7 +136,7 @@ public struct LiveBasalSelfCheckRunner: PreparationSelfCheckRunner, Sendable {
         }
     }
 
-    private static func mapRuntimeError(_ error: BasalRuntimeError) -> ModelPreparationError {
+    package static func mapRuntimeError(_ error: BasalRuntimeError) -> ModelPreparationError {
         if case .optionCodeNotSingleToken(let code, let detail) = error {
             return .selfCheckOptionCodeFailed(code: code, detail: detail)
         }
