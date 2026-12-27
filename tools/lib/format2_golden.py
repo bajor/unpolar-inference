@@ -341,8 +341,6 @@ def write_golden_fixtures(
     return {
         "request_count": len(records),
         "prompt_count": prompt_count,
-        "vectors_sha256": _sha256_bytes(vectors_text.encode("utf-8")),
-        "metadata_sha256": _sha256_bytes(meta_text.encode("utf-8")),
     }
 
 

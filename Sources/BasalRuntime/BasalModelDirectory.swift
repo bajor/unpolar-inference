@@ -15,7 +15,6 @@ public enum BasalCalibrationMode: Equatable, Hashable, Sendable {
 public struct BasalModelDirectory: Equatable, Sendable {
     public let modelName: String
     public let ggufPath: String
-    public let promptFormat: Int
     public let chatTemplate: Format2ChatTemplate
     public let specialTokenNames: [String]
     public let requiresNFCBeforeTokenize: Bool
@@ -27,7 +26,7 @@ public struct BasalModelDirectory: Equatable, Sendable {
         calibrationMode: BasalCalibrationMode = .directoryDefault
     ) throws(BasalRuntimeError) -> BasalModelDirectory {
         let dirURL = URL(fileURLWithPath: directoryPath, isDirectory: true)
-        let basalJSON = try parseBasalJSON(at: dirURL.appendingPathComponent("basal.json"))
+        let modelName = try parseBasalJSON(at: dirURL.appendingPathComponent("basal.json"))
         let ggufPath = try resolveGGUFPath(in: dirURL, explicit: explicitGGUFPath)
         let (bosToken, configSpecials) = try parseTokenizerConfig(
             at: dirURL.appendingPathComponent("tokenizer_config.json")
@@ -52,9 +51,8 @@ public struct BasalModelDirectory: Equatable, Sendable {
         let calibration = try loadCalibration(in: dirURL, mode: calibrationMode)
 
         return BasalModelDirectory(
-            modelName: basalJSON.name,
+            modelName: modelName,
             ggufPath: ggufPath,
-            promptFormat: basalJSON.promptFormat,
             chatTemplate: chatTemplate,
             specialTokenNames: combinedSpecials,
             requiresNFCBeforeTokenize: requiresNFC,
@@ -62,12 +60,7 @@ public struct BasalModelDirectory: Equatable, Sendable {
         )
     }
 
-    private struct ParsedBasalJSON {
-        let name: String
-        let promptFormat: Int
-    }
-
-    private static func parseBasalJSON(at url: URL) throws(BasalRuntimeError) -> ParsedBasalJSON {
+    private static func parseBasalJSON(at url: URL) throws(BasalRuntimeError) -> String {
         let data = try readFileData(at: url, label: "basal.json")
         let root: OrderedJSONValue
         do {
@@ -86,8 +79,7 @@ public struct BasalModelDirectory: Equatable, Sendable {
         else {
             throw .invalidModelDirectory("basal.json readout does not match format-2 contract")
         }
-        let name = root.field("name")?.stringValue ?? "basal-format2"
-        return ParsedBasalJSON(name: name, promptFormat: prompt)
+        return root.field("name")?.stringValue ?? "basal-format2"
     }
 
     private static func resolveGGUFPath(
@@ -161,9 +153,7 @@ public struct BasalModelDirectory: Equatable, Sendable {
     }
 
     private static func extractTokenContent(_ value: OrderedJSONValue?) -> String? {
-        guard let value, value != .null else { return nil }
-        if let text = value.stringValue { return text }
-        return value.field("content")?.stringValue
+        value?.stringValue ?? value?.field("content")?.stringValue
     }
 }
 

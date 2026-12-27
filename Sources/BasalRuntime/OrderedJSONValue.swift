@@ -126,15 +126,15 @@ public enum OrderedJSONValue: Equatable, Hashable, Sendable {
         if case .string(let text) = self {
             return text
         }
-        return serialize(itemSep: ", ", keySep: ": ", escapeNonASCII: false)
+        return serialize(itemSep: ", ", keySep: ": ")
     }
 
     /// Serializes to compact RFC 8259 JSON preserving object key order.
     public func jsonString() -> String {
-        serialize(itemSep: ",", keySep: ":", escapeNonASCII: false)
+        serialize(itemSep: ",", keySep: ":")
     }
 
-    private func serialize(itemSep: String, keySep: String, escapeNonASCII: Bool) -> String {
+    private func serialize(itemSep: String, keySep: String) -> String {
         switch self {
         case .null:
             return "null"
@@ -145,20 +145,16 @@ public enum OrderedJSONValue: Equatable, Hashable, Sendable {
         case .double(let num):
             return Self.formatDouble(num)
         case .string(let text):
-            return Self.escapeJSONString(text, escapeNonASCII: escapeNonASCII)
+            return Self.escapeJSONString(text)
         case .array(let items):
             let body = items.map {
-                $0.serialize(itemSep: itemSep, keySep: keySep, escapeNonASCII: escapeNonASCII)
+                $0.serialize(itemSep: itemSep, keySep: keySep)
             }.joined(separator: itemSep)
             return "[\(body)]"
         case .object(let entries):
             let body = entries.map { key, val in
-                let keyStr = Self.escapeJSONString(key, escapeNonASCII: escapeNonASCII)
-                let valStr = val.serialize(
-                    itemSep: itemSep,
-                    keySep: keySep,
-                    escapeNonASCII: escapeNonASCII
-                )
+                let keyStr = Self.escapeJSONString(key)
+                let valStr = val.serialize(itemSep: itemSep, keySep: keySep)
                 return "\(keyStr)\(keySep)\(valStr)"
             }.joined(separator: itemSep)
             return "{\(body)}"
@@ -181,12 +177,12 @@ public enum OrderedJSONValue: Equatable, Hashable, Sendable {
         0x0A: "\\n", 0x0D: "\\r", 0x09: "\\t",
     ]
 
-    private static func escapeJSONString(_ text: String, escapeNonASCII: Bool) -> String {
+    private static func escapeJSONString(_ text: String) -> String {
         var out = "\""
         for scalar in text.unicodeScalars {
             if let mapped = escapeMap[scalar.value] {
                 out.append(mapped)
-            } else if scalar.value < 0x20 || (escapeNonASCII && scalar.value > 0x7F) {
+            } else if scalar.value < 0x20 {
                 out.append(String(format: "\\u%04x", scalar.value))
             } else {
                 out.unicodeScalars.append(scalar)
