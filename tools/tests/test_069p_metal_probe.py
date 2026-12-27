@@ -126,10 +126,13 @@ def _valid_a1_report() -> dict[str, Any]:
         },
         "gpu_signal_verdict": {
             "selected_perf08_signal": "mtl_command_buffer_gpu_time",
+            "opt_out_selected_perf08_signal": "mtl_command_buffer_gpu_time",
             "decode_mtl_gpu_time_ms": 214.2,
             "idle_pre_decode_mtl_gpu_time_ms": 0.0,
             "idle_post_decode_mtl_gpu_time_ms": 0.0,
             "opt_out_decode_mtl_gpu_time_ms": 219.4,
+            "opt_out_idle_pre_decode_mtl_gpu_time_ms": 0.0,
+            "opt_out_idle_post_decode_mtl_gpu_time_ms": 0.0,
         },
         "shader_compile_verdict": {
             "cold_pristine_cache_shader_compile_ms": 4576.0,
@@ -302,12 +305,19 @@ class MacOSMetalProbeEvaluatorTests(unittest.TestCase):
         self.assertTrue(verdict_fb["fallback_to_mtl_command_buffer"])
 
     def test_b2_seeded_deviation_rejects_all_zero_gpu_signals(self) -> None:
-        """@task-069p @REQ-EFFICIENCY Seeded deviation: all-zero GPU signals fail B2 closed."""
+        """@task-069p @REQ-EFFICIENCY Seeded deviation: all-zero or missing idle GPU signals fail B2 closed."""
         zero_run = _sample_run(decode_power=0, decode_mtl_ms=0.0, decode_mtl_bufs=0)
         passed, verdict, errors = EVAL.evaluate_b2_gpu_signal(zero_run)
         self.assertFalse(passed)
         self.assertIsNone(verdict["selected_perf08_signal"])
         self.assertTrue(any("failed closed" in e for e in errors))
+
+        missing_idle = _sample_run(decode_mtl_ms=150.0, decode_mtl_bufs=8)
+        del missing_idle["gpu_signals"]["idle_pre_decode_mtl_gpu_time_ms"]
+        passed_missing, verdict_missing, errs_missing = EVAL.evaluate_b2_gpu_signal(missing_idle)
+        self.assertFalse(passed_missing)
+        self.assertIsNone(verdict_missing["selected_perf08_signal"])
+        self.assertTrue(any("idle_pre_decode_mtl_gpu_time_ms" in e for e in errs_missing))
 
     def test_placement_fails_closed_when_cb_eval_failed_or_zero_nodes(self) -> None:
         """@task-069p @REQ-EFFICIENCY Placement evaluator rejects status=-1 or zero MTL nodes."""
@@ -339,6 +349,27 @@ class MacOSMetalProbeEvaluatorTests(unittest.TestCase):
         self.assertTrue(any("default_peak_footprint_mib" in e for e in forged_errors))
         self.assertTrue(any("decode_mtl_gpu_time_ms" in e for e in forged_errors))
         self.assertTrue(any("metal_explicit_placement.status" in e for e in forged_errors))
+
+        forged_power = _valid_a1_report()
+        forged_power["gpu_signal_verdict"] = {
+            "selected_perf08_signal": "task_power_info_v2",
+            "opt_out_selected_perf08_signal": "task_power_info_v2",
+            "decode_task_gpu_utilisation_delta": 0,
+            "idle_pre_decode_task_gpu_utilisation_delta": 0,
+            "idle_post_decode_task_gpu_utilisation_delta": 0,
+            "opt_out_decode_task_gpu_utilisation_delta": 0,
+        }
+        power_errors = EVAL.validate_a1_handoff_report(forged_power)
+        self.assertTrue(any("decode_task_gpu_utilisation_delta" in e for e in power_errors))
+
+        diverged = _valid_a1_report()
+        diverged["gpu_signal_verdict"]["opt_out_selected_perf08_signal"] = "task_power_info_v2"
+        diverged["hardware_model"] = "Mac15,3"
+        diverged["llama_tag"] = "b9999"
+        div_errors = EVAL.validate_a1_handoff_report(diverged)
+        self.assertTrue(any("opt_out_selected_perf08_signal" in e for e in div_errors))
+        self.assertTrue(any("hardware_model" in e for e in div_errors))
+        self.assertTrue(any("llama_tag" in e for e in div_errors))
 
     def test_patch_llama_probe_applies_cleanly_to_expected_targets(self) -> None:
         """@task-069p @REQ-EFFICIENCY Patcher updates ggml-metal-device.m and ggml-metal-context.m."""

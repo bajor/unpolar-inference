@@ -162,26 +162,46 @@ def _run_resident_idle_session(
             timeout_seconds=30,
             out_path=raw_out_dir / f"{file_prefix}-sample-{checkpoint_sec:03d}s.json",
         )
-        if sample.get("pid") != start_pid or sample.get("session_active") is not True:
+        required_numeric = (
+            "host_wired_mib",
+            "wired_delta_vs_before_load_mib",
+            "phys_footprint_mib",
+            "peak_footprint_mib",
+        )
+        missing_metric = next(
+            (
+                key
+                for key in required_numeric
+                if isinstance(sample.get(key), bool) or not isinstance(sample.get(key), (int, float))
+            ),
+            None,
+        )
+        if (
+            sample.get("status") != "ok"
+            or sample.get("pid") != start_pid
+            or sample.get("session_active") is not True
+            or missing_metric is not None
+        ):
             pid_persisted = False
             start["status"] = "error"
             start["error"] = (
-                f"xpc_session_lost_at_{checkpoint_sec}s: start_pid={start_pid} "
-                f"sample_pid={sample.get('pid')} active={sample.get('session_active')}"
+                f"xpc_session_invalid_at_{checkpoint_sec}s: status={sample.get('status')} "
+                f"start_pid={start_pid} sample_pid={sample.get('pid')} "
+                f"active={sample.get('session_active')} missing={missing_metric}"
             )
             break
-        peak_mib = float(sample.get("peak_footprint_mib", 0.0))
+        peak_mib = float(sample["peak_footprint_mib"])
         if peak_mib > max_idle_peak_mib:
             max_idle_peak_mib = peak_mib
         samples.append(
             {
                 "elapsed_seconds": checkpoint_sec,
                 "pid": sample.get("pid"),
-                "host_wired_mib": round(float(sample.get("host_wired_mib", 0.0)), 2),
+                "host_wired_mib": round(float(sample["host_wired_mib"]), 2),
                 "wired_delta_vs_before_load_mib": round(
-                    float(sample.get("wired_delta_vs_before_load_mib", 0.0)), 2
+                    float(sample["wired_delta_vs_before_load_mib"]), 2
                 ),
-                "phys_footprint_mib": round(float(sample.get("phys_footprint_mib", 0.0)), 2),
+                "phys_footprint_mib": round(float(sample["phys_footprint_mib"]), 2),
                 "peak_footprint_mib": round(peak_mib, 2),
             }
         )
@@ -204,11 +224,11 @@ def _run_resident_idle_session(
     merged["idle_hold_samples"] = samples
     merged["max_idle_peak_footprint_mib"] = round(max_idle_peak_mib, 2)
     unload_snap = unload.get("snapshot") or {}
-    if last_sample is not None:
+    if pid_persisted and last_sample is not None:
         merged["wired_delta_after_idle_200s_mib"] = float(
-            last_sample.get("wired_delta_vs_before_load_mib", 0.0)
+            last_sample["wired_delta_vs_before_load_mib"]
         )
-        idle_wired_mib = float(last_sample.get("host_wired_mib", 0.0))
+        idle_wired_mib = float(last_sample["host_wired_mib"])
         after_unload_wired_mib = float(unload_snap.get("host_wired_mib", idle_wired_mib))
         merged["unload_wired_release_mib"] = round(idle_wired_mib - after_unload_wired_mib, 2)
         snapshots = dict(merged.get("snapshots") or {})
@@ -536,13 +556,42 @@ def main() -> int:
                 ),
                 2,
             ),
+            "power_info_kern_return": int(
+                (appex_direct_run.get("gpu_signals") or {}).get("power_info_kern_return", -1)
+            ),
+            "idle_pre_decode_task_gpu_utilisation_delta": int(
+                (appex_direct_run.get("gpu_signals") or {}).get(
+                    "idle_pre_decode_task_gpu_utilisation_delta", 0
+                )
+            ),
             "decode_task_gpu_utilisation_delta": int(
                 (appex_direct_run.get("gpu_signals") or {}).get(
                     "decode_task_gpu_utilisation_delta", 0
                 )
             ),
+            "idle_post_decode_task_gpu_utilisation_delta": int(
+                (appex_direct_run.get("gpu_signals") or {}).get(
+                    "idle_post_decode_task_gpu_utilisation_delta", 0
+                )
+            ),
+            "idle_pre_decode_mtl_gpu_time_ms": round(
+                float(
+                    (appex_direct_run.get("gpu_signals") or {}).get(
+                        "idle_pre_decode_mtl_gpu_time_ms", 0.0
+                    )
+                ),
+                3,
+            ),
             "decode_mtl_gpu_time_ms": round(
                 float((appex_direct_run.get("gpu_signals") or {}).get("decode_mtl_gpu_time_ms", 0.0)),
+                3,
+            ),
+            "idle_post_decode_mtl_gpu_time_ms": round(
+                float(
+                    (appex_direct_run.get("gpu_signals") or {}).get(
+                        "idle_post_decode_mtl_gpu_time_ms", 0.0
+                    )
+                ),
                 3,
             ),
         },

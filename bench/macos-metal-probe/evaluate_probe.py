@@ -332,14 +332,41 @@ def evaluate_b2_gpu_signal(
             errors.append(f"B2 ({label}): missing gpu_signals block")
             return None, {}
 
-        decode_power = int(signals.get("decode_task_gpu_utilisation_delta", 0))
-        pre_idle_power = int(signals.get("idle_pre_decode_task_gpu_utilisation_delta", 0))
-        post_idle_power = int(signals.get("idle_post_decode_task_gpu_utilisation_delta", 0))
+        field_errors: list[str] = []
+        decode_power_f = _require_finite_number(
+            signals, "decode_task_gpu_utilisation_delta", f"B2 ({label})", field_errors
+        )
+        pre_idle_power_f = _require_finite_number(
+            signals, "idle_pre_decode_task_gpu_utilisation_delta", f"B2 ({label})", field_errors
+        )
+        post_idle_power_f = _require_finite_number(
+            signals, "idle_post_decode_task_gpu_utilisation_delta", f"B2 ({label})", field_errors
+        )
+        decode_mtl_ms = _require_finite_number(
+            signals, "decode_mtl_gpu_time_ms", f"B2 ({label})", field_errors
+        )
+        decode_mtl_bufs_f = _require_finite_number(
+            signals, "decode_mtl_cmd_buf_count", f"B2 ({label})", field_errors
+        )
+        pre_idle_mtl_ms = _require_finite_number(
+            signals, "idle_pre_decode_mtl_gpu_time_ms", f"B2 ({label})", field_errors
+        )
+        post_idle_mtl_ms = _require_finite_number(
+            signals, "idle_post_decode_mtl_gpu_time_ms", f"B2 ({label})", field_errors
+        )
+        if field_errors:
+            errors.extend(field_errors)
+            return None, {"selected_perf08_signal": None}
 
-        decode_mtl_ms = float(signals.get("decode_mtl_gpu_time_ms", 0.0))
-        decode_mtl_bufs = int(signals.get("decode_mtl_cmd_buf_count", 0))
-        pre_idle_mtl_ms = float(signals.get("idle_pre_decode_mtl_gpu_time_ms", 0.0))
-        post_idle_mtl_ms = float(signals.get("idle_post_decode_mtl_gpu_time_ms", 0.0))
+        assert decode_power_f is not None and pre_idle_power_f is not None
+        assert post_idle_power_f is not None and decode_mtl_ms is not None
+        assert decode_mtl_bufs_f is not None and pre_idle_mtl_ms is not None
+        assert post_idle_mtl_ms is not None
+        decode_power = int(decode_power_f)
+        pre_idle_power = int(pre_idle_power_f)
+        post_idle_power = int(post_idle_power_f)
+        decode_mtl_bufs = int(decode_mtl_bufs_f)
+        power_info_kr = signals.get("power_info_kern_return")
 
         power_valid = decode_power > 0 and pre_idle_power == 0 and post_idle_power == 0
         mtl_valid = (
@@ -365,6 +392,7 @@ def evaluate_b2_gpu_signal(
             "selected_perf08_signal": selected,
             "fallback_to_mtl_command_buffer": selected == "mtl_command_buffer_gpu_time",
             "task_power_info_v2_available_in_sandbox": power_valid,
+            "power_info_kern_return": int(power_info_kr) if isinstance(power_info_kr, int) else None,
             "decode_task_gpu_utilisation_delta": decode_power,
             "idle_pre_decode_task_gpu_utilisation_delta": pre_idle_power,
             "idle_post_decode_task_gpu_utilisation_delta": post_idle_power,
@@ -493,6 +521,13 @@ def validate_a1_handoff_report(report: dict[str, Any]) -> list[str]:
         if not HEX_SHA256_RE.match(str(report.get(sha_key, ""))):
             errors.append(f"A1: {sha_key} must be a 64-character lowercase SHA-256 hex digest")
 
+    if report.get("hardware_model") != "Mac16,12":
+        errors.append(
+            f"A1: hardware_model must be 'Mac16,12' (floor-mac), got '{report.get('hardware_model')}'"
+        )
+    if report.get("llama_tag") != "b12110":
+        errors.append(f"A1: llama_tag must be 'b12110', got '{report.get('llama_tag')}'")
+
     if report.get("b1_passed") is not True:
         errors.append("A1: b1_passed must be true")
     if report.get("b2_passed") is not True:
@@ -539,21 +574,63 @@ def validate_a1_handoff_report(report: dict[str, Any]) -> list[str]:
     gpu = report.get("gpu_signal_verdict")
     if isinstance(gpu, dict):
         sig = gpu.get("selected_perf08_signal")
+        opt_sig = gpu.get("opt_out_selected_perf08_signal")
         if sig not in ("task_power_info_v2", "mtl_command_buffer_gpu_time"):
             errors.append(f"A1: invalid selected_perf08_signal '{sig}'")
-        elif sig == "mtl_command_buffer_gpu_time":
-            decode_ms = _require_finite_number(gpu, "decode_mtl_gpu_time_ms", "A1 (gpu)", errors)
-            if decode_ms is not None and decode_ms <= 0.0:
-                errors.append("A1: decode_mtl_gpu_time_ms must be > 0 for mtl signal")
-            if gpu.get("idle_pre_decode_mtl_gpu_time_ms") != 0.0 or (
-                gpu.get("idle_post_decode_mtl_gpu_time_ms") != 0.0
-            ):
-                errors.append("A1: idle MTL GPU time must be 0.0")
-            opt_ms = _require_finite_number(
-                gpu, "opt_out_decode_mtl_gpu_time_ms", "A1 (gpu)", errors
-            )
-            if opt_ms is not None and opt_ms <= 0.0:
-                errors.append("A1: opt_out_decode_mtl_gpu_time_ms must be > 0")
+        else:
+            if opt_sig != sig:
+                errors.append(
+                    f"A1: opt_out_selected_perf08_signal '{opt_sig}' must match "
+                    f"selected_perf08_signal '{sig}'"
+                )
+            if sig == "mtl_command_buffer_gpu_time":
+                decode_ms = _require_finite_number(
+                    gpu, "decode_mtl_gpu_time_ms", "A1 (gpu)", errors
+                )
+                if decode_ms is not None and decode_ms <= 0.0:
+                    errors.append("A1: decode_mtl_gpu_time_ms must be > 0 for mtl signal")
+                pre_idle = _require_finite_number(
+                    gpu, "idle_pre_decode_mtl_gpu_time_ms", "A1 (gpu)", errors
+                )
+                post_idle = _require_finite_number(
+                    gpu, "idle_post_decode_mtl_gpu_time_ms", "A1 (gpu)", errors
+                )
+                if pre_idle != 0.0 or post_idle != 0.0:
+                    errors.append("A1: idle MTL GPU time must be 0.0")
+                opt_ms = _require_finite_number(
+                    gpu, "opt_out_decode_mtl_gpu_time_ms", "A1 (gpu)", errors
+                )
+                if opt_ms is not None and opt_ms <= 0.0:
+                    errors.append("A1: opt_out_decode_mtl_gpu_time_ms must be > 0")
+                opt_pre = _require_finite_number(
+                    gpu, "opt_out_idle_pre_decode_mtl_gpu_time_ms", "A1 (gpu)", errors
+                )
+                opt_post = _require_finite_number(
+                    gpu, "opt_out_idle_post_decode_mtl_gpu_time_ms", "A1 (gpu)", errors
+                )
+                if opt_pre != 0.0 or opt_post != 0.0:
+                    errors.append("A1: opt-out idle MTL GPU time must be 0.0")
+            elif sig == "task_power_info_v2":
+                decode_pwr = _require_finite_number(
+                    gpu, "decode_task_gpu_utilisation_delta", "A1 (gpu)", errors
+                )
+                if decode_pwr is not None and decode_pwr <= 0.0:
+                    errors.append(
+                        "A1: decode_task_gpu_utilisation_delta must be > 0 for task_power_info_v2"
+                    )
+                pre_pwr = _require_finite_number(
+                    gpu, "idle_pre_decode_task_gpu_utilisation_delta", "A1 (gpu)", errors
+                )
+                post_pwr = _require_finite_number(
+                    gpu, "idle_post_decode_task_gpu_utilisation_delta", "A1 (gpu)", errors
+                )
+                if pre_pwr != 0.0 or post_pwr != 0.0:
+                    errors.append("A1: idle task_gpu_utilisation_delta must be 0")
+                opt_pwr = _require_finite_number(
+                    gpu, "opt_out_decode_task_gpu_utilisation_delta", "A1 (gpu)", errors
+                )
+                if opt_pwr is not None and opt_pwr <= 0.0:
+                    errors.append("A1: opt_out_decode_task_gpu_utilisation_delta must be > 0")
 
     shader = report.get("shader_compile_verdict")
     if isinstance(shader, dict):

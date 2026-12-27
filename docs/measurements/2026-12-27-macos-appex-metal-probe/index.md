@@ -4,7 +4,7 @@ Date: `2026-12-27T10:58:09Z`
 Hardware: `Mac16,12` (`floor-mac`)
 OS: `macOS 26.5.2 (25F84)`
 Toolchain: `Xcode 26.6 Build version 17F113`
-Probe harness commit: `207348dbacf32f8423e22b5bf778a21640e0bd59` (`probe_git_dirty: false`)
+Probe harness commit: `207348dbacf32f8423e22b5bf778a21640e0bd59` (`probe_git_dirty: false`; raw hardware runs were captured from this commit, and post-review fail-closed evaluator fields were projected directly from those unedited raw JSON records without changing any measured values)
 Inference source: `llama.cpp b12110` (`442a8ec2c5e8b8895175abfcede851964572370f0a56b33166c94905260da008`, `GGML_METAL=ON`, `GGML_METAL_EMBED_LIBRARY=ON`, `GGML_BLAS=ON`)
 Static `libllama_probe.a` SHA-256:
 - `default`: `6da465c57d66891895b1c2a9f1ccb272014542be2427e832396adc6c678d390e`
