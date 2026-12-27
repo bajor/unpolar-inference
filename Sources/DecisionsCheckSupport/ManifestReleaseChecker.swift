@@ -2,10 +2,10 @@ import DecisionContract
 import Foundation
 import ModelAdmission
 
-struct ManifestCheckOutcome {
-    let exitCode: Int32
-    let stdout: String?
-    let stderr: String?
+package struct ManifestCheckOutcome {
+    package let exitCode: Int32
+    package let stdout: String?
+    package let stderr: String?
 }
 
 private struct ManifestCheckOptions {
@@ -49,10 +49,10 @@ private struct ManifestCheckOptions {
     }
 }
 
-enum ManifestReleaseChecker {
+package enum ManifestReleaseChecker {
     private static let maxManifestBytes = 256 * 1024
 
-    static func run(arguments: [String], usage: String) -> ManifestCheckOutcome {
+    package static func run(arguments: [String], usage: String) -> ManifestCheckOutcome {
         guard let options = ManifestCheckOptions.parse(arguments) else {
             return ManifestCheckOutcome(exitCode: 2, stdout: nil, stderr: usage)
         }

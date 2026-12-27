@@ -227,11 +227,24 @@ public struct InputContractDescriptor: Equatable, Hashable, Sendable {
 /// Profile contract binding caps, `engine_load_increment_bytes`, and runtime envelope (`contract/profiles.yaml`).
 public struct ProfileContractSpec: Equatable, Hashable, Sendable {
     public static let bytesPerMiB: UInt64 = MiB.bytesPerMiB
+    public static let currentR1ContractVersion = 2
     public static let iosArtifactCapMiB: UInt64 = ProfileMemoryBudget.iosDecision
         .modelArtifactCapMiB
     public static let macosArtifactCapMiB: UInt64 =
         ProfileMemoryBudget.macosDecision.modelArtifactCapMiB
     public static let supportedR1Runtimes: Set<String> = ["llama.cpp"]
+    public static let pinnedIOSArm64BinarySHA256 = SHA256Digest(
+        rawValue: "05b1df33d1a5803a510b80b69fd70a79ff8d0a28875d138f4b7147e4ce9411a4"
+    )
+    public static let pinnedIOSSimulatorBinarySHA256 = SHA256Digest(
+        rawValue: "cb3a381cc2da7e8b9daac9b60148c22ac6fcf6934dfa340c8e3b2fb6fbbf5faa"
+    )
+    public static let pinnedMacOSArm64BinarySHA256 = SHA256Digest(
+        rawValue: "882fe2687f5ad4d146ccb81687f11232a88b7a5ed2ff5020a94a511b1680b6c6"
+    )
+    public static let pinnedMacOSReferenceBinarySHA256 = SHA256Digest(
+        rawValue: "9d484db7ee3a61d32f6abff3e134b9bb8f0ac1d8cb39a1363a646c6fc822b6bf"
+    )
 
     public let profile: ModelProfileKind
     public let contractVersion: Int
@@ -272,10 +285,10 @@ public struct ProfileContractSpec: Equatable, Hashable, Sendable {
         envelope.canonicalSHA256()
     }
 
-    /// Default pre-qualification R1 spec matching `docs/specs/decision-profiles.example.yaml`.
+    /// Default pre-qualification R1 spec matching `contract/profiles.yaml`.
     public static func defaultR1Spec(
         for profile: ModelProfileKind,
-        contractVersion: Int = 1
+        contractVersion: Int = ProfileContractSpec.currentR1ContractVersion
     ) -> ProfileContractSpec {
         switch profile {
         case .iosDecision:
@@ -300,8 +313,8 @@ public struct ProfileContractSpec: Equatable, Hashable, Sendable {
                 runtime: "llama.cpp",
                 runtimeVersion: "b12110",
                 buildBinarySHA256: [
-                    "ios-arm64": nil,
-                    "ios-arm64-simulator": nil,
+                    "ios-arm64": pinnedIOSArm64BinarySHA256,
+                    "ios-arm64-simulator": pinnedIOSSimulatorBinarySHA256,
                 ],
                 backend: .cpu,
                 metal: .forbidden,
@@ -338,7 +351,7 @@ public struct ProfileContractSpec: Equatable, Hashable, Sendable {
             envelope: RuntimeEnvelope(
                 runtime: "llama.cpp",
                 runtimeVersion: "b12110",
-                buildBinarySHA256: ["macos-arm64": nil],
+                buildBinarySHA256: ["macos-arm64": pinnedMacOSArm64BinarySHA256],
                 backend: .metal,
                 metal: .required,
                 gpuOffload: GPUOffloadEnvelope(

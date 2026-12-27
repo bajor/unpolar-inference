@@ -235,11 +235,13 @@ class Task066DArchitectureDiagramTests(unittest.TestCase):
 
             pkg = sandbox / "Package.swift"
             original = pkg.read_text(encoding="utf-8")
-            updated = original.replace(
-                '        .target(\n            name: "BasalRuntime",\n            dependencies: ["DecisionContract"],',
-                '        .target(\n            name: "BasalRuntime",\n            dependencies: ["DecisionContract", "ModelAdmission"],',
-                1,
+            updated, count = re.subn(
+                r'(name:\s*"BasalRuntime",\s*dependencies:\s*\[)',
+                r'\1\n                "ModelAdmission",',
+                original,
+                count=1,
             )
+            self.assertEqual(count, 1)
             self.assertNotEqual(original, updated)
             pkg.write_text(updated, encoding="utf-8")
             _git(sandbox, "add", "Package.swift")

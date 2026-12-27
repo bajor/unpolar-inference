@@ -1,5 +1,6 @@
 import BasalRuntime
 import DecisionContract
+import DecisionsCheckSupport
 import Foundation
 import ModelAdmission
 import ModelPreparation
@@ -22,14 +23,43 @@ struct DecisionsCLI {
                 BasalRuntimeModule.moduleName,
                 ModelPreparationModule.moduleName,
             ]
-            print("decisions (DecisionKit skeleton): \(modules.joined(separator: ", "))")
+            print("decisions (DecisionKit): \(modules.joined(separator: ", "))")
             return
         }
-        guard subcommand == "check" else {
-            writeError("Unsupported subcommand '\(subcommand)'. Expected: check")
+        switch subcommand {
+        case "check":
+            exit(runCheck(Array(args.dropFirst())))
+        case "backends", "runtime-info":
+            exit(runBackends())
+        default:
+            writeError("Unsupported subcommand '\(subcommand)'. Expected: check, backends")
             exit(2)
         }
-        exit(runCheck(Array(args.dropFirst())))
+    }
+
+    private static func runBackends() -> Int32 {
+        do {
+            let report = try BasalRuntimeModule.inspectStartupBackends()
+            let payload = CanonicalJSONValue.object([
+                "backends": .array(
+                    report.registeredBackends.map {
+                        .object([
+                            "description": .string($0.description),
+                            "device_type": .string($0.deviceType.rawValue),
+                            "name": .string($0.name),
+                        ])
+                    }
+                ),
+                "profile": .string(report.profile.rawValue),
+                "runtime": .string("llama.cpp"),
+                "slice": .string(report.slice.rawValue),
+            ])
+            print(payload.canonicalString())
+            return 0
+        } catch {
+            writeError("\(error)")
+            return 1
+        }
     }
 
     private static func runCheck(_ args: [String]) -> Int32 {
@@ -81,31 +111,5 @@ struct DecisionsCLI {
 
     private static func writeError(_ message: String) {
         FileHandle.standardError.write(Data((message + "\n").utf8))
-    }
-}
-
-/// Strict JSON numeric helpers rejecting Darwin `NSNumber` bool/float coercion.
-enum StrictJSON {
-    static func isBool(_ number: NSNumber) -> Bool {
-        CFGetTypeID(number) == CFBooleanGetTypeID()
-    }
-
-    static func int(_ raw: Any?) -> Int? {
-        guard let num = raw as? NSNumber, !isBool(num), !CFNumberIsFloatType(num) else {
-            return nil
-        }
-        return num.intValue
-    }
-
-    static func uint64(_ raw: Any?) -> UInt64? {
-        guard
-            let num = raw as? NSNumber,
-            !isBool(num),
-            !CFNumberIsFloatType(num),
-            num.int64Value >= 0
-        else {
-            return nil
-        }
-        return num.uint64Value
     }
 }

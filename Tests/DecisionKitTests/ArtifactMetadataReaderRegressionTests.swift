@@ -224,7 +224,7 @@ extension ArtifactMetadataReaderRegressionTests {
         blobs: [BlobEntry],
         tupleSHA256: SHA256Digest
     ) -> ProfileArtifactManifest {
-        let spec = ProfileContractSpec.defaultR1Spec(for: profile, contractVersion: 1)
+        let spec = ProfileContractSpec.defaultR1Spec(for: profile)
         let minOS =
             profile == .iosDecision
             ? MinOSVersions(ios: "26.0", ipados: "26.0")

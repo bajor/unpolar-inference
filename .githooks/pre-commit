@@ -23,8 +23,8 @@ if [ "$(uname -s)" = "Darwin" ] && [ "${UNPOLAR_IN_SWIFT_TEST:-0}" != "1" ]; the
       done <<EOF
 $git_local_vars
 EOF
-      env -u BASE_SHA -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u STAGED swift build -Xswiftc -warnings-as-errors
-      env -u BASE_SHA -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u STAGED UNPOLAR_IN_SWIFT_TEST=1 swift test -Xswiftc -warnings-as-errors
+      env -u BASE_SHA -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u STAGED swift build --disable-keychain -Xswiftc -warnings-as-errors
+      env -u BASE_SHA -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u STAGED UNPOLAR_IN_SWIFT_TEST=1 swift test --disable-keychain -Xswiftc -warnings-as-errors
     )
   fi
 fi

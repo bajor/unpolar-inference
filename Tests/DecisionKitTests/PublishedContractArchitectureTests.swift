@@ -7,10 +7,11 @@ struct PublishedContractArchitectureTests {
     @Test("@task-066a A1 change under contract/ triggers protected-path maintainer gate")
     func contractChangeRequiresMaintainerApproval() throws {
         try RepositoryFixture.withDisposableRepo { repo in
+            let nextVer = ProfileContractSpec.currentR1ContractVersion + 1
             try RepositoryFixture.commitFile(
                 "contract/VERSION",
-                content: "2\n",
-                message: "Bump contract/VERSION to 2",
+                content: "\(nextVer)\n",
+                message: "Bump contract/VERSION to \(nextVer)",
                 in: repo
             )
             let outputFile = FileManager.default.temporaryDirectory
@@ -91,13 +92,19 @@ struct PublishedContractArchitectureTests {
     private func buildStandaloneDecisions(in repo: URL, scratchDir: URL) throws -> String {
         let build = try RepositoryFixture.run(
             "/usr/bin/swift",
-            arguments: ["build", "--scratch-path", scratchDir.path, "--product", "decisions"],
+            arguments: [
+                "build", "--disable-keychain", "--scratch-path", scratchDir.path,
+                "--product", "decisions",
+            ],
             in: repo
         )
         #expect(build.status == 0, "\(build.combinedOutput)")
         let binPathRun = try RepositoryFixture.run(
             "/usr/bin/swift",
-            arguments: ["build", "--scratch-path", scratchDir.path, "--show-bin-path"],
+            arguments: [
+                "build", "--disable-keychain", "--scratch-path", scratchDir.path,
+                "--show-bin-path",
+            ],
             in: repo
         )
         try #require(binPathRun.status == 0, "\(binPathRun.combinedOutput)")
