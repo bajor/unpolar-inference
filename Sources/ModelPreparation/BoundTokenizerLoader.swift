@@ -14,9 +14,9 @@ public actor BoundTokenizerLoader {
 
     /// Loads and caches the pure-Swift BPE tokenizer verified strictly by `binding` (`bytes` + `sha256`).
     ///
-    /// When `compactTableURL` is supplied and present on disk, loads the compact `.utok` table after
-    /// verifying its checksum and embedded `tokenizer.json` digest binding; otherwise streams
-    /// `tokenizerJSONURL` after verifying its SHA-256 and byte length against `binding`.
+    /// When `compactTableURL` is supplied, loads that compact `.utok` table fail-closed after
+    /// verifying its checksum and embedded `tokenizer.json` digest binding; otherwise maps and
+    /// byte-scans `tokenizerJSONURL` after verifying its SHA-256 and byte length against `binding`.
     public func loadTokenizer(
         for binding: TokenizerDigestBinding,
         tokenizerJSONURL: URL,
@@ -26,7 +26,7 @@ public actor BoundTokenizerLoader {
             return cached
         }
         let loaded: Qwen35BPETokenizer
-        if let compactTableURL, FileManager.default.fileExists(atPath: compactTableURL.path) {
+        if let compactTableURL {
             loaded = try Qwen35BPETokenizer.loadCompactTable(
                 from: compactTableURL,
                 expectedTokenizerSHA256: binding.sha256,
@@ -47,7 +47,6 @@ public actor BoundTokenizerLoader {
     public func loadPromptTokenCounter(
         for admitted: AdmittedArtifact,
         releaseDirectory: URL,
-        chatTemplate: Format2ChatTemplate = .qwen35NoThinking,
         compactTableURL: URL? = nil
     ) throws(BasalRuntimeError) -> Format2PromptTokenCounter {
         let tokenizerURL = releaseDirectory.appendingPathComponent(admitted.tokenizerBinding.path)
@@ -56,31 +55,7 @@ public actor BoundTokenizerLoader {
             tokenizerJSONURL: tokenizerURL,
             compactTableURL: compactTableURL
         )
-        return Format2PromptTokenCounter(tokenizer: tokenizer, chatTemplate: chatTemplate)
-    }
-
-    /// Evaluates rendered format-2 prompt fit off-MainActor for filter-save validation (`ADR-0064` #6).
-    public func evaluatePromptFit(
-        question: Format2Question,
-        spec: ProfileContractSpec,
-        nCtx: Int,
-        orders: Int = 1,
-        binding: TokenizerDigestBinding,
-        tokenizerJSONURL: URL,
-        compactTableURL: URL? = nil
-    ) throws(BasalRuntimeError) -> Format2PromptFitReport {
-        let tokenizer = try loadTokenizer(
-            for: binding,
-            tokenizerJSONURL: tokenizerJSONURL,
-            compactTableURL: compactTableURL
-        )
-        let counter = Format2PromptTokenCounter(tokenizer: tokenizer)
-        return try counter.evaluatePromptFit(
-            question: question,
-            spec: spec,
-            nCtx: nCtx,
-            orders: orders
-        )
+        return Format2PromptTokenCounter(tokenizer: tokenizer)
     }
 
     /// Clears cached tokenizers (for example on app backgrounding or model switch).

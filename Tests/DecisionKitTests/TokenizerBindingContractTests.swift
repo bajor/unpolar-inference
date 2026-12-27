@@ -70,8 +70,7 @@ struct TokenizerBindingContractTests {
 
             let releaseFiles = try TokenizerTestBundleBuilder.writeRelease(
                 in: tempDir,
-                tokenizerData: originalTokData,
-                tokenizerSHA: originalTokSHA
+                tokenizerData: originalTokData
             )
             try verifyValidAndReplacedBundle(
                 releaseFiles: releaseFiles,
@@ -256,16 +255,11 @@ struct TokenizerBindingContractTests {
     private enum TokenizerTestBundleBuilder {
         static func writeRelease(
             in dir: URL,
-            tokenizerData: Data,
-            tokenizerSHA: SHA256Digest
+            tokenizerData: Data
         ) throws -> WrittenReleaseBundle {
             let iosDir = dir.appendingPathComponent("ios", isDirectory: true)
             try FileManager.default.createDirectory(at: iosDir, withIntermediateDirectories: true)
-            let (blobs, digests) = try writeBlobs(
-                in: dir,
-                tokenizerData: tokenizerData,
-                tokenizerSHA: tokenizerSHA
-            )
+            let (blobs, digests) = try writeBlobs(in: dir, tokenizerData: tokenizerData)
             let profile = makeSignedProfile(blobs: blobs)
             let manifest = ReleaseArtifactManifest(
                 releaseKind: .bundledDefault,
@@ -292,8 +286,7 @@ struct TokenizerBindingContractTests {
 
         private static func writeBlobs(
             in dir: URL,
-            tokenizerData: Data,
-            tokenizerSHA: SHA256Digest
+            tokenizerData: Data
         ) throws -> ([BlobEntry], [String: BlobDigestSnapshot]) {
             let basalText =
                 #"{"prompt":2,"architecture":"qwen35","readout":"#
@@ -319,8 +312,7 @@ struct TokenizerBindingContractTests {
             var digests: [String: BlobDigestSnapshot] = [:]
             for (rel, data) in entries {
                 try data.write(to: dir.appendingPathComponent(rel))
-                let sha =
-                    rel == "ios/tokenizer.json" ? tokenizerSHA : PureSHA256.hash(Array(data))
+                let sha = PureSHA256.hash(Array(data))
                 blobs.append(BlobEntry(path: rel, bytes: UInt64(data.count), sha256: sha))
                 digests[rel] = BlobDigestSnapshot(bytes: UInt64(data.count), sha256: sha)
             }

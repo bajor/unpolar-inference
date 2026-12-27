@@ -24,7 +24,6 @@ enum DecisionsTokenizeSwiftCommand {
                 guard let step = opts.consumeFlag(args, at: idx) else { return nil }
                 idx += step
             }
-            guard opts.tokenizerPath != nil else { return nil }
             let hasInput = (opts.text != nil) != (opts.inputPath != nil)
             guard hasInput || opts.checkOptionCodes else { return nil }
             return opts
@@ -111,11 +110,9 @@ enum DecisionsTokenizeSwiftCommand {
                     writeError("decisions tokenize-swift: --input must be a JSON array of strings")
                     return 2
                 }
-                var batch: [CanonicalJSONValue] = []
-                batch.reserveCapacity(texts.count)
-                for item in texts {
+                let batch = try texts.map { item -> CanonicalJSONValue in
                     let ids = try tokenizer.tokenize(item)
-                    batch.append(.array(ids.map { .int(Int64($0)) }))
+                    return .array(ids.map { .int(Int64($0)) })
                 }
                 resultEntries["batch"] = .array(batch)
             }

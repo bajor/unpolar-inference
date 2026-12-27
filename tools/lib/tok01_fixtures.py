@@ -79,8 +79,6 @@ def build_synthetic_fixture_tokenizer() -> dict[str, Any]:
     def add_piece(raw: str) -> None:
         nonlocal next_id
         encoded = "".join(b2u[b] for b in raw.encode("utf-8"))
-        if encoded in vocab:
-            return
         cur = encoded[0]
         for ch in encoded[1:]:
             merged = cur + ch

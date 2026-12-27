@@ -32,15 +32,12 @@ public struct Format2PromptTokenCounter: Sendable {
 
     public init(
         tokenizer: Qwen35BPETokenizer,
-        chatTemplate: Format2ChatTemplate = .qwen35NoThinking,
-        extraSpecialTokenNames: [String] = []
+        chatTemplate: Format2ChatTemplate = .qwen35NoThinking
     ) {
         self.tokenizer = tokenizer
-        let specials = Array(Set(tokenizer.specialTokenNames).union(extraSpecialTokenNames))
-            .sorted()
         self.renderer = Format2PromptRenderer(
             chatTemplate: chatTemplate,
-            neutralizer: Format2Neutralizer(specialTokenNames: specials)
+            neutralizer: Format2Neutralizer(specialTokenNames: tokenizer.specialTokenNames)
         )
     }
 

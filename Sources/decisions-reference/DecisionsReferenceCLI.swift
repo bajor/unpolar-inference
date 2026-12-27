@@ -54,15 +54,9 @@ struct DecisionsReferenceCLI {
 
 #if os(macOS)
     extension DecisionsReferenceCLI {
-        private struct TokenizeArgs {
+        private struct ModelValueArgs {
             let modelPath: String
-            let text: String
-            let normalizeNFC: Bool
-        }
-
-        private struct TokenizeBatchArgs {
-            let modelPath: String
-            let inputPath: String
+            let value: String
             let normalizeNFC: Bool
         }
 
@@ -133,7 +127,7 @@ struct DecisionsReferenceCLI {
         }
 
         private static func runTokenize(_ args: [String]) -> Int32 {
-            guard let parsed = parseTokenizeArgs(args) else {
+            guard let parsed = parseModelArgs(args, valueFlag: "--text") else {
                 writeError(usage)
                 return 2
             }
@@ -141,7 +135,7 @@ struct DecisionsReferenceCLI {
             guard
                 let batch = tokenizeBatchWithReferenceModel(
                     modelPath: parsed.modelPath,
-                    texts: [parsed.text],
+                    texts: [parsed.value],
                     normalizeNFC: parsed.normalizeNFC
                 ),
                 let tokens = batch.first
@@ -153,21 +147,21 @@ struct DecisionsReferenceCLI {
         }
 
         private static func runTokenizeBatch(_ args: [String]) -> Int32 {
-            guard let parsed = parseTokenizeBatchArgs(args) else {
+            guard let parsed = parseModelArgs(args, valueFlag: "--input") else {
                 writeError(usage)
                 return 2
             }
             guard validateNoMetalBackends() else { return 1 }
             let texts: [String]
             do {
-                let data = try Data(contentsOf: URL(fileURLWithPath: parsed.inputPath))
+                let data = try Data(contentsOf: URL(fileURLWithPath: parsed.value))
                 guard let decoded = try JSONSerialization.jsonObject(with: data) as? [String] else {
                     writeError("decisions-reference: --input must be a JSON array of strings")
                     return 2
                 }
                 texts = decoded
             } catch {
-                writeError("decisions-reference: failed reading '\(parsed.inputPath)': \(error)")
+                writeError("decisions-reference: failed reading '\(parsed.value)': \(error)")
                 return 2
             }
             guard
@@ -202,9 +196,12 @@ struct DecisionsReferenceCLI {
             }
         }
 
-        private static func parseTokenizeArgs(_ args: [String]) -> TokenizeArgs? {
+        private static func parseModelArgs(
+            _ args: [String],
+            valueFlag: String
+        ) -> ModelValueArgs? {
             var modelPath: String?
-            var text: String?
+            var value: String?
             var normalizeNFC = false
             var idx = 0
             while idx < args.count {
@@ -212,8 +209,8 @@ struct DecisionsReferenceCLI {
                 case "--model" where idx + 1 < args.count:
                     modelPath = args[idx + 1]
                     idx += 2
-                case "--text" where idx + 1 < args.count:
-                    text = args[idx + 1]
+                case valueFlag where idx + 1 < args.count:
+                    value = args[idx + 1]
                     idx += 2
                 case "--normalize-nfc":
                     normalizeNFC = true
@@ -222,36 +219,8 @@ struct DecisionsReferenceCLI {
                     return nil
                 }
             }
-            guard let modelPath, let text else { return nil }
-            return TokenizeArgs(modelPath: modelPath, text: text, normalizeNFC: normalizeNFC)
-        }
-
-        private static func parseTokenizeBatchArgs(_ args: [String]) -> TokenizeBatchArgs? {
-            var modelPath: String?
-            var inputPath: String?
-            var normalizeNFC = false
-            var idx = 0
-            while idx < args.count {
-                switch args[idx] {
-                case "--model" where idx + 1 < args.count:
-                    modelPath = args[idx + 1]
-                    idx += 2
-                case "--input" where idx + 1 < args.count:
-                    inputPath = args[idx + 1]
-                    idx += 2
-                case "--normalize-nfc":
-                    normalizeNFC = true
-                    idx += 1
-                default:
-                    return nil
-                }
-            }
-            guard let modelPath, let inputPath else { return nil }
-            return TokenizeBatchArgs(
-                modelPath: modelPath,
-                inputPath: inputPath,
-                normalizeNFC: normalizeNFC
-            )
+            guard let modelPath, let value else { return nil }
+            return ModelValueArgs(modelPath: modelPath, value: value, normalizeNFC: normalizeNFC)
         }
 
         private static func tokenizeBatchWithReferenceModel(

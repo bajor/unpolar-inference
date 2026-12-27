@@ -43,7 +43,7 @@ enum Qwen35TokenizerJSONLoader {
                 guard let model = parsedModel else {
                     return .failure(.invalidTokenizer("tokenizer.json missing 'model' object"))
                 }
-                let tokenizer = try Qwen35BPETokenizer(
+                let tokenizer = Qwen35BPETokenizer(
                     sourceSHA256: sourceSHA256,
                     sourceBytes: sourceBytes,
                     normalizer: normalizer,
@@ -67,7 +67,6 @@ enum Qwen35TokenizerJSONLoader {
     private static func parseNormalizer(
         _ cursor: inout UTF8JSONCursor
     ) throws(BasalRuntimeError) -> Qwen35NormalizerKind {
-        cursor.skipWhitespace()
         if cursor.consumeLiteral("null") {
             return .none
         }
@@ -323,11 +322,7 @@ extension Qwen35TokenizerJSONLoader {
 
     /// Standard GPT-2 / Qwen2 / Qwen3.5 `bytes_to_unicode` bijection (256 printable scalars).
     static func gpt2ByteToUnicode() -> [String] {
-        var direct = Set<Int>()
-        for code in 33...126 { direct.insert(code) }
-        for code in 161...172 { direct.insert(code) }
-        for code in 174...255 { direct.insert(code) }
-
+        let direct = Set(33...126).union(161...172).union(174...255)
         var result = [String](repeating: "", count: 256)
         var extra = 0
         for byteVal in 0..<256 {
@@ -358,19 +353,19 @@ enum Qwen35CompactVocabCodec {
         var out = Data()
         out.reserveCapacity(headerBytes + 1024 + tokenizer.mergeTable.count * 16 + trailerBytes)
         out.append(contentsOf: magic)
-        appendUInt32(version, to: &out)
+        appendInteger(version, to: &out)
         out.append(tokenizer.normalizer.rawValue)
         out.append(contentsOf: [0, 0, 0])
-        appendUInt64(tokenizer.sourceBytes, to: &out)
+        appendInteger(tokenizer.sourceBytes, to: &out)
         out.append(contentsOf: hexToBytes(tokenizer.sourceSHA256.rawValue))
-        appendUInt32(UInt32(tokenizer.addedTokens.count), to: &out)
-        appendUInt32(UInt32(tokenizer.mergeTable.count), to: &out)
+        appendInteger(UInt32(tokenizer.addedTokens.count), to: &out)
+        appendInteger(UInt32(tokenizer.mergeTable.count), to: &out)
 
         for id in tokenizer.byteToTokenID {
-            appendInt32(id, to: &out)
+            appendInteger(id, to: &out)
         }
         for tok in tokenizer.addedTokens {
-            appendInt32(tok.id, to: &out)
+            appendInteger(tok.id, to: &out)
             var flags: UInt8 = 0
             if tok.singleWord { flags |= 1 << 0 }
             if tok.lstrip { flags |= 1 << 1 }
@@ -379,7 +374,7 @@ enum Qwen35CompactVocabCodec {
             if tok.special { flags |= 1 << 4 }
             out.append(flags)
             let utf8 = Array(tok.content.utf8)
-            appendUInt16(UInt16(utf8.count), to: &out)
+            appendInteger(UInt16(utf8.count), to: &out)
             out.append(contentsOf: utf8)
         }
 
@@ -391,10 +386,10 @@ enum Qwen35CompactVocabCodec {
             let right = Int32(bitPattern: UInt32(truncatingIfNeeded: pairKey))
             let rank = UInt32(val >> 32)
             let merged = Int32(bitPattern: UInt32(truncatingIfNeeded: val))
-            appendInt32(left, to: &out)
-            appendInt32(right, to: &out)
-            appendUInt32(rank, to: &out)
-            appendInt32(merged, to: &out)
+            appendInteger(left, to: &out)
+            appendInteger(right, to: &out)
+            appendInteger(rank, to: &out)
+            appendInteger(merged, to: &out)
         }
 
         let checksum = SHA256.hash(data: out)
@@ -411,9 +406,10 @@ enum Qwen35CompactVocabCodec {
         let body = try verifyTrailerAndSliceBody(data)
         var reader = BinaryReader(data: body)
         let header = try decodeHeader(&reader)
-        try verifyHeaderBinding(
-            header,
+        try Qwen35BPETokenizer.verifyExpectedBinding(
             pathLabel: pathLabel,
+            actualSHA256: header.sourceSHA256,
+            actualBytes: header.sourceBytes,
             expectedSHA256: expectedTokenizerSHA256,
             expectedBytes: expectedTokenizerBytes
         )
@@ -423,7 +419,7 @@ enum Qwen35CompactVocabCodec {
         guard reader.remaining == 0 else {
             throw .invalidTokenizer("compact vocab table has \(reader.remaining) trailing bytes")
         }
-        return try Qwen35BPETokenizer(
+        return Qwen35BPETokenizer(
             sourceSHA256: header.sourceSHA256,
             sourceBytes: header.sourceBytes,
             normalizer: header.normalizer,
@@ -472,11 +468,7 @@ enum Qwen35CompactVocabCodec {
         else {
             throw .invalidTokenizer("compact vocab table malformed header")
         }
-        let shaHex = shaBytes.map { byte in
-            let text = String(byte, radix: 16)
-            return text.count == 1 ? "0" + text : text
-        }.joined()
-        guard let sourceSHA = SHA256Digest(rawValue: shaHex) else {
+        guard let sourceSHA = Qwen35BPETokenizer.formatSHA256Hex(shaBytes) else {
             throw .invalidTokenizer("compact vocab table invalid source SHA-256")
         }
         return CompactHeader(
@@ -486,25 +478,6 @@ enum Qwen35CompactVocabCodec {
             addedCount: Int(addedCount),
             mergeCount: Int(mergeCount)
         )
-    }
-
-    private static func verifyHeaderBinding(
-        _ header: CompactHeader,
-        pathLabel: String,
-        expectedSHA256: SHA256Digest?,
-        expectedBytes: UInt64?
-    ) throws(BasalRuntimeError) {
-        guard let expectedSHA256 else { return }
-        let expBytes = expectedBytes ?? header.sourceBytes
-        if header.sourceSHA256 != expectedSHA256 || header.sourceBytes != expBytes {
-            throw .tokenizerDigestMismatch(
-                path: pathLabel,
-                expectedSHA256: expectedSHA256,
-                expectedBytes: expBytes,
-                actualSHA256: header.sourceSHA256,
-                actualBytes: header.sourceBytes
-            )
-        }
     }
 
     private static func decodeByteTable(
@@ -573,21 +546,7 @@ enum Qwen35CompactVocabCodec {
 }
 
 extension Qwen35CompactVocabCodec {
-    private static func appendUInt16(_ value: UInt16, to out: inout Data) {
-        var littleEndianValue = value.littleEndian
-        withUnsafeBytes(of: &littleEndianValue) { out.append(contentsOf: $0) }
-    }
-
-    private static func appendUInt32(_ value: UInt32, to out: inout Data) {
-        var littleEndianValue = value.littleEndian
-        withUnsafeBytes(of: &littleEndianValue) { out.append(contentsOf: $0) }
-    }
-
-    private static func appendInt32(_ value: Int32, to out: inout Data) {
-        appendUInt32(UInt32(bitPattern: value), to: &out)
-    }
-
-    private static func appendUInt64(_ value: UInt64, to out: inout Data) {
+    private static func appendInteger<T: FixedWidthInteger>(_ value: T, to out: inout Data) {
         var littleEndianValue = value.littleEndian
         withUnsafeBytes(of: &littleEndianValue) { out.append(contentsOf: $0) }
     }

@@ -7,6 +7,7 @@ import json
 import subprocess
 import tempfile
 import unicodedata
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,14 @@ from .tok01_fixtures import (
     build_synthetic_fixture_tokenizer,
     build_tok01_corpus_prompts,
     render_format2_prompt,
+)
+
+_PROBE_PROMPT = render_format2_prompt(
+    state="Hello",
+    question="Test?",
+    options=["Yes", "No"],
+    lang="en",
+    special_names=TEMPLATE_SPECIAL_NAMES,
 )
 
 
@@ -36,19 +45,12 @@ def _hf_encode(hf_tok: Any, text: str) -> list[int]:
 
 
 def _hf_option_code_ids(hf_tok: Any) -> tuple[list[int], list[str]]:
-    probe = render_format2_prompt(
-        state="Hello",
-        question="Test?",
-        options=["Yes", "No"],
-        lang="en",
-        special_names=TEMPLATE_SPECIAL_NAMES,
-    )
-    base_ids = _hf_encode(hf_tok, probe)
+    base_ids = _hf_encode(hf_tok, _PROBE_PROMPT)
     code_ids: list[int] = []
     seen: set[int] = set()
     errors: list[str] = []
     for code in FORMAT2_CODES:
-        full_ids = _hf_encode(hf_tok, probe + code)
+        full_ids = _hf_encode(hf_tok, _PROBE_PROMPT + code)
         if len(full_ids) != len(base_ids) + 1 or full_ids[: len(base_ids)] != base_ids:
             errors.append(
                 f"TOK-01 (B4): option code '{code}' is not a single token at answer position"
@@ -144,7 +146,6 @@ def write_tok01_parity_fixtures(repo_root: Path, pico_dir: Path) -> dict[str, An
     return {
         "case_count": len(rows),
         "fixture_sha256": fixture_sha,
-        "corpus_sha256": corpus_sha,
     }
 
 
@@ -167,6 +168,28 @@ def mutate_tokenizer_id(tok_obj: dict[str, Any]) -> dict[str, Any]:
     return mutated
 
 
+def _run_batch_cli(
+    base_cmd: list[str],
+    prompts: list[str],
+    label: str,
+) -> tuple[dict[str, Any] | None, str | None]:
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
+        json.dump(prompts, tf, ensure_ascii=False)
+        input_path = Path(tf.name)
+    try:
+        proc = subprocess.run(
+            [*base_cmd, "--input", str(input_path)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return None, proc.stderr.strip() or f"{label} exited {proc.returncode}"
+        return json.loads(proc.stdout), None
+    finally:
+        input_path.unlink(missing_ok=True)
+
+
 def _run_swift_tokenize_batch(
     decisions_bin: Path,
     tokenizer_path: Path,
@@ -176,30 +199,14 @@ def _run_swift_tokenize_batch(
     expected_bytes: int | None = None,
     check_option_codes: bool = False,
 ) -> tuple[dict[str, Any] | None, str | None]:
-    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
-        json.dump(prompts, tf, ensure_ascii=False)
-        input_path = Path(tf.name)
-    try:
-        cmd = [
-            str(decisions_bin),
-            "tokenize-swift",
-            "--tokenizer",
-            str(tokenizer_path),
-            "--input",
-            str(input_path),
-        ]
-        if expected_sha256 is not None:
-            cmd.extend(["--expected-sha256", expected_sha256])
-        if expected_bytes is not None:
-            cmd.extend(["--expected-bytes", str(expected_bytes)])
-        if check_option_codes:
-            cmd.append("--check-option-codes")
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if proc.returncode != 0:
-            return None, proc.stderr.strip() or f"decisions tokenize-swift exited {proc.returncode}"
-        return json.loads(proc.stdout), None
-    finally:
-        input_path.unlink(missing_ok=True)
+    cmd = [str(decisions_bin), "tokenize-swift", "--tokenizer", str(tokenizer_path)]
+    if expected_sha256 is not None:
+        cmd.extend(["--expected-sha256", expected_sha256])
+    if expected_bytes is not None:
+        cmd.extend(["--expected-bytes", str(expected_bytes)])
+    if check_option_codes:
+        cmd.append("--check-option-codes")
+    return _run_batch_cli(cmd, prompts, "decisions tokenize-swift")
 
 
 def _run_reference_tokenize_batch(
@@ -207,36 +214,21 @@ def _run_reference_tokenize_batch(
     gguf_path: Path,
     prompts: list[str],
     *,
-    normalize_nfc: bool = True,
+    normalize_nfc: bool,
 ) -> tuple[list[list[int]] | None, str | None]:
-    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
-        json.dump(prompts, tf, ensure_ascii=False)
-        input_path = Path(tf.name)
-    try:
-        cmd = [
-            str(reference_bin),
-            "tokenize-batch",
-            "--model",
-            str(gguf_path),
-            "--input",
-            str(input_path),
-        ]
-        if normalize_nfc:
-            cmd.append("--normalize-nfc")
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if proc.returncode != 0:
-            return None, proc.stderr.strip() or f"decisions-reference exited {proc.returncode}"
-        return json.loads(proc.stdout)["batch"], None
-    finally:
-        input_path.unlink(missing_ok=True)
+    cmd = [str(reference_bin), "tokenize-batch", "--model", str(gguf_path)]
+    if normalize_nfc:
+        cmd.append("--normalize-nfc")
+    out, err = _run_batch_cli(cmd, prompts, "decisions-reference")
+    return (out["batch"], None) if out is not None else (None, err)
 
 
-def _check_python_b2_mutations(
+def _check_b2_mutations(
     tok_obj: dict[str, Any],
-    prompts: list[str],
-    expected_ids: list[list[int]],
+    side: str,
+    check_passes: Callable[[Path], bool],
 ) -> list[str]:
-    """Verify mutated vocab entry and mutated token ID both fail Python HF parity (B2)."""
+    """Verify both vocab-entry and token-ID mutations fail parity on `side` (B2)."""
     errors: list[str] = []
     for label, mutated_obj in (
         ("vocab-entry", mutate_tokenizer_vocab_entry(tok_obj)),
@@ -246,20 +238,28 @@ def _check_python_b2_mutations(
             json.dump(mutated_obj, tf, ensure_ascii=False)
             tmp_path = Path(tf.name)
         try:
-            failed = False
-            try:
-                tok = _load_hf_tokenizer(tmp_path)
-                if [_hf_encode(tok, p) for p in prompts] != expected_ids:
-                    failed = True
-            except Exception:
-                failed = True
-            if not failed:
+            if check_passes(tmp_path):
                 errors.append(
-                    f"TOK-01 (B2): Python HF parity unexpectedly passed after {label} mutation"
+                    f"TOK-01 (B2): {side} parity unexpectedly passed after {label} mutation"
                 )
         finally:
             tmp_path.unlink(missing_ok=True)
     return errors
+
+
+def _check_python_b2_mutations(
+    tok_obj: dict[str, Any],
+    prompts: list[str],
+    expected_ids: list[list[int]],
+) -> list[str]:
+    def passes(path: Path) -> bool:
+        try:
+            tok = _load_hf_tokenizer(path)
+            return [_hf_encode(tok, p) for p in prompts] == expected_ids
+        except Exception:
+            return False
+
+    return _check_b2_mutations(tok_obj, "Python HF", passes)
 
 
 def _check_swift_b2_mutations(
@@ -268,24 +268,11 @@ def _check_swift_b2_mutations(
     prompts: list[str],
     expected_ids: list[list[int]],
 ) -> list[str]:
-    """Verify mutated vocab entry and mutated token ID both fail Swift BPE parity (B2)."""
-    errors: list[str] = []
-    for label, mutated_obj in (
-        ("vocab-entry", mutate_tokenizer_vocab_entry(tok_obj)),
-        ("token-id", mutate_tokenizer_id(tok_obj)),
-    ):
-        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
-            json.dump(mutated_obj, tf, ensure_ascii=False)
-            tmp_path = Path(tf.name)
-        try:
-            out, err = _run_swift_tokenize_batch(decisions_bin, tmp_path, prompts)
-            if err is None and out is not None and out.get("batch") == expected_ids:
-                errors.append(
-                    f"TOK-01 (B2): Swift parity unexpectedly passed after {label} mutation"
-                )
-        finally:
-            tmp_path.unlink(missing_ok=True)
-    return errors
+    def passes(path: Path) -> bool:
+        out, err = _run_swift_tokenize_batch(decisions_bin, path, prompts)
+        return err is None and out is not None and out.get("batch") == expected_ids
+
+    return _check_b2_mutations(tok_obj, "Swift", passes)
 
 
 def _validate_corpus_and_manifest(
@@ -471,13 +458,6 @@ def _check_shipped_model_parity(
         )
     )
     expected_code_ids = list(pico_meta["code_ids"])
-    probe_prompt = render_format2_prompt(
-        state="Hello",
-        question="Test?",
-        options=["Yes", "No"],
-        lang="en",
-        special_names=tuple(pico_meta["special_names"]),
-    )
 
     try:
         hf_pico = _load_hf_tokenizer(tok_path)
@@ -526,7 +506,7 @@ def _check_shipped_model_parity(
         if not gguf_path.is_file():
             errors.append(f"TOK-01: missing GGUF file at '{gguf_path}'")
         else:
-            ref_inputs = [*all_prompts, probe_prompt, *(probe_prompt + c for c in FORMAT2_CODES)]
+            ref_inputs = [*all_prompts, _PROBE_PROMPT, *(_PROBE_PROMPT + c for c in FORMAT2_CODES)]
             ref_batch, ref_err = _run_reference_tokenize_batch(
                 decisions_reference_bin,
                 gguf_path,

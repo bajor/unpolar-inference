@@ -141,11 +141,7 @@ public struct BasalModelDirectory: Equatable, Sendable {
                 hasher.update(data: chunk)
                 totalBytes += UInt64(chunk.count)
             }
-            let hex = hasher.finalize().map { byte in
-                let text = String(byte, radix: 16)
-                return text.count == 1 ? "0" + text : text
-            }.joined()
-            guard let digest = SHA256Digest(rawValue: hex) else {
+            guard let digest = Qwen35BPETokenizer.formatSHA256Hex(hasher.finalize()) else {
                 preconditionFailure("CryptoKit SHA256 produced invalid hex")
             }
             return BlobDigestSnapshot(bytes: totalBytes, sha256: digest)

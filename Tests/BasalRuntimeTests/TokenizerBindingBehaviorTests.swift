@@ -5,7 +5,6 @@ import Testing
 
 extension Tag {
     @Tag static var task068: Self
-    @Tag static var reqModelAtomic: Self
 }
 
 private enum Tok01CorpusLoader {
@@ -195,6 +194,13 @@ struct TokenizerBindingBehaviorTests {
                 expectedTokenizerBytes: manifestInfo.bytes
             )
         }
+        #expect(throws: BasalRuntimeError.self) {
+            _ = try Qwen35BPETokenizer.loadCompactTable(
+                from: tableURL,
+                expectedTokenizerSHA256: nil,
+                expectedTokenizerBytes: manifestInfo.bytes + 1
+            )
+        }
     }
 
     @Test(
@@ -257,6 +263,9 @@ struct TokenizerBindingBehaviorTests {
         #endif
         let corpus = try Tok01CorpusLoader.loadCorpus(from: dir)
         let present = Set(corpus.map(\.fixtureClass))
+        let goldenURL = dir.deletingLastPathComponent()
+            .appendingPathComponent("basal-format2/pico-golden-prompts.jsonl")
+        #expect(FileManager.default.fileExists(atPath: goldenURL.path))
         let required: Set<String> = [
             "longest-post",
             "polish-nfd",
