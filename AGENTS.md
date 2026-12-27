@@ -165,3 +165,8 @@ same device (MODEL-05), each with its measurement record.
     and profile in `docs/measurements/charts/`, commits on the horizontal axis
     (`HIST-02` in `make check-fast`); never hand-edit any of these outputs.
 - Report no metric you did not measure, and report what you did not verify.
+
+<!-- entire-agent:begin -->
+Read .entire/agent-guide.md for this repository's workflow, source inspection, and verification guidance.
+@.entire/agent-guide.md
+<!-- entire-agent:end -->
