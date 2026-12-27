@@ -1,5 +1,6 @@
 import BasalRuntime
 import DecisionContract
+import DecisionsCheckSupport
 import Foundation
 import ModelAdmission
 
@@ -49,9 +50,18 @@ public struct ModelPreparationResult: Equatable, Sendable {
 /// into `stampDirectory` (`ADR-0064` decision 11). The extension handler never calls `prepare(...)`;
 /// it calls `checkPreparedStamp(in:against:)` or pure `PreparationStamp.evaluate(_:against:)`.
 public enum ModelPreparation: Sendable {
-    /// Verifies artifact digests and contract admission, executes the self-check (load, 255
+    /// Verifies artifact digests and contract admission, executes the live self-check (load, 255
     /// option-code validation, one synthetic fixture decision), and writes the 5-field
     /// `PreparationStamp` atomically into `stampDirectory` strictly after self-check succeeds.
+    ///
+    /// Invalidates any pre-existing stamp at `stampDirectory/stampFileName` before admission so a
+    /// failed re-preparation never leaves a stale valid stamp behind. Pass explicit bundle
+    /// metadata exclusions (e.g. `["Info.plist", "_CodeSignature"]`) via `ignoredRelativePaths`
+    /// only when reading directly from a signed `.framework` bundle.
+    ///
+    /// Accepted constraint: `ArtifactMetadataReader.scanReleaseFiles` hashes the model file before
+    /// `BasalModelDirectory.loadBound` mmaps it; inside a signed bundle the read-only weights are
+    /// immutable, while `loadBound` re-hashes the tokenizer from a single file descriptor.
     public static func prepare(
         releaseDirectory: URL,
         manifest: ReleaseArtifactManifest,
@@ -59,6 +69,30 @@ public enum ModelPreparation: Sendable {
         runtimeSettings: RuntimeSettings,
         stampDirectory: URL,
         stampFileName: String = PreparationStampStore.defaultFileName,
+        ignoredRelativePaths: Set<String> = [],
+        deadline: MonotonicDeadline? = nil
+    ) throws(ModelPreparationError) -> ModelPreparationResult {
+        try prepare(
+            releaseDirectory: releaseDirectory,
+            manifest: manifest,
+            spec: spec,
+            runtimeSettings: runtimeSettings,
+            stampDirectory: stampDirectory,
+            stampFileName: stampFileName,
+            ignoredRelativePaths: ignoredRelativePaths,
+            selfCheckRunner: LiveBasalSelfCheckRunner(),
+            deadline: deadline
+        )
+    }
+
+    package static func prepare(
+        releaseDirectory: URL,
+        manifest: ReleaseArtifactManifest,
+        spec: ProfileContractSpec,
+        runtimeSettings: RuntimeSettings,
+        stampDirectory: URL,
+        stampFileName: String = PreparationStampStore.defaultFileName,
+        ignoredRelativePaths: Set<String> = [],
         selfCheckRunner: any PreparationSelfCheckRunner = LiveBasalSelfCheckRunner(),
         deadline: MonotonicDeadline? = nil
     ) throws(ModelPreparationError) -> ModelPreparationResult {
@@ -68,10 +102,12 @@ public enum ModelPreparation: Sendable {
                 runtimeProfile: runtimeSettings.profile
             )
         }
+        try invalidateExistingStamp(in: stampDirectory, fileName: stampFileName)
         let (admitted, profileManifest) = try admitRelease(
             releaseDirectory: releaseDirectory,
             manifest: manifest,
-            spec: spec
+            spec: spec,
+            ignoredRelativePaths: ignoredRelativePaths
         )
         let selfCheck = try selfCheckRunner.runSelfCheck(
             releaseDirectory: releaseDirectory,
@@ -104,15 +140,31 @@ public enum ModelPreparation: Sendable {
         )
     }
 
+    private static func invalidateExistingStamp(
+        in stampDirectory: URL,
+        fileName: String
+    ) throws(ModelPreparationError) {
+        do {
+            try PreparationStampStore().removeStampIfPresent(
+                in: stampDirectory,
+                fileName: fileName
+            )
+        } catch {
+            throw .stampWriteFailed(error)
+        }
+    }
+
     private static func admitRelease(
         releaseDirectory: URL,
         manifest: ReleaseArtifactManifest,
-        spec: ProfileContractSpec
+        spec: ProfileContractSpec,
+        ignoredRelativePaths: Set<String>
     ) throws(ModelPreparationError) -> (AdmittedArtifact, ProfileArtifactManifest) {
-        let inspection = try ReleaseArtifactInspector.inspect(
+        let inspection = try inspectReleaseDirectory(
             releaseDirectory: releaseDirectory,
             manifest: manifest,
-            targetProfile: spec.profile
+            targetProfile: spec.profile,
+            ignoredRelativePaths: ignoredRelativePaths
         )
         let admitted: AdmittedArtifact
         switch ArtifactValidation.validate(inspection, against: spec) {
@@ -129,6 +181,112 @@ public enum ModelPreparation: Sendable {
             throw .admissionRefused([.wrongProfile(expected: spec.profile, actual: "missing")])
         }
         return (admitted, profileManifest)
+    }
+
+    private static func inspectReleaseDirectory(
+        releaseDirectory: URL,
+        manifest: ReleaseArtifactManifest,
+        targetProfile: ModelProfileKind,
+        ignoredRelativePaths: Set<String>
+    ) throws(ModelPreparationError) -> ArtifactInspectionInput {
+        let resolvedRoot = releaseDirectory.resolvingSymlinksInPath().standardizedFileURL
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: resolvedRoot.path, isDirectory: &isDir),
+            isDir.boolValue
+        else {
+            throw .invalidReleaseDirectory("release directory does not exist or is not a directory")
+        }
+        let scanResult: (digests: [String: BlobDigestSnapshot], refused: [ArtifactRefusalReason])
+        do {
+            scanResult = try ArtifactMetadataReader.scanReleaseFiles(
+                in: resolvedRoot,
+                manifestFilename: "release.json",
+                ignoredRelativePaths: ignoredRelativePaths
+            )
+        } catch {
+            throw .invalidReleaseDirectory("failed scanning release directory")
+        }
+        if !scanResult.refused.isEmpty {
+            throw .admissionRefused(scanResult.refused)
+        }
+        let descriptor = buildBasalDescriptor(
+            resolvedRoot: resolvedRoot,
+            manifest: manifest,
+            targetProfile: targetProfile,
+            digests: scanResult.digests
+        )
+        return ArtifactInspectionInput(
+            manifest: manifest,
+            targetProfile: targetProfile,
+            fileDigests: scanResult.digests,
+            basalMetadata: descriptor
+        )
+    }
+
+    private static func buildBasalDescriptor(
+        resolvedRoot: URL,
+        manifest: ReleaseArtifactManifest,
+        targetProfile: ModelProfileKind,
+        digests: [String: BlobDigestSnapshot]
+    ) -> BasalDirectoryDescriptor {
+        guard
+            let targetManifest = manifest.profiles.first(where: {
+                $0.profile == targetProfile.rawValue
+            })
+        else {
+            return BasalDirectoryDescriptor(
+                promptFormat: nil,
+                readoutKind: nil,
+                readoutCodeCount: nil,
+                readoutPrefill: nil,
+                calibrationPromptFormat: nil,
+                calibrationTemperaturePerPrim: [:],
+                optionCodeTokenCounts: [:],
+                optionCodeTokenIDs: [:]
+            )
+        }
+        return ArtifactMetadataReader.readBasalDescriptor(
+            releaseDir: resolvedRoot,
+            profile: targetManifest,
+            optionCodeReader: { root, prof in
+                readOptionCodesZeroDOM(
+                    releaseDir: root,
+                    profile: prof,
+                    observedDigest: digests[prof.tokenizerPath]
+                )
+            }
+        )
+    }
+
+    private static func readOptionCodesZeroDOM(
+        releaseDir: URL,
+        profile: ProfileArtifactManifest,
+        observedDigest: BlobDigestSnapshot?
+    ) -> (counts: [String: Int], tokenIDs: [String: Int]) {
+        guard
+            let tokURL = ArtifactMetadataReader.safeFileURL(
+                releaseDir: releaseDir,
+                relPath: profile.tokenizerPath
+            ),
+            let observed = observedDigest,
+            let tokenizer = try? Qwen35BPETokenizer.load(
+                fromTokenizerJSON: tokURL,
+                pathLabel: profile.tokenizerPath,
+                expectedSHA256: observed.sha256,
+                expectedBytes: observed.bytes
+            )
+        else {
+            return ([:], [:])
+        }
+        var counts: [String: Int] = [:]
+        var tokenIDs: [String: Int] = [:]
+        for code in BasalDirectoryDescriptor.minimumRequiredOptionCodes {
+            if let tokens = try? tokenizer.tokenize(code) {
+                counts[code] = tokens.count
+                if let first = tokens.first { tokenIDs[code] = Int(first) }
+            }
+        }
+        return (counts, tokenIDs)
     }
 
     private static func buildStamp(

@@ -93,6 +93,7 @@ let package = Package(
                 "DecisionContract",
                 "ModelAdmission",
                 "BasalRuntime",
+                "DecisionsCheckSupport",
             ],
             path: "Sources/ModelPreparation"
         ),

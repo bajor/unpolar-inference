@@ -3,14 +3,15 @@ import DecisionContract
 import Foundation
 import ModelAdmission
 
-enum ArtifactMetadataReader {
+package enum ArtifactMetadataReader {
     private static let streamChunkSize = 64 * 1024
     // Full basal-omni-pico/tokenizer.json is ~19.06 MiB; keep a bounded 64 MiB cap.
     private static let maxMetadataFileBytes = 64 * 1024 * 1024
 
-    static func scanReleaseFiles(
+    package static func scanReleaseFiles(
         in releaseDir: URL,
-        manifestFilename: String
+        manifestFilename: String,
+        ignoredRelativePaths: Set<String> = []
     ) throws -> (digests: [String: BlobDigestSnapshot], refused: [ArtifactRefusalReason]) {
         let resolvedRoot = releaseDir.resolvingSymlinksInPath().standardizedFileURL
         let rootPath = resolvedRoot.path
@@ -28,42 +29,76 @@ enum ArtifactMetadataReader {
                 userInfo: [NSLocalizedDescriptionKey: "Failed to enumerate release directory"]
             )
         }
+        let context = ScanContext(
+            rootPath: rootPath,
+            manifestFilename: manifestFilename,
+            ignoredRelativePaths: ignoredRelativePaths
+        )
         var digests: [String: BlobDigestSnapshot] = [:]
         var refused: [ArtifactRefusalReason] = []
         for case let fileURL as URL in enumerator {
-            let values = try fileURL.resourceValues(
-                forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey]
+            try inspectEnumeratedEntry(
+                fileURL: fileURL,
+                enumerator: enumerator,
+                context: context,
+                digests: &digests,
+                refused: &refused
             )
-            let rel = relativePath(of: fileURL, under: rootPath)
-            if values.isSymbolicLink == true {
-                refused.append(
-                    .missingOrContradictingContractField(
-                        field: "blobs",
-                        detail: "symlink '\(rel)' is forbidden in release directory"
-                    )
-                )
-                continue
-            }
-            if values.isDirectory == true || rel == manifestFilename || rel == "release.sig" {
-                continue
-            }
-            guard values.isRegularFile == true else {
-                refused.append(
-                    .missingOrContradictingContractField(
-                        field: "blobs",
-                        detail: "non-regular file '\(rel)' is forbidden in release directory"
-                    )
-                )
-                continue
-            }
-            digests[rel] = try streamDigest(of: fileURL)
         }
         return (digests, refused)
     }
 
-    static func readBasalDescriptor(
+    private struct ScanContext {
+        let rootPath: String
+        let manifestFilename: String
+        let ignoredRelativePaths: Set<String>
+    }
+
+    private static func inspectEnumeratedEntry(
+        fileURL: URL,
+        enumerator: FileManager.DirectoryEnumerator,
+        context: ScanContext,
+        digests: inout [String: BlobDigestSnapshot],
+        refused: inout [ArtifactRefusalReason]
+    ) throws {
+        let values = try fileURL.resourceValues(
+            forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey]
+        )
+        let rel = relativePath(of: fileURL, under: context.rootPath)
+        if isIgnoredRelativePath(rel, ignored: context.ignoredRelativePaths) {
+            if values.isDirectory == true { enumerator.skipDescendants() }
+            return
+        }
+        if values.isSymbolicLink == true {
+            refused.append(
+                .missingOrContradictingContractField(
+                    field: "blobs",
+                    detail: "symlink '\(rel)' is forbidden in release directory"
+                )
+            )
+            return
+        }
+        if values.isDirectory == true || rel == context.manifestFilename || rel == "release.sig" {
+            return
+        }
+        guard values.isRegularFile == true else {
+            refused.append(
+                .missingOrContradictingContractField(
+                    field: "blobs",
+                    detail: "non-regular file '\(rel)' is forbidden in release directory"
+                )
+            )
+            return
+        }
+        digests[rel] = try streamDigest(of: fileURL)
+    }
+
+    package static func readBasalDescriptor(
         releaseDir: URL,
-        profile: ProfileArtifactManifest
+        profile: ProfileArtifactManifest,
+        optionCodeReader: (
+            (URL, ProfileArtifactManifest) -> (counts: [String: Int], tokenIDs: [String: Int])
+        )? = nil
     ) -> BasalDirectoryDescriptor {
         let resolvedRoot = releaseDir.resolvingSymlinksInPath().standardizedFileURL
         let basalJSON = readJSONObject(releaseDir: resolvedRoot, relPath: profile.basalJSONPath)
@@ -71,12 +106,17 @@ enum ArtifactMetadataReader {
             releaseDir: resolvedRoot,
             relPath: profile.calibrationPath
         )
-        let tokenizerJSON = readJSONObject(
-            releaseDir: resolvedRoot,
-            relPath: profile.tokenizerPath
-        )
         let readout = basalJSON?["readout"] as? [String: Any]
-        let (counts, tokenIDs) = parseOptionCodes(from: tokenizerJSON)
+        let (counts, tokenIDs): ([String: Int], [String: Int])
+        if let optionCodeReader {
+            (counts, tokenIDs) = optionCodeReader(resolvedRoot, profile)
+        } else {
+            let tokenizerJSON = readJSONObject(
+                releaseDir: resolvedRoot,
+                relPath: profile.tokenizerPath
+            )
+            (counts, tokenIDs) = parseOptionCodes(from: tokenizerJSON)
+        }
         let modelURL = safeFileURL(releaseDir: resolvedRoot, relPath: profile.modelPath)
         let ggufArch = modelURL.flatMap(GGUFHeaderReader.readArchitecture)
         let fallbackArch =
@@ -104,7 +144,7 @@ enum ArtifactMetadataReader {
         )
     }
 
-    static func streamDigest(of fileURL: URL) throws -> BlobDigestSnapshot {
+    package static func streamDigest(of fileURL: URL) throws -> BlobDigestSnapshot {
         let handle = try FileHandle(forReadingFrom: fileURL)
         defer { try? handle.close() }
         var hasher = SHA256()
@@ -115,14 +155,18 @@ enum ArtifactMetadataReader {
             hasher.update(data: chunk)
             totalBytes += UInt64(chunk.count)
         }
-        let hex = hasher.finalize().map { byte in
-            let text = String(byte, radix: 16)
-            return text.count == 1 ? "0" + text : text
-        }.joined()
-        guard let digest = SHA256Digest(rawValue: hex) else {
+        guard let digest = SHA256Digest.fromBytes(hasher.finalize()) else {
             preconditionFailure("CryptoKit SHA256 produced invalid hex digest")
         }
         return BlobDigestSnapshot(bytes: totalBytes, sha256: digest)
+    }
+
+    private static func isIgnoredRelativePath(_ rel: String, ignored: Set<String>) -> Bool {
+        if ignored.contains(rel) { return true }
+        return ignored.contains { entry in
+            let prefix = entry.hasSuffix("/") ? entry : entry + "/"
+            return rel.hasPrefix(prefix)
+        }
     }
 
     private static func relativePath(of fileURL: URL, under rootPath: String) -> String {
@@ -133,18 +177,24 @@ enum ArtifactMetadataReader {
             : fileURL.lastPathComponent
     }
 
-    private static func safeFileURL(releaseDir: URL, relPath: String) -> URL? {
+    package static func safeFileURL(releaseDir: URL, relPath: String) -> URL? {
         guard !relPath.isEmpty, !relPath.hasPrefix("/") else { return nil }
         let components = relPath.split(separator: "/")
         guard !components.contains("..") && !components.contains(".") else { return nil }
-        let candidate = releaseDir.appendingPathComponent(relPath).standardizedFileURL
-        let rootPrefix = releaseDir.standardizedFileURL.path + "/"
+        let resolvedRoot = releaseDir.resolvingSymlinksInPath().standardizedFileURL
+        let rootPrefix =
+            resolvedRoot.path.hasSuffix("/") ? resolvedRoot.path : resolvedRoot.path + "/"
+        let candidate = resolvedRoot.appendingPathComponent(relPath).standardizedFileURL
         guard candidate.path.hasPrefix(rootPrefix) else { return nil }
         let values = try? candidate.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey])
         guard values?.isSymbolicLink != true, values?.isRegularFile == true else { return nil }
-        return candidate
+        let resolvedCandidate = candidate.resolvingSymlinksInPath().standardizedFileURL
+        guard resolvedCandidate.path.hasPrefix(rootPrefix) else { return nil }
+        return resolvedCandidate
     }
+}
 
+extension ArtifactMetadataReader {
     private static func readJSONObject(releaseDir: URL, relPath: String) -> [String: Any]? {
         guard let url = safeFileURL(releaseDir: releaseDir, relPath: relPath) else { return nil }
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? Int.max

@@ -7,9 +7,9 @@ import Foundation
 public enum PreparationStampStoreError: Error, Equatable, Sendable, CustomStringConvertible {
     case invalidFileName(String)
     case invalidDirectory(String)
-    case permissionDenied(path: String, errnoCode: Int32)
-    case ioFailed(operation: String, path: String, errnoCode: Int32)
-    case attributesFailed(path: String, detail: String)
+    case permissionDenied(fileName: String, errnoCode: Int32)
+    case ioFailed(operation: String, fileName: String, errnoCode: Int32)
+    case attributesFailed(fileName: String, detail: String)
 
     public var description: String {
         switch self {
@@ -17,12 +17,12 @@ public enum PreparationStampStoreError: Error, Equatable, Sendable, CustomString
             return "PreparationStampStore: invalid stamp filename '\(name)'"
         case .invalidDirectory(let detail):
             return "PreparationStampStore: invalid stamp directory: \(detail)"
-        case .permissionDenied(let path, let code):
-            return "PreparationStampStore: permission denied reading '\(path)' (errno \(code))"
-        case .ioFailed(let operation, let path, let code):
-            return "PreparationStampStore: \(operation) failed at '\(path)' (errno \(code))"
-        case .attributesFailed(let path, let detail):
-            return "PreparationStampStore: failed setting protection attributes on '\(path)': "
+        case .permissionDenied(let fileName, let code):
+            return "PreparationStampStore: permission denied reading '\(fileName)' (errno \(code))"
+        case .ioFailed(let operation, let fileName, let code):
+            return "PreparationStampStore: \(operation) failed for '\(fileName)' (errno \(code))"
+        case .attributesFailed(let fileName, let detail):
+            return "PreparationStampStore: failed setting protection attributes on '\(fileName)': "
                 + detail
         }
     }
@@ -39,6 +39,8 @@ public struct PreparationStampStore: Sendable {
     public static let defaultFileName = "preparation-stamp.json"
     public static let maxStampBytes = 4_096
 
+    private static let tempFilePrefix = ".preparation-stamp."
+    private static let tempFileSuffix = ".tmp"
     private static let allowedKeys: Set<String> = Set(
         PreparationStampField.allCases.map(\.rawValue)
     )
@@ -50,8 +52,8 @@ public struct PreparationStampStore: Sendable {
         Data((stamp.canonicalJSON().canonicalString() + "\n").utf8)
     }
 
-    /// Strictly decodes a 5-field `PreparationStamp` JSON payload, returning `.corrupted`
-    /// on any structural, type, or unknown-field error.
+    /// Strictly decodes a 5-field `PreparationStamp` JSON payload, rejecting malformed JSON,
+    /// oversized buffers, duplicate keys, unexpected fields, or invalid values.
     public static func decode(_ data: Data) -> PreparationStampDecodeResult {
         guard data.count <= maxStampBytes else {
             return .corrupted("stamp exceeds \(maxStampBytes) bytes")
@@ -69,29 +71,63 @@ public struct PreparationStampStore: Sendable {
         if let extra = keys.subtracting(allowedKeys).sorted().first {
             return .corrupted("unexpected field '\(extra)'")
         }
+        guard countTopLevelObjectMembers(in: data) == allowedKeys.count else {
+            return .corrupted("duplicate or missing field in stamp JSON")
+        }
         return buildStamp(from: root)
     }
 
-    /// Writes `stamp` atomically inside `stampDirectory` via temp-file + `fsync` + POSIX `rename(2)`.
+    /// Validates that `fileName` is a single safe path component inside a stamp directory.
+    public static func validateFileName(_ fileName: String) throws(PreparationStampStoreError) {
+        guard !fileName.isEmpty,
+            fileName != ".",
+            fileName != "..",
+            !fileName.contains("/"),
+            !fileName.contains("\\"),
+            !fileName.contains("\0")
+        else {
+            throw .invalidFileName(fileName)
+        }
+    }
+
+    /// Removes any pre-existing stamp at `stampDirectory/fileName` (ignoring `ENOENT`/`ENOTDIR`).
+    public func removeStampIfPresent(
+        in stampDirectory: URL,
+        fileName: String = PreparationStampStore.defaultFileName
+    ) throws(PreparationStampStoreError) {
+        try Self.validateFileName(fileName)
+        let stampURL = stampDirectory.standardizedFileURL.appendingPathComponent(
+            fileName,
+            isDirectory: false
+        )
+        if Darwin.unlink(stampURL.path) != 0 {
+            let err = errno
+            guard err == ENOENT || err == ENOTDIR else {
+                throw .ioFailed(operation: "unlink", fileName: fileName, errnoCode: err)
+            }
+        }
+    }
+
+    /// Writes `stamp` atomically inside `stampDirectory` via temp-file + full-fsync + `rename(2)`.
     ///
-    /// Guarantees that any write, attribute, or rename failure removes the temporary file and
-    /// leaves no partial or newly valid stamp behind (`070`, `A2`).
+    /// Applies `NSFileProtectionComplete` before writing any payload bytes on iOS (`PRIV-03`),
+    /// cleans up stale crash temp files in `stampDirectory`, and removes its temp file on failure.
     @discardableResult
     public func writeAtomically(
         _ stamp: PreparationStamp,
         to stampDirectory: URL,
         fileName: String = PreparationStampStore.defaultFileName
     ) throws(PreparationStampStoreError) -> URL {
-        try validateFileName(fileName)
+        try Self.validateFileName(fileName)
         let directory = try ensureWritableDirectory(stampDirectory)
         let finalURL = directory.appendingPathComponent(fileName, isDirectory: false)
-        let tempName = ".preparation-stamp.\(UUID().uuidString).tmp"
+        let tempName = "\(Self.tempFilePrefix)\(UUID().uuidString)\(Self.tempFileSuffix)"
         let tempURL = directory.appendingPathComponent(tempName, isDirectory: false)
-        let payload = Self.encode(stamp)
 
-        try writeAndSyncTempFile(payload, to: tempURL)
+        sweepStaleTempFiles(in: directory, keeping: tempName)
+        try writeAndSyncTempFile(Self.encode(stamp), to: tempURL, label: fileName)
         do {
-            try applyPrivacyAttributes(to: tempURL)
+            try applyBackupExclusion(to: tempURL, label: fileName)
         } catch {
             _ = Darwin.unlink(tempURL.path)
             throw error
@@ -99,7 +135,7 @@ public struct PreparationStampStore: Sendable {
         if Darwin.rename(tempURL.path, finalURL.path) != 0 {
             let err = errno
             _ = Darwin.unlink(tempURL.path)
-            throw .ioFailed(operation: "rename", path: finalURL.path, errnoCode: err)
+            throw .ioFailed(operation: "rename", fileName: fileName, errnoCode: err)
         }
         syncDirectoryBestEffort(at: directory)
         return finalURL
@@ -116,10 +152,12 @@ public struct PreparationStampStore: Sendable {
         fileName: String = PreparationStampStore.defaultFileName,
         against expected: PreparationConstants
     ) throws(PreparationStampStoreError) -> PreparationReadiness {
-        try validateFileName(fileName)
-        let resolvedDir = stampDirectory.standardizedFileURL
-        let stampURL = resolvedDir.appendingPathComponent(fileName, isDirectory: false)
-        switch try readStampBytesLockFree(at: stampURL) {
+        try Self.validateFileName(fileName)
+        let stampURL = stampDirectory.standardizedFileURL.appendingPathComponent(
+            fileName,
+            isDirectory: false
+        )
+        switch try readStampBytesLockFree(at: stampURL, label: fileName) {
         case .missing:
             return .needsPreparation(.missingStamp)
         case .corrupted(let reason):
@@ -143,7 +181,8 @@ extension PreparationStampStore {
     }
 
     private func readStampBytesLockFree(
-        at url: URL
+        at url: URL,
+        label: String
     ) throws(PreparationStampStoreError) -> LockFreeReadResult {
         let fileDescriptor = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW)
         if fileDescriptor < 0 {
@@ -152,18 +191,18 @@ extension PreparationStampStore {
             case ENOENT, ENOTDIR:
                 return .missing
             case EACCES, EPERM:
-                throw .permissionDenied(path: url.path, errnoCode: err)
+                throw .permissionDenied(fileName: label, errnoCode: err)
             case ELOOP:
                 return .corrupted("stamp path is a symlink")
             default:
-                throw .ioFailed(operation: "open", path: url.path, errnoCode: err)
+                throw .ioFailed(operation: "open", fileName: label, errnoCode: err)
             }
         }
         defer { _ = Darwin.close(fileDescriptor) }
 
         var info = stat()
         guard Darwin.fstat(fileDescriptor, &info) == 0 else {
-            throw .ioFailed(operation: "fstat", path: url.path, errnoCode: errno)
+            throw .ioFailed(operation: "fstat", fileName: label, errnoCode: errno)
         }
         guard (info.st_mode & S_IFMT) == S_IFREG else {
             return .corrupted("stamp path is not a regular file")
@@ -171,12 +210,12 @@ extension PreparationStampStore {
         guard info.st_size >= 0 && info.st_size <= off_t(Self.maxStampBytes) else {
             return .corrupted("stamp exceeds \(Self.maxStampBytes) bytes")
         }
-        return try drainFileDescriptor(fileDescriptor, path: url.path)
+        return try drainFileDescriptor(fileDescriptor, label: label)
     }
 
     private func drainFileDescriptor(
         _ fileDescriptor: Int32,
-        path: String
+        label: String
     ) throws(PreparationStampStoreError) -> LockFreeReadResult {
         var data = Data()
         var buffer = [UInt8](repeating: 0, count: 1_024)
@@ -194,16 +233,17 @@ extension PreparationStampStore {
             } else if errno == EINTR {
                 continue
             } else if errno == EACCES || errno == EPERM {
-                throw .permissionDenied(path: path, errnoCode: errno)
+                throw .permissionDenied(fileName: label, errnoCode: errno)
             } else {
-                throw .ioFailed(operation: "read", path: path, errnoCode: errno)
+                throw .ioFailed(operation: "read", fileName: label, errnoCode: errno)
             }
         }
     }
 
     private func writeAndSyncTempFile(
         _ payload: Data,
-        to tempURL: URL
+        to tempURL: URL,
+        label: String
     ) throws(PreparationStampStoreError) {
         let fileDescriptor = Darwin.open(
             tempURL.path,
@@ -211,27 +251,49 @@ extension PreparationStampStore {
             0o600
         )
         guard fileDescriptor >= 0 else {
-            throw .ioFailed(operation: "open", path: tempURL.path, errnoCode: errno)
+            throw .ioFailed(operation: "open", fileName: label, errnoCode: errno)
         }
         func cleanupOnError() {
             _ = Darwin.close(fileDescriptor)
             _ = Darwin.unlink(tempURL.path)
         }
 
+        #if os(iOS)
+            // Apply NSFileProtectionComplete on the empty temp inode before writing payload bytes (PRIV-03).
+            do {
+                try FileManager.default.setAttributes(
+                    [.protectionKey: FileProtectionType.complete],
+                    ofItemAtPath: tempURL.path
+                )
+            } catch {
+                cleanupOnError()
+                throw .attributesFailed(fileName: label, detail: error.localizedDescription)
+            }
+        #endif
+
         if let writeErr = writeAllBytes(payload, to: fileDescriptor) {
             cleanupOnError()
-            throw .ioFailed(operation: "write", path: tempURL.path, errnoCode: writeErr)
+            throw .ioFailed(operation: "write", fileName: label, errnoCode: writeErr)
         }
-        if Darwin.fsync(fileDescriptor) != 0 {
-            let err = errno
+        if let syncErr = flushFileDescriptor(fileDescriptor) {
             cleanupOnError()
-            throw .ioFailed(operation: "fsync", path: tempURL.path, errnoCode: err)
+            throw .ioFailed(operation: "fsync", fileName: label, errnoCode: syncErr)
         }
         if Darwin.close(fileDescriptor) != 0 {
             let err = errno
             _ = Darwin.unlink(tempURL.path)
-            throw .ioFailed(operation: "close", path: tempURL.path, errnoCode: err)
+            throw .ioFailed(operation: "close", fileName: label, errnoCode: err)
         }
+    }
+
+    private func flushFileDescriptor(_ fileDescriptor: Int32) -> Int32? {
+        if Darwin.fcntl(fileDescriptor, F_FULLFSYNC) == 0 {
+            return nil
+        }
+        if Darwin.fsync(fileDescriptor) == 0 {
+            return nil
+        }
+        return errno
     }
 
     private func writeAllBytes(_ payload: Data, to fileDescriptor: Int32) -> Int32? {
@@ -246,7 +308,9 @@ extension PreparationStampStore {
                 )
                 if step > 0 {
                     written += step
-                } else if step < 0 && errno == EINTR {
+                } else if step == 0 {
+                    return EIO
+                } else if errno == EINTR {
                     continue
                 } else {
                     return errno
@@ -256,25 +320,32 @@ extension PreparationStampStore {
         }
     }
 
-    private func applyPrivacyAttributes(to fileURL: URL) throws(PreparationStampStoreError) {
+    private func applyBackupExclusion(
+        to fileURL: URL,
+        label: String
+    ) throws(PreparationStampStoreError) {
         var mutableURL = fileURL
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         do {
             try mutableURL.setResourceValues(values)
         } catch {
-            throw .attributesFailed(path: fileURL.path, detail: error.localizedDescription)
+            throw .attributesFailed(fileName: label, detail: error.localizedDescription)
         }
-        #if os(iOS)
-            do {
-                try FileManager.default.setAttributes(
-                    [.protectionKey: FileProtectionType.complete],
-                    ofItemAtPath: fileURL.path
-                )
-            } catch {
-                throw .attributesFailed(path: fileURL.path, detail: error.localizedDescription)
+    }
+
+    private func sweepStaleTempFiles(in directory: URL, keeping activeTempName: String) {
+        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: directory.path)
+        else { return }
+        for name in entries {
+            let isStaleTemp =
+                name != activeTempName
+                && name.hasPrefix(Self.tempFilePrefix)
+                && name.hasSuffix(Self.tempFileSuffix)
+            if isStaleTemp {
+                _ = Darwin.unlink(directory.appendingPathComponent(name).path)
             }
-        #endif
+        }
     }
 
     private func syncDirectoryBestEffort(at directory: URL) {
@@ -288,10 +359,17 @@ extension PreparationStampStore {
         _ directory: URL
     ) throws(PreparationStampStoreError) -> URL {
         let standardized = directory.standardizedFileURL
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: standardized.path, isDirectory: &isDir) {
+            guard isDir.boolValue else {
+                throw .invalidDirectory("target path exists and is not a directory")
+            }
+            return standardized
+        }
         do {
             try FileManager.default.createDirectory(
                 at: standardized,
-                withIntermediateDirectories: true
+                withIntermediateDirectories: false
             )
             return standardized
         } catch {
@@ -299,26 +377,10 @@ extension PreparationStampStore {
         }
     }
 
-    private func validateFileName(_ fileName: String) throws(PreparationStampStoreError) {
-        guard !fileName.isEmpty,
-            fileName != ".",
-            fileName != "..",
-            !fileName.contains("/"),
-            !fileName.contains("\\"),
-            !fileName.contains("\0")
-        else {
-            throw .invalidFileName(fileName)
-        }
-    }
-
     private static func buildStamp(
         from root: OrderedJSONValue
     ) -> PreparationStampDecodeResult {
-        guard
-            let artifactHex = root.field(PreparationStampField.artifactDigest.rawValue)?
-                .stringValue,
-            let artifactDigest = SHA256Digest(rawValue: artifactHex)
-        else {
+        guard let artifactDigest = parseDigest(.artifactDigest, in: root) else {
             return .corrupted("invalid artifact_digest")
         }
         guard
@@ -327,16 +389,10 @@ extension PreparationStampStore {
         else {
             return .corrupted("invalid artifact_validation_version")
         }
-        guard
-            let runtimeHex = root.field(PreparationStampField.runtimeBinaryDigest.rawValue)?
-                .stringValue,
-            let runtimeBinaryDigest = SHA256Digest(rawValue: runtimeHex)
-        else {
+        guard let runtimeBinaryDigest = parseDigest(.runtimeBinaryDigest, in: root) else {
             return .corrupted("invalid runtime_binary_digest")
         }
-        guard let tokHex = root.field(PreparationStampField.tokenizerDigest.rawValue)?.stringValue,
-            let tokenizerDigest = SHA256Digest(rawValue: tokHex)
-        else {
+        guard let tokenizerDigest = parseDigest(.tokenizerDigest, in: root) else {
             return .corrupted("invalid tokenizer_digest")
         }
         guard let nUbatch = root.field(PreparationStampField.nUbatch.rawValue)?.intValue else {
@@ -354,5 +410,44 @@ extension PreparationStampStore {
         } catch {
             return .corrupted(error.description)
         }
+    }
+
+    private static func parseDigest(
+        _ field: PreparationStampField,
+        in root: OrderedJSONValue
+    ) -> SHA256Digest? {
+        root.field(field.rawValue)?.stringValue.flatMap(SHA256Digest.init(rawValue:))
+    }
+
+    private static func countTopLevelObjectMembers(in data: Data) -> Int {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        var colonCount = 0
+        for byte in data {
+            if inString {
+                if escaped {
+                    escaped = false
+                } else if byte == UInt8(ascii: "\\") {
+                    escaped = true
+                } else if byte == UInt8(ascii: "\"") {
+                    inString = false
+                }
+                continue
+            }
+            switch byte {
+            case UInt8(ascii: "\""):
+                inString = true
+            case UInt8(ascii: "{"), UInt8(ascii: "["):
+                depth += 1
+            case UInt8(ascii: "}"), UInt8(ascii: "]"):
+                depth -= 1
+            case UInt8(ascii: ":") where depth == 1:
+                colonCount += 1
+            default:
+                break
+            }
+        }
+        return colonCount
     }
 }
