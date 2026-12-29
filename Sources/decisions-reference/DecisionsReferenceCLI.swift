@@ -17,6 +17,7 @@ struct DecisionsReferenceCLI {
     private static let usage =
         "Usage: decisions-reference <backends|check --manifest <release.json> ...|"
         + "runtime-check --model <gguf> --input <json-path>|"
+        + "compare-derivation --parent-model <gguf> --derived-model <gguf> --input <json-path>|"
         + "tokenize --model <gguf> --text <str> [--normalize-nfc]|"
         + "tokenize-batch --model <gguf> --input <json-array-path> [--normalize-nfc]>"
     private static let checkUsage =
@@ -36,6 +37,8 @@ struct DecisionsReferenceCLI {
                 exit(runCheck(Array(args.dropFirst())))
             case "runtime-check":
                 exit(runRuntimeCheck(Array(args.dropFirst())))
+            case "compare-derivation":
+                exit(runCompareDerivation(Array(args.dropFirst())))
             case "tokenize":
                 exit(runTokenize(Array(args.dropFirst())))
             case "tokenize-batch":
@@ -83,6 +86,40 @@ struct DecisionsReferenceCLI {
             return ReferenceRuntimeCheck.run(
                 modelPath: parsed.modelPath,
                 inputPath: parsed.value,
+                writeError: writeError
+            )
+        }
+
+        private static func runCompareDerivation(_ args: [String]) -> Int32 {
+            var parentPath: String?
+            var derivedPath: String?
+            var inputPath: String?
+            var idx = 0
+            while idx < args.count {
+                switch args[idx] {
+                case "--parent-model" where idx + 1 < args.count:
+                    parentPath = args[idx + 1]
+                    idx += 2
+                case "--derived-model" where idx + 1 < args.count:
+                    derivedPath = args[idx + 1]
+                    idx += 2
+                case "--input" where idx + 1 < args.count:
+                    inputPath = args[idx + 1]
+                    idx += 2
+                default:
+                    writeError(usage)
+                    return 2
+                }
+            }
+            guard let parentPath, let derivedPath, let inputPath else {
+                writeError(usage)
+                return 2
+            }
+            guard validateNoMetalBackends() else { return 1 }
+            return ReferenceDerivationCompare.run(
+                parentModelPath: parentPath,
+                derivedModelPath: derivedPath,
+                inputPath: inputPath,
                 writeError: writeError
             )
         }

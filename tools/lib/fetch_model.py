@@ -20,6 +20,9 @@ GGUF_MODEL_REPO = "Remek/basal-omni-pico-GGUF"
 GGUF_MODEL_REVISION = "f13a8cd528e446dc705131373371e0755e3ad1cf"
 
 
+PICOT_GITHUB_RELEASE_PREFIX = "https://github.com/bajor/unpolar-inference/releases/download/"
+
+
 @dataclass(frozen=True)
 class PinnedModelFile:
     """One immutable file in a digest-pinned model directory."""
@@ -30,9 +33,12 @@ class PinnedModelFile:
     expected_bytes: int
     sha256: str
     aliases: tuple[str, ...] = ()
+    url: str | None = None
 
     @property
     def download_url(self) -> str:
+        if self.url is not None:
+            return self.url
         return f"https://huggingface.co/{self.repo_id}/resolve/{self.revision}/{self.filename}"
 
 
@@ -346,6 +352,238 @@ def fetch_pinned_model(
         "base_repo": f"{BASE_MODEL_REPO}@{BASE_MODEL_REVISION}",
         "gguf_repo": f"{GGUF_MODEL_REPO}@{GGUF_MODEL_REVISION}",
         "file_count": len(selected_files),
+        "verified_count": len(results),
+        "files": results,
+        "errors": errors,
+    }
+    return (0 if not errors else 1), summary
+
+
+def _validate_picot_asset_url(url: str, *, allow_local_test_urls: bool) -> str | None:
+    if url.startswith(PICOT_GITHUB_RELEASE_PREFIX):
+        return None
+    if allow_local_test_urls and (
+        url.startswith("http://127.0.0.1:") or url.startswith("http://localhost:")
+    ):
+        return None
+    return (
+        f"ADR-0067: pico-t R1 release asset URL '{url}' must live under "
+        f"'{PICOT_GITHUB_RELEASE_PREFIX}' (zero Hugging Face upload in R1)"
+    )
+
+
+def build_picot_release_spec(
+    manifest_path: Path,
+    *,
+    allow_local_test_urls: bool = False,
+) -> tuple[PinnedModelSpec | None, list[str]]:
+    """Build a digest-pinned spec combining a 071b GitHub Release for pico-t with stock pico metadata."""
+    try:
+        raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return None, [f"fetch-model: invalid pico-t release manifest '{manifest_path}': {exc}"]
+
+    if not isinstance(raw, dict):
+        return None, ["fetch-model: pico-t release manifest must be a JSON object"]
+
+    release_tag = str(raw.get("release_tag") or "")
+    if not (release_tag.startswith("picot-") and release_tag.endswith("-r1")):
+        return None, [
+            f"fetch-model: invalid pico-t release_tag '{release_tag}' "
+            "(expected 'picot-<base-rev>-<recipe-short-sha>-r1')"
+        ]
+
+    raw_assets = raw.get("assets")
+    if not isinstance(raw_assets, list) or not raw_assets:
+        return None, ["fetch-model: pico-t release manifest must declare non-empty 'assets' list"]
+
+    errors: list[str] = []
+    pinned_files: list[PinnedModelFile] = []
+    gguf_filename: str | None = None
+
+    for entry in raw_assets:
+        if not isinstance(entry, dict):
+            errors.append("fetch-model: pico-t asset entry must be a JSON object")
+            continue
+        filename = str(entry.get("filename") or "")
+        url = str(entry.get("url") or "")
+        expected_bytes = entry.get("bytes")
+        sha256 = str(entry.get("sha256") or "")
+        if not filename or not url or not isinstance(expected_bytes, int) or len(sha256) != 64:
+            errors.append(f"fetch-model: malformed pico-t asset entry '{filename or '?'}'")
+            continue
+        url_err = _validate_picot_asset_url(url, allow_local_test_urls=allow_local_test_urls)
+        if url_err is not None:
+            errors.append(url_err)
+            continue
+        if filename.endswith(".gguf"):
+            gguf_filename = filename
+        pinned_files.append(
+            PinnedModelFile(
+                filename=filename,
+                repo_id="github.com/bajor/unpolar-inference",
+                revision=release_tag,
+                expected_bytes=expected_bytes,
+                sha256=sha256,
+                url=url,
+            )
+        )
+        if filename == "pico-t-tokenizer.json":
+            pinned_files.append(
+                PinnedModelFile(
+                    filename="tokenizer.json",
+                    repo_id="github.com/bajor/unpolar-inference",
+                    revision=release_tag,
+                    expected_bytes=expected_bytes,
+                    sha256=sha256,
+                    aliases=("pico-t-tokenizer.json",),
+                    url=url,
+                )
+            )
+
+    if gguf_filename is None:
+        errors.append("fetch-model: pico-t release manifest missing a '.gguf' asset")
+
+    metadata_base_urls = raw.get("stock_metadata_urls") if allow_local_test_urls else None
+    stock_metadata_overrides = raw.get("stock_metadata_files") if allow_local_test_urls else None
+    if isinstance(stock_metadata_overrides, list):
+        for entry in stock_metadata_overrides:
+            pinned_files.append(
+                PinnedModelFile(
+                    filename=str(entry["filename"]),
+                    repo_id=str(entry.get("repo_id") or BASE_MODEL_REPO),
+                    revision=str(entry.get("revision") or BASE_MODEL_REVISION),
+                    expected_bytes=int(entry["bytes"]),
+                    sha256=str(entry["sha256"]),
+                    url=str(entry["url"]),
+                )
+            )
+    else:
+        for stock_item in STOCK_PICO_SPEC.files:
+            if stock_item.filename in (STOCK_PICO_SPEC.gguf_filename, "tokenizer.json"):
+                continue
+            override_url = (
+                str(metadata_base_urls[stock_item.filename])
+                if isinstance(metadata_base_urls, dict) and stock_item.filename in metadata_base_urls
+                else None
+            )
+            pinned_files.append(
+                PinnedModelFile(
+                    filename=stock_item.filename,
+                    repo_id=stock_item.repo_id,
+                    revision=stock_item.revision,
+                    expected_bytes=stock_item.expected_bytes,
+                    sha256=stock_item.sha256,
+                    aliases=stock_item.aliases,
+                    url=override_url,
+                )
+            )
+
+    if errors:
+        return None, errors
+    assert gguf_filename is not None
+    return (
+        PinnedModelSpec(
+            model_id=str(raw.get("model_id") or f"pico-t-{release_tag}"),
+            gguf_filename=gguf_filename,
+            files=tuple(pinned_files),
+        ),
+        [],
+    )
+
+
+def fetch_picot_release(
+    repo_root: Path,
+    dest_dir: Path,
+    manifest_path: Path,
+    source_dirs: list[Path] | None = None,
+    verify_only: bool = False,
+    offline: bool = False,
+    allow_local_test_urls: bool = False,
+) -> tuple[int, dict[str, Any]]:
+    """Fetch and digest-verify a 071b pico-t GitHub Release + read-only stock pico metadata (071, B6)."""
+    if _is_inside_directory(dest_dir, repo_root):
+        return 1, {
+            "error": (
+                f"HYG-01: refusing to write model files inside repository root '{repo_root}'. "
+                "Choose an external path."
+            )
+        }
+
+    spec, spec_errors = build_picot_release_spec(
+        manifest_path, allow_local_test_urls=allow_local_test_urls
+    )
+    if spec_errors or spec is None:
+        return 1, {"error": "; ".join(spec_errors)}
+
+    resolved_sources = [d.resolve() for d in (source_dirs or []) if d.is_dir()]
+    results: list[dict[str, Any]] = []
+    errors: list[str] = []
+
+    for item in spec.files:
+        target = dest_dir / item.filename
+        if _matches_spec(target, item):
+            results.append(
+                {
+                    "filename": item.filename,
+                    "status": "verified_existing",
+                    "bytes": item.expected_bytes,
+                    "sha256": item.sha256,
+                }
+            )
+            continue
+
+        if verify_only:
+            if not target.is_file():
+                errors.append(f"missing: {item.filename}")
+            else:
+                actual_bytes, actual_sha = sha256_file(target)
+                errors.append(
+                    f"mismatch: {item.filename} (expected {item.expected_bytes} B / {item.sha256}, "
+                    f"got {actual_bytes} B / {actual_sha})"
+                )
+            continue
+
+        cached = _find_cached_candidate(item, resolved_sources)
+        if cached is not None:
+            try:
+                _copy_and_verify(source=cached, dest=target, item=item)
+                results.append(
+                    {
+                        "filename": item.filename,
+                        "status": "copied_local_cache",
+                        "bytes": item.expected_bytes,
+                        "sha256": item.sha256,
+                    }
+                )
+                continue
+            except ValueError as exc:
+                errors.append(str(exc))
+                continue
+
+        if offline:
+            errors.append(f"offline: '{item.filename}' not present in destination or --source-dir")
+            continue
+
+        try:
+            _download_and_verify(dest=target, item=item)
+            results.append(
+                {
+                    "filename": item.filename,
+                    "status": "downloaded",
+                    "bytes": item.expected_bytes,
+                    "sha256": item.sha256,
+                }
+            )
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            errors.append(f"download failed for '{item.filename}': {exc}")
+
+    summary = {
+        "model_id": spec.model_id,
+        "gguf_filename": spec.gguf_filename,
+        "base_repo": f"{BASE_MODEL_REPO}@{BASE_MODEL_REVISION}",
+        "gguf_repo": f"{GGUF_MODEL_REPO}@{GGUF_MODEL_REVISION}",
+        "file_count": len(spec.files),
         "verified_count": len(results),
         "files": results,
         "errors": errors,

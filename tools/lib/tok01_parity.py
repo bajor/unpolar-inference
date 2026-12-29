@@ -480,6 +480,89 @@ def check_tokenizer_parity(
     return errors
 
 
+def check_derived_tokenizer_parity(
+    repo_root: Path,
+    *,
+    derived_dir: Path,
+    derived_gguf: Path,
+    decisions_bin: Path,
+    decisions_reference_bin: Path,
+) -> list[str]:
+    """Run full 3-way TOK-01 parity (Python HF + Swift BPE + Metal-free llama_tokenize) on a derived pico-t tuple (071, B5)."""
+    manifest, rows, errors = _validate_corpus_and_manifest(repo_root)
+    if errors or manifest is None:
+        return errors
+
+    tok_path = derived_dir / "tokenizer.json"
+    if not tok_path.is_file():
+        return [f"TOK-01 (071): missing derived tokenizer.json at '{tok_path}'"]
+    if not derived_gguf.is_file():
+        return [f"TOK-01 (071): missing derived GGUF at '{derived_gguf}'"]
+
+    golden_path = repo_root / "contract" / "basal-format2" / "pico-golden-prompts.jsonl"
+    golden_rows = [
+        json.loads(line)
+        for line in golden_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    all_prompts: list[str] = []
+    for g in golden_rows:
+        for p in g["prompts"]:
+            all_prompts.append(str(p["prompt"]))
+    for row in rows:
+        all_prompts.append(str(row["prompt"]))
+
+    try:
+        hf_tok = _load_hf_tokenizer(tok_path)
+    except RuntimeError as exc:
+        return [str(exc)]
+
+    hf_ids = [_hf_encode(hf_tok, p) for p in all_prompts]
+    hf_code_ids, hf_code_errs = _hf_option_code_ids(hf_tok)
+    errors.extend(hf_code_errs)
+
+    tok_bytes, tok_sha = sha256_file(tok_path)
+    sw_out, sw_err = _run_swift_tokenize_batch(
+        decisions_bin,
+        tok_path,
+        all_prompts,
+        expected_sha256=tok_sha,
+        expected_bytes=tok_bytes,
+        check_option_codes=True,
+    )
+    if sw_err is not None or sw_out is None:
+        errors.append(f"TOK-01 (071 B5): Swift derived tokenization failed: {sw_err}")
+    else:
+        if sw_out.get("batch") != hf_ids:
+            errors.append("TOK-01 (071 B5): Swift BPE derived IDs mismatch Python HF")
+        if sw_out.get("code_ids") != hf_code_ids:
+            errors.append("TOK-01 (071 B5): Swift BPE derived 255 option codes mismatch Python HF")
+
+    ref_inputs = [*all_prompts, _PROBE_PROMPT, *(_PROBE_PROMPT + c for c in FORMAT2_CODES)]
+    ref_batch, ref_err = _run_reference_tokenize_batch(
+        decisions_reference_bin,
+        derived_gguf,
+        ref_inputs,
+        normalize_nfc=True,
+    )
+    if ref_err is not None or ref_batch is None:
+        errors.append(f"TOK-01 (071 B5): decisions-reference llama_tokenize failed: {ref_err}")
+    else:
+        if ref_batch[: len(all_prompts)] != hf_ids:
+            errors.append("TOK-01 (071 B5): llama_tokenize derived IDs mismatch Python HF")
+        base_probe = ref_batch[len(all_prompts)]
+        ref_code_ids: list[int] = []
+        for idx, code in enumerate(FORMAT2_CODES):
+            full = ref_batch[len(all_prompts) + 1 + idx]
+            if len(full) != len(base_probe) + 1 or full[: len(base_probe)] != base_probe:
+                errors.append(f"TOK-01 (071 B5): derived option code '{code}' is not 1 token")
+            else:
+                ref_code_ids.append(full[-1])
+        if ref_code_ids != hf_code_ids:
+            errors.append("TOK-01 (071 B5): llama_tokenize derived option codes mismatch Python HF")
+    return errors
+
+
 def _check_shipped_model_parity(
     *,
     repo_root: Path,

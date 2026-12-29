@@ -9,7 +9,9 @@ import ModelPreparation
 struct DecisionsCLI {
     private static let checkUsage =
         "Usage: decisions check --manifest <release.json> [--profile <ios-decision|macos-decision>] "
-        + "[--contract-dir <dir>] [--report <path>] [--reference-bin <path>] [--manifest-only] | "
+        + "[--contract-dir <dir>] [--report <path>] [--reference-bin <path>] [--manifest-only] "
+        + "[--derivation-record <path>] [--parent-model <path>] | "
+        + "--derivation-record <path> [--contract-dir <dir>] [--require-registered-base] | "
         + "--profiles-yaml <path> | "
         + "--profile <ios-decision|macos-decision> --peak-bytes <bytes> "
         + "[--cache-bytes <bytes>] [--format json|markdown]"
@@ -29,6 +31,8 @@ struct DecisionsCLI {
         switch subcommand {
         case "check":
             exit(runCheck(Array(args.dropFirst())))
+        case "derive":
+            exit(DecisionsDeriveCommand.run(Array(args.dropFirst()), writeError: writeError))
         case "backends", "runtime-info":
             exit(runBackends())
         case "serve":
@@ -42,7 +46,7 @@ struct DecisionsCLI {
             exit(DecisionsTokenizeSwiftCommand.run(Array(args.dropFirst()), writeError: writeError))
         default:
             writeError(
-                "Unsupported subcommand '\(subcommand)'. Expected: check, backends, serve, tokenize-swift"
+                "Unsupported subcommand '\(subcommand)'. Expected: check, derive, backends, serve, tokenize-swift"
             )
             exit(2)
         }
@@ -97,6 +101,9 @@ struct DecisionsCLI {
             }
             return outcome.exitCode
         }
+        if args.contains("--derivation-record") {
+            return checkStandaloneDerivationRecord(args)
+        }
         let result = MemoryReportCommand.execute(arguments: args, usage: checkUsage)
         if let stdout = result.stdout {
             print(stdout)
@@ -124,6 +131,83 @@ struct DecisionsCLI {
         }
         print("decisions check: PASS (memory_unit: \(ProfileMemoryBudget.binaryMemoryUnit))")
         return 0
+    }
+
+    private static func checkStandaloneDerivationRecord(_ args: [String]) -> Int32 {
+        guard let parsed = parseStandaloneDerivationArgs(args) else {
+            writeError(checkUsage)
+            return 2
+        }
+        do {
+            let data = try Data(contentsOf: URL(fileURLWithPath: parsed.recordPath))
+            let record = try DerivationRecordCodec.decode(data)
+            let register =
+                parsed.requireRegisteredBase
+                ? (try ContractPackageLoader.load(explicitPath: parsed.contractDir).basalRegister)
+                : nil
+            let errors = DerivationRecordValidator.validate(record, basalRegister: register)
+            guard errors.isEmpty else {
+                for err in errors { writeError("REFUSED: \(err)") }
+                return 1
+            }
+            print(standaloneRecordReport(record).canonicalString())
+            return 0
+        } catch {
+            writeError("REFUSED: \(error)")
+            return 1
+        }
+    }
+
+    private struct StandaloneDerivationArgs {
+        let recordPath: String
+        let contractDir: String?
+        let requireRegisteredBase: Bool
+    }
+
+    private static func parseStandaloneDerivationArgs(
+        _ args: [String]
+    ) -> StandaloneDerivationArgs? {
+        var recordPath: String?
+        var contractDir: String?
+        var requireRegisteredBase = false
+        var idx = 0
+        while idx < args.count {
+            if args[idx] == "--require-registered-base" {
+                requireRegisteredBase = true
+                idx += 1
+                continue
+            }
+            guard idx + 1 < args.count else { return nil }
+            if args[idx] == "--derivation-record" {
+                recordPath = args[idx + 1]
+            } else if args[idx] == "--contract-dir" {
+                contractDir = args[idx + 1]
+            } else {
+                return nil
+            }
+            idx += 2
+        }
+        guard let recordPath else { return nil }
+        return StandaloneDerivationArgs(
+            recordPath: recordPath,
+            contractDir: contractDir,
+            requireRegisteredBase: requireRegisteredBase
+        )
+    }
+
+    private static func standaloneRecordReport(_ record: DerivationRecord) -> CanonicalJSONValue {
+        var payload: [String: CanonicalJSONValue] = [
+            "artifact_sha256": .string(record.artifactSHA256.rawValue),
+            "derivation_record_sha256": .string(record.recordSHA256().rawValue),
+            "kept_tokens": .int(Int64(record.keptTokens)),
+            "parent_base_sha256": .string(record.parentBaseSHA256.rawValue),
+            "recipe_sha256": .string(record.recipeSHA256.rawValue),
+            "status": .string("valid"),
+        ]
+        if let model05 = record.model05 {
+            payload["model_05"] = model05.canonicalJSON()
+        }
+        return .object(payload)
     }
 
     private static func writeError(_ message: String) {
