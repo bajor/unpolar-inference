@@ -122,12 +122,23 @@ enum DecisionsDeriveCommand {
         ) throws {
             switch trimResult {
             case .stopped(let sweepPath, let stopMessage):
+                defer {
+                    cleanDerivedOutputs(
+                        outDirPath: input.outputDirPath, explicitGGUF: opts.outGGUF
+                    )
+                }
                 let ctx = SweepModel05Context(
                     scriptURL: scriptURL, repoRoot: repoRoot,
                     input: input, opts: opts, sweepPath: sweepPath
                 )
-                _ = try measureSweepModel05(ctx, selectedGGUF: nil, selectedRecord: nil)
-                cleanDerivedOutputs(outDirPath: input.outputDirPath, explicitGGUF: opts.outGGUF)
+                do {
+                    _ = try measureSweepModel05(ctx, selectedGGUF: nil, selectedRecord: nil)
+                } catch {
+                    throw DeriveFailure(
+                        exitCode: stopExitCode,
+                        description: "\(stopMessage) (MODEL-05 sweep note: \(error))"
+                    )
+                }
                 throw DeriveFailure(exitCode: stopExitCode, description: stopMessage)
 
             case .selected(let outGGUF, let sweepPath):
@@ -171,7 +182,7 @@ enum DecisionsDeriveCommand {
                 sweepPath: ctx.sweepPath, outcomesByTok: outcomesByTok
             ) {
                 try reemitAndFinalizeAlternative(
-                    ctx: ctx, quota: alt.quota, outcome: alt.outcome, recordURL: recordURL
+                    ctx: ctx, alt: alt, recordURL: recordURL
                 )
                 return
             }
@@ -190,13 +201,12 @@ enum DecisionsDeriveCommand {
 
         private static func reemitAndFinalizeAlternative(
             ctx: SweepModel05Context,
-            quota: Int,
-            outcome: DecisionsCheckDerivationRunner.ComparisonOutcome,
+            alt: AlternativeQuota,
             recordURL: URL
         ) throws {
             _ = try runTrimScript(
                 scriptURL: ctx.scriptURL, repoRoot: ctx.repoRoot,
-                input: ctx.input, opts: ctx.opts, forceQuota: quota
+                input: ctx.input, opts: ctx.opts, forceQuota: alt.quota
             )
             var record = try loadAndValidateRecord(
                 at: recordURL,
@@ -204,13 +214,20 @@ enum DecisionsDeriveCommand {
                 requireRegisteredBase: ctx.opts.requireRegisteredBase,
                 requireModel05: false
             )
+            guard record.tokenizerSHA256.rawValue == alt.tokSHA else {
+                throw DeriveFailure(
+                    exitCode: 1,
+                    description: "MODEL-04: re-emitted quota \(alt.quota) tokenizer digest "
+                        + "mismatches measured MODEL-05 candidate"
+                )
+            }
             try attachValidatedModel05(
-                record: &record, recordURL: recordURL, outcome: outcome, opts: ctx.opts
+                record: &record, recordURL: recordURL, outcome: alt.outcome, opts: ctx.opts
             )
-            try updateSweepSelection(sweepPath: ctx.sweepPath, selectedQuota: quota)
+            try updateSweepSelection(sweepPath: ctx.sweepPath, selectedQuota: alt.quota)
             emitFinalSummary(
                 record: record, recordURL: recordURL, sweepPath: ctx.sweepPath,
-                enMaxDiff: outcome.enMaxAbsDiff, plMaxDiff: outcome.plMaxAbsDiff
+                enMaxDiff: alt.outcome.enMaxAbsDiff, plMaxDiff: alt.outcome.plMaxAbsDiff
             )
         }
 
@@ -527,6 +544,7 @@ enum DecisionsDeriveCommand {
 
         private struct AlternativeQuota {
             let quota: Int
+            let tokSHA: String
             let outcome: DecisionsCheckDerivationRunner.ComparisonOutcome
         }
 
@@ -646,7 +664,7 @@ enum DecisionsDeriveCommand {
                     let outcome = outcomesByTok[tokSHA],
                     outcome.report.exactPiecesPassed
                 else { continue }
-                return AlternativeQuota(quota: quota, outcome: outcome)
+                return AlternativeQuota(quota: quota, tokSHA: tokSHA, outcome: outcome)
             }
             return nil
         }
