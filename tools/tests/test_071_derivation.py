@@ -356,8 +356,49 @@ class DerivationTrimAndFetchTests(unittest.TestCase):
                     )
                     self.assertEqual(code_hf, 1)
                     self.assertIn("ADR-0067", sum_hf["error"])
+
+                    # Bool bytes guard: JSON `true` is an `int` subclass in Python and must be rejected.
+                    bool_manifest = json.loads(json.dumps(manifest))
+                    bool_manifest["assets"][0]["bytes"] = True
+                    bool_manifest_path = tmp_path / "bool-bad.json"
+                    bool_manifest_path.write_text(json.dumps(bool_manifest), encoding="utf-8")
+                    code_bool, sum_bool = fetch_model.fetch_picot_release(
+                        repo_root=REPO_ROOT,
+                        dest_dir=tmp_path / "fetch-bool",
+                        manifest_path=bool_manifest_path,
+                        allow_local_test_urls=True,
+                    )
+                    self.assertEqual(code_bool, 1)
+                    self.assertIn("malformed", sum_bool["error"])
                 finally:
                     httpd.shutdown()
+
+    def test_untied_output_weight_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="071-untied-guard-") as tmp:
+            tmp_path = Path(tmp)
+            src_path = tmp_path / "untied.gguf"
+            vocab_size = 16
+            dim = 32
+            q8_0_type = 8
+            row_bytes = gguf_rw.tensor_byte_size((dim, vocab_size), q8_0_type)
+            with src_path.open("wb") as dst:
+                dst.write(gguf_rw.GGUF_MAGIC)
+                dst.write(struct.pack("<IQQ", gguf_rw.GGUF_VERSION_3, 2, 0))
+                for name, offset in (("token_embd.weight", 0), ("output.weight", row_bytes)):
+                    gguf_rw._write_string(dst, name)
+                    dst.write(struct.pack("<I", 2))
+                    dst.write(struct.pack("<2Q", dim, vocab_size))
+                    dst.write(struct.pack("<IQ", q8_0_type, offset))
+                gguf_rw._pad_file(dst, 32)
+                dst.write(b"\x00" * (row_bytes * 2))
+            src = gguf_rw.read_gguf(src_path)
+            with self.assertRaisesRegex(ValueError, "Untied output.weight"):
+                gguf_rw.write_trimmed_gguf(
+                    source=src,
+                    out_path=tmp_path / "out.gguf",
+                    kv_entries=[],
+                    kept_token_ids=[0, 1, 2, 3],
+                )
 
 
 if __name__ == "__main__":

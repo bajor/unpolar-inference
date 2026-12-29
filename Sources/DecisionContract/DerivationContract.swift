@@ -128,8 +128,8 @@ public struct DerivationModel05Report: Equatable, Hashable, Sendable {
         exactPiecesPromptCount: Int,
         corpusDivergenceMaxAbsDiff: String,
         corpusDivergenceMeanAbsDiff: String,
-        corpusDivergenceEnMaxAbsDiff: String = "0.0000000",
-        corpusDivergencePlMaxAbsDiff: String = "0.0000000",
+        corpusDivergenceEnMaxAbsDiff: String,
+        corpusDivergencePlMaxAbsDiff: String,
         corpusDivergencePromptCount: Int,
         corpusDivergenceStatus: CorpusDivergenceReportStatus = .reportedForOwnerDecision
     ) {

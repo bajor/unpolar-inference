@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import subprocess
@@ -274,10 +275,10 @@ def evaluate_quota_sweep(
                 continue
 
             cand_tok_obj = build_tok_fn(sel)
+            cand_tok_text = json.dumps(cand_tok_obj, ensure_ascii=False) + "\n"
+            cand_tok_sha = hashlib.sha256(cand_tok_text.encode("utf-8")).hexdigest()
             cand_tok_path = tmp_dir / f"tok-pl{quota}.json"
-            cand_tok_path.write_text(
-                json.dumps(cand_tok_obj, ensure_ascii=False), encoding="utf-8"
-            )
+            cand_tok_path.write_text(cand_tok_text, encoding="utf-8")
             cand_batch, codes_ok = tokenize_batch(
                 cand_tok_path, cand_tok_obj, ordered_texts, decisions_bin
             )
@@ -326,6 +327,7 @@ def evaluate_quota_sweep(
                     "cutoff_merge_rank": sel.cutoff_merge_rank,
                     "polish_diacritic_tokens_kept": sel.polish_diacritic_tokens_kept,
                     "ascii_tokens_kept": sel.ascii_tokens_kept,
+                    "tokenizer_sha256": cand_tok_sha,
                     "pl_337_total_tokens": pl_full_n,
                     "en_337_total_tokens": en_full_n,
                     "pl_337_empty_state_tokens": pl_empty_n,

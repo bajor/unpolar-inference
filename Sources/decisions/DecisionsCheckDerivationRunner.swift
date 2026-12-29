@@ -93,7 +93,14 @@
         }
 
         static func resolveComparisonSettings(contractDir: String?) throws -> RuntimeSettings {
-            let pkg = try ContractPackageLoader.load(explicitPath: contractDir)
+            try resolveComparisonSettings(
+                from: try ContractPackageLoader.load(explicitPath: contractDir)
+            )
+        }
+
+        static func resolveComparisonSettings(
+            from pkg: LoadedContractPackage
+        ) throws -> RuntimeSettings {
             guard let spec = pkg.profiles[.iosDecision] else {
                 throw DerivationError(description: "missing ios-decision profile in contract")
             }
@@ -107,26 +114,25 @@
 
         static func validateAndCompare(_ request: ValidationRequest) throws -> CanonicalJSONValue? {
             var entries: [String: CanonicalJSONValue] = [:]
+            var validatedRecord: DerivationRecord?
             if let recordPath = request.context.derivationRecordPath {
-                let (recJSON, m05JSON) = try validateRecordFile(
+                let validated = try validateRecordFile(
                     at: recordPath,
-                    profile: request.profile
+                    request: request
                 )
-                entries["derivation_record"] = recJSON
-                if let m05JSON { entries["recorded_model_05"] = m05JSON }
+                validatedRecord = validated.record
+                entries["derivation_record"] = validated.summary
+                if let m05JSON = validated.recordedModel05 {
+                    entries["recorded_model_05"] = m05JSON
+                }
             }
             if let parentPath = request.context.parentModelPath {
-                guard let spec = request.context.contractPackage.profiles[.iosDecision] else {
-                    throw DerivationError(description: "missing ios-decision spec in contract")
-                }
-                let defaults = ExperimentalEnvelopeOverride.preQualificationDefaults(
-                    for: .iosDecision
+                try verifyParentModelDigest(
+                    parentPath: parentPath,
+                    profile: request.profile,
+                    record: validatedRecord
                 )
-                let settings = try defaults.resolveSettings(
-                    for: .iosDecision,
-                    slice: .iosArm64,
-                    baseEnvelope: spec.envelope
-                )
+                let settings = try resolveComparisonSettings(from: request.context.contractPackage)
                 let outcome = try compareParentAndDerived(
                     ComparisonRequest(
                         parentModelPath: parentPath,
@@ -143,7 +149,8 @@
         }
 
         static func compareParentAndDerived(
-            _ request: ComparisonRequest
+            _ request: ComparisonRequest,
+            throwOnExactPiecesFailure: Bool = true
         ) throws -> ComparisonOutcome {
             let cases = try renderCorpusCases(
                 renderer: request.renderer, calibration: request.modelDir.calibration
@@ -177,30 +184,70 @@
                     "--input", inputURL.path,
                 ]
             )
-            guard proc.status == 0 else {
-                let detail = proc.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            if proc.status != 0 {
+                if !throwOnExactPiecesFailure {
+                    let parsed = try? parseComparisonOutput(
+                        proc.stdout, throwOnExactPiecesFailure: false
+                    )
+                    if let parsed { return parsed }
+                }
+                let detail = [proc.stderr, proc.stdout]
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " | ")
                 throw DerivationError(description: "MODEL-05 compare-derivation failed: \(detail)")
             }
-            return try parseComparisonOutput(proc.stdout)
+            return try parseComparisonOutput(
+                proc.stdout, throwOnExactPiecesFailure: throwOnExactPiecesFailure
+            )
+        }
+    }
+
+    extension DecisionsCheckDerivationRunner {
+        private static func verifyParentModelDigest(
+            parentPath: String,
+            profile: ProfileArtifactManifest,
+            record: DerivationRecord?
+        ) throws {
+            let snap = try ArtifactMetadataReader.streamDigest(of: URL(fileURLWithPath: parentPath))
+            if let record, snap.sha256 != record.parentBaseSHA256 {
+                throw DerivationError(
+                    description:
+                        "MODEL-04: --parent-model digest \(snap.sha256) mismatches "
+                        + "record parent_base_sha256 \(record.parentBaseSHA256)"
+                )
+            }
+            if snap.sha256 != profile.basalBaseSHA256 {
+                throw DerivationError(
+                    description:
+                        "MODEL-04: --parent-model digest \(snap.sha256) mismatches "
+                        + "manifest basal_base_sha256 \(profile.basalBaseSHA256)"
+                )
+            }
+        }
+
+        private struct ValidatedRecordSummary {
+            let record: DerivationRecord
+            let summary: CanonicalJSONValue
+            let recordedModel05: CanonicalJSONValue?
         }
 
         private static func validateRecordFile(
             at recordPath: String,
-            profile: ProfileArtifactManifest
-        ) throws -> (CanonicalJSONValue, CanonicalJSONValue?) {
+            request: ValidationRequest
+        ) throws -> ValidatedRecordSummary {
             let data = try Data(contentsOf: URL(fileURLWithPath: recordPath))
             let record = try DerivationRecordCodec.decode(data)
-            let errors = DerivationRecordValidator.validate(record, basalRegister: nil)
+            let errors = DerivationRecordValidator.validate(
+                record,
+                basalRegister: request.context.contractPackage.basalRegister,
+                requireModel05: true
+            )
             guard errors.isEmpty else {
                 throw DerivationError(
                     description: errors.map(\.description).joined(separator: "; "))
             }
-            let recipeMismatch = profile.derivationRecipeSHA256.map { $0 != record.recipeSHA256 }
-            if recipeMismatch == true {
-                throw DerivationError(
-                    description: "MODEL-04: manifest derivation_recipe_sha256 mismatches record"
-                )
-            }
+            try verifyRecordManifestBindings(record: record, request: request)
             let summary = CanonicalJSONValue.object([
                 "artifact_sha256": .string(record.artifactSHA256.rawValue),
                 "kept_tokens": .int(Int64(record.keptTokens)),
@@ -209,12 +256,42 @@
                 "record_sha256": .string(record.recordSHA256().rawValue),
                 "status": .string("pass"),
             ])
-            return (summary, record.model05?.canonicalJSON())
+            return ValidatedRecordSummary(
+                record: record,
+                summary: summary,
+                recordedModel05: record.model05?.canonicalJSON()
+            )
         }
-    }
 
-    extension DecisionsCheckDerivationRunner {
-
+        private static func verifyRecordManifestBindings(
+            record: DerivationRecord,
+            request: ValidationRequest
+        ) throws {
+            let profile = request.profile
+            guard record.parentBaseSHA256 == profile.basalBaseSHA256 else {
+                throw DerivationError(
+                    description: "MODEL-04: manifest basal_base_sha256 mismatches record")
+            }
+            guard profile.derivationRecipeSHA256 == record.recipeSHA256 else {
+                throw DerivationError(
+                    description: "MODEL-04: manifest derivation_recipe_sha256 mismatches record")
+            }
+            guard profile.derivationRecordSHA256 == record.recordSHA256() else {
+                throw DerivationError(
+                    description: "MODEL-04: manifest derivation_record_sha256 mismatches record")
+            }
+            let blobsByPath = Dictionary(
+                uniqueKeysWithValues: request.context.manifest.blobs.map { ($0.path, $0) }
+            )
+            guard blobsByPath[profile.modelPath]?.sha256 == record.artifactSHA256 else {
+                throw DerivationError(
+                    description: "MODEL-04: manifest model blob sha256 mismatches record")
+            }
+            guard blobsByPath[profile.tokenizerPath]?.sha256 == record.tokenizerSHA256 else {
+                throw DerivationError(
+                    description: "MODEL-04: manifest tokenizer blob sha256 mismatches record")
+            }
+        }
         private static func renderCorpusCases(
             renderer: Format2PromptRenderer,
             calibration: Format2Calibration
@@ -240,7 +317,10 @@
             }
         }
 
-        private static func parseComparisonOutput(_ stdout: String) throws -> ComparisonOutcome {
+        private static func parseComparisonOutput(
+            _ stdout: String,
+            throwOnExactPiecesFailure: Bool
+        ) throws -> ComparisonOutcome {
             guard let data = stdout.data(using: .utf8),
                 let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                 let exactMax = root["exact_pieces_max_abs_diff"] as? String,
@@ -257,7 +337,7 @@
             else {
                 throw DerivationError(description: "invalid compare-derivation output JSON")
             }
-            guard exactPassed else {
+            if throwOnExactPiecesFailure && !exactPassed {
                 throw DerivationError(
                     description: "MODEL-05 (B3): exact pieces diff \(exactMax) exceeds \(exactTol)"
                 )

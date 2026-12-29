@@ -500,6 +500,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-pl-byte-fallback", type=float, default=DEFAULT_MAX_PL_BYTE_FALLBACK)
     parser.add_argument("--input-json", type=Path, default=None)
     parser.add_argument("--repo-root", type=Path, default=SCRIPT_DIR.parent)
+    parser.add_argument("--force-quota", type=int, default=None)
     return parser
 
 
@@ -510,6 +511,7 @@ def _compute_derivation_closure_sha256() -> str:
         SCRIPT_DIR / "lib" / "trim_sweep.py",
         SCRIPT_DIR / "lib" / "gguf_rw.py",
         SCRIPT_DIR / "lib" / "tok01_fixtures.py",
+        SCRIPT_DIR / "lib" / "fetch_model.py",
     )
     digests = {path.name: sha256_file(path)[1] for path in closure_files}
     return canonical_sha256(digests)
@@ -548,49 +550,70 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    quotas = _parse_quota_list(args.pl_quota_sweep)
     source_gguf = read_gguf(args.source)
     vocab = build_vocab_index(source_gguf)
     ref_tok_path = args.reference_dir / "tokenizer.json"
     reference_tokenizer = json.loads(ref_tok_path.read_text(encoding="utf-8"))
-
-    gates = {
-        "n_ctx": args.n_ctx,
-        "max_post_tokens": args.max_post_tokens,
-        "max_empty_state_tokens": args.max_empty_state_tokens,
-        "max_pl_inflation": args.max_pl_inflation,
-        "max_pl_byte_fallback": args.max_pl_byte_fallback,
-    }
-    sweep_rows, winner = evaluate_quota_sweep(
-        select_fn=lambda q: select_balanced_vocab(vocab, target_tokens=args.target_tokens, polish_quota=q),
-        build_tok_fn=lambda sel: build_trimmed_tokenizer_json(reference_tokenizer, sel),
-        reference_tokenizer=reference_tokenizer,
-        reference_tokenizer_path=ref_tok_path,
-        quotas=quotas,
-        decisions_bin=args.decisions_bin,
-        gates=gates,
-    )
-    sweep_payload = {
-        "schema": 1,
-        "recipe_version": RECIPE_VERSION,
-        "alphabet_policy": ALPHABET_POLICY,
-        "target_tokens": args.target_tokens,
-        "gates": gates,
-        "global_rank_fallback_allowed": False,
-        "selected_polish_quota": winner.polish_quota if winner is not None else None,
-        "rows": sweep_rows,
-    }
     sweep_path = out_dir / "pico-t-sweep-table.json"
-    sweep_path.write_text(json.dumps(sweep_payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    if winner is None:
-        print(
-            f"STOP (Option A, B7): no quota in {quotas} satisfied 33.7 EN+PL fit and "
-            f"PL inflation <= {args.max_pl_inflation} / byte-fallback <= {args.max_pl_byte_fallback}. "
-            f"Automatic fallback to global-rank pico-t is forbidden. Full sweep table: {sweep_path}",
-            file=sys.stderr,
+    if args.force_quota is not None:
+        winner = select_balanced_vocab(
+            vocab, target_tokens=args.target_tokens, polish_quota=args.force_quota
         )
-        return STOP_EXIT_CODE
+        if not winner.fits_target:
+            print(
+                f"trim_vocab.py: forced quota {args.force_quota} does not fit "
+                f"target_tokens={args.target_tokens}",
+                file=sys.stderr,
+            )
+            return STOP_EXIT_CODE
+    else:
+        quotas = _parse_quota_list(args.pl_quota_sweep)
+        gates = {
+            "n_ctx": args.n_ctx,
+            "max_post_tokens": args.max_post_tokens,
+            "max_empty_state_tokens": args.max_empty_state_tokens,
+            "max_pl_inflation": args.max_pl_inflation,
+            "max_pl_byte_fallback": args.max_pl_byte_fallback,
+        }
+        target_count = args.target_tokens
+
+        def _select_for_quota(quota: int) -> TrimSelection:
+            return select_balanced_vocab(vocab, target_tokens=target_count, polish_quota=quota)
+
+        sweep_rows, winner = evaluate_quota_sweep(
+            select_fn=_select_for_quota,
+            build_tok_fn=lambda sel: build_trimmed_tokenizer_json(reference_tokenizer, sel),
+            reference_tokenizer=reference_tokenizer,
+            reference_tokenizer_path=ref_tok_path,
+            quotas=quotas,
+            decisions_bin=args.decisions_bin,
+            gates=gates,
+        )
+        sweep_payload = {
+            "schema": 1,
+            "recipe_version": RECIPE_VERSION,
+            "alphabet_policy": ALPHABET_POLICY,
+            "target_tokens": args.target_tokens,
+            "gates": gates,
+            "global_rank_fallback_allowed": False,
+            "selected_polish_quota": winner.polish_quota if winner is not None else None,
+            "rows": sweep_rows,
+        }
+        sweep_path.write_text(
+            json.dumps(sweep_payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+
+        if winner is None:
+            print(
+                f"STOP (Option A, B7): no quota in {quotas} satisfied 33.7 EN+PL fit and "
+                f"PL inflation <= {args.max_pl_inflation} / "
+                f"byte-fallback <= {args.max_pl_byte_fallback}. "
+                f"Automatic fallback to global-rank pico-t is forbidden. "
+                f"Full sweep table: {sweep_path}",
+                file=sys.stderr,
+            )
+            return STOP_EXIT_CODE
 
     kv_entries = _build_trimmed_kv_entries(source_gguf, vocab, winner)
     tmp_gguf = out_gguf.with_suffix(".gguf.tmp")

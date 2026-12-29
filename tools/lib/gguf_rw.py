@@ -286,6 +286,12 @@ def write_trimmed_gguf(
     """
     embd_before = 0
     embd_after = 0
+    source_vocab_size: int | None = None
+    for tensor in source.tensors:
+        if tensor.name == embedding_tensor_name and len(tensor.dims) == 2:
+            source_vocab_size = tensor.dims[1]
+            break
+
     out_specs: list[tuple[GGUFTensorInfo, tuple[int, ...], int, int]] = []
     running_offset = 0
 
@@ -306,6 +312,16 @@ def write_trimmed_gguf(
             out_specs.append((tensor, new_dims, new_nbytes, running_offset))
             running_offset += new_nbytes
         else:
+            if (
+                tensor.name == "output.weight"
+                and source_vocab_size is not None
+                and len(tensor.dims) == 2
+                and tensor.dims[1] == source_vocab_size
+            ):
+                raise ValueError(
+                    "Untied output.weight tensor detected; only tied-embedding models are "
+                    "supported by vocabulary trimming"
+                )
             out_specs.append((tensor, tensor.dims, tensor.nbytes, running_offset))
             running_offset += tensor.nbytes
 
