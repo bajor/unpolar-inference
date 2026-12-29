@@ -315,6 +315,29 @@ import Testing
                 in: RepositoryFixture.repoRoot
             )
             #expect(badRecRun.status != 0 && badRecRun.combinedOutput.contains("MODEL-04"))
+
+            // M-1: --manifest-only must refuse --derivation-record / --parent-model (fail-closed).
+            let manifestOnlyRec = try RepositoryFixture.run(
+                req.decisionsBin,
+                arguments: [
+                    "check", "--manifest", req.manifestURL.path,
+                    "--manifest-only", "--derivation-record", wrongRecURL.path,
+                ],
+                in: RepositoryFixture.repoRoot
+            )
+            #expect(manifestOnlyRec.status == 2)
+            #expect(manifestOnlyRec.stderr.contains("--manifest-only"))
+
+            let manifestOnlyParent = try RepositoryFixture.run(
+                req.decisionsBin,
+                arguments: [
+                    "check", "--manifest", req.manifestURL.path,
+                    "--manifest-only", "--parent-model", req.parentGGUF.path,
+                ],
+                in: RepositoryFixture.repoRoot
+            )
+            #expect(manifestOnlyParent.status == 2)
+            #expect(manifestOnlyParent.stderr.contains("--manifest-only"))
         }
 
         private func makeContractDirRegisteringBase(

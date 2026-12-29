@@ -125,7 +125,7 @@ enum DecisionsCheckRuntimeRunner {
             }
 
             var checksByProfile: [ModelProfileKind: CanonicalJSONValue] = [:]
-            var failures: [String] = []
+            var failures = missingTrimProfileFailures(for: context)
             for admitted in context.admitted {
                 do {
                     let report = try runProfileChecks(
@@ -287,14 +287,11 @@ enum DecisionsCheckRuntimeRunner {
                         + "exceeds tolerance \(model05Tolerance)"
                 )
             }
-            let derivationChecks = try DecisionsCheckDerivationRunner.validateAndCompare(
-                DecisionsCheckDerivationRunner.ValidationRequest(
-                    context: context,
-                    profile: profileManifest,
-                    modelDir: inputs.modelDir,
-                    renderer: inputs.renderer,
-                    referenceBin: referenceBin
-                )
+            let derivationChecks = try runDerivationChecksIfTrimmed(
+                context: context,
+                profile: profileManifest,
+                inputs: inputs,
+                referenceBin: referenceBin
             )
             return try finalizeProfileDeviceChecks(
                 ProfileChecksFinalizeInput(
@@ -304,6 +301,40 @@ enum DecisionsCheckRuntimeRunner {
                     golden: golden,
                     reference: reference,
                     derivationChecks: derivationChecks
+                )
+            )
+        }
+
+        private static func missingTrimProfileFailures(
+            for context: StaticManifestCheckContext
+        ) -> [String] {
+            guard context.derivationRecordPath != nil || context.parentModelPath != nil else {
+                return []
+            }
+            let hasTrimProfile = context.admitted.contains { item in
+                context.manifest.profiles.contains {
+                    $0.profile == item.profile.rawValue && $0.derivation == .trim
+                }
+            }
+            return hasTrimProfile
+                ? []
+                : ["MODEL-04: --derivation-record/--parent-model requires a trim profile"]
+        }
+
+        private static func runDerivationChecksIfTrimmed(
+            context: StaticManifestCheckContext,
+            profile: ProfileArtifactManifest,
+            inputs: PreparedProfileRuntimeInputs,
+            referenceBin: String
+        ) throws -> CanonicalJSONValue? {
+            guard profile.derivation == .trim else { return nil }
+            return try DecisionsCheckDerivationRunner.validateAndCompare(
+                DecisionsCheckDerivationRunner.ValidationRequest(
+                    context: context,
+                    profile: profile,
+                    modelDir: inputs.modelDir,
+                    renderer: inputs.renderer,
+                    referenceBin: referenceBin
                 )
             )
         }

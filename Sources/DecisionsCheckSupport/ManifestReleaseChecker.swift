@@ -97,6 +97,14 @@ package enum ManifestReleaseChecker {
         guard let options = ManifestCheckOptions.parse(arguments) else {
             return .earlyOutcome(ManifestCheckOutcome(exitCode: 2, stdout: nil, stderr: usage))
         }
+        let hasDerivationArgs =
+            options.derivationRecordPath != nil || options.parentModelPath != nil
+        if options.manifestOnly && hasDerivationArgs {
+            let msg =
+                "decisions check: --manifest-only cannot be combined with "
+                + "--derivation-record or --parent-model"
+            return .earlyOutcome(ManifestCheckOutcome(exitCode: 2, stdout: nil, stderr: msg))
+        }
         let package: LoadedContractPackage
         do {
             package = try ContractPackageLoader.load(explicitPath: options.contractDir)
