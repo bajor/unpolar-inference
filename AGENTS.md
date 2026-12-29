@@ -164,6 +164,13 @@ same device (MODEL-05), each with its measurement record.
     declares, and `make perf-charts` redraws one chart per performance metric
     and profile in `docs/measurements/charts/`, commits on the horizontal axis
     (`HIST-02` in `make check-fast`); never hand-edit any of these outputs.
+- Obtain an independent pre-push review of the final local commit via a fresh
+  read-only session using
+  `../unpolar-architecture/.agents/skills/implement-next-r1-ticket/scripts/run_claude_review.py`
+  (automatic fallback chain: `codex review -c 'sandbox_mode="read-only"' -c 'model_reasoning_effort="medium"'` ->
+  `claude --model opus --effort medium --strict-mcp-config -p` ->
+  `agy --model claude-opus-5-5-medium --mode plan -p`; no prior implementation
+  context, no `--resume`/`--continue`; never after a push).
 - Report no metric you did not measure, and report what you did not verify.
 
 <!-- entire-agent:begin -->
