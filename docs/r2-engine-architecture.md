@@ -13,7 +13,7 @@ public Polish explanation and diagrams in
 `github.com/bajor/unpolar-performance` (`src/silnik-r2.html`) synchronized with
 this document.
 
-**R1 is unchanged ([ADR-0055](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0055-inference-only-until-dss-2027.md)).**
+**R1 is unchanged ([ADR-0055](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0055-inference-only.md)).**
 This document specifies the R2 engine replacing `llama.cpp`'s model layer in
 `ENG-05` (with `unpolar` product cutover in `ENG-05b`); R1 continues to ship
 `BasalRuntime` + `llama.cpp b12110`.
@@ -30,12 +30,12 @@ isolation enforced by blocking gate **`MOD-01`** (`cargo xtask check-modularity`
 GGUF v3 `mmap` loader, the Qwen3.5 hybrid forward graph, and frozen compute
 scratch over existing `ggml` kernels — leaving `unpolar-core`, `unpolar-arena`,
 and `unpolar-ffi` completely free of `ggml` or Apple-specific types so
-whole-model backends (R3 Core ML / ANE, future LiteRT / ONNX Runtime) and
+whole-model backends (R5 Core ML / ANE, future LiteRT / ONNX Runtime) and
 future platforms (Windows, Linux, Android) plug in cleanly without rewriting
 the core (`ADR-0085`).
 
 ```text
-Legend: --> call/data flow; : optional R3 whole-model backend (no ggml-sys).
+Legend: --> call/data flow; : optional R5 whole-model backend (no ggml-sys).
 
 +---------------------------------------------------------------------------+
 | Apple App (Swift 6): InferencePort -> DecisionKit (~Copyable + actor)     |
@@ -61,10 +61,10 @@ Legend: --> call/data flow; : optional R3 whole-model backend (no ggml-sys).
 +----------+-----------+  +----------------------+  +-----------------------+
            | ModelExecutor trait (MOD-01 enforced crate DAG)
            +--------------------------------------------+
-           |                                            : (optional R3)
+           |                                            : (optional R5)
            v                                            v
 +--------------------------------------------+  +---------------------------+
-| crates/unpolar-ggml-runtime                |  | backend-coreml-ane (R3)   |
+| crates/unpolar-ggml-runtime                |  | backend-coreml-ane (R5)   |
 |   uses crates/unpolar-arena (0 ggml-sys)   |  | ANE-01 implements         |
 |   GGUF v3 mmap · Qwen35Hybrid (18GDN+6KV)  |  | ModelExecutor directly    |
 |   1-slot KV + 2-slot GDN · Prefill+Question|  | zero ggml-sys / host slab |
@@ -77,7 +77,7 @@ Legend: --> call/data flow; : optional R3 whole-model backend (no ggml-sys).
 | features: cpu | accelerate | metal | cuda  |
 | GGML_NATIVE=OFF · GGML_METAL_EMBED_LIBRARY |
 | iOS: cpu+accel (Metal forbidden)           |
-| macOS: metal+cpu+accel · R4: cuda+cpu      |
+| macOS: metal+cpu+accel · R6: cuda+cpu      |
 +--------------------------------------------+
 ```
 
@@ -92,7 +92,7 @@ Key structural and packaging rules (`ADR-0074`, `ADR-0084`, `ADR-0085`):
    per-crate `cargo check -p <crate> --no-default-features` builds. Every
    profile builds `ggml/` from pinned `ggml-org/llama.cpp` via one
    `crates/ggml-sys` crate parameterized by Cargo features (`cpu`,
-   `accelerate`, `metal`, R4 `cuda`), with `GGML_NATIVE=OFF`
+   `accelerate`, `metal`, R6 `cuda`), with `GGML_NATIVE=OFF`
    (`armv8.2-a+dotprod` baseline; `runtime_dispatch: []` on Apple Silicon R2
    until a verified `ggml` flag exists) and `GGML_METAL_EMBED_LIBRARY=ON` +
    `GGML_METAL_SHADER_DEBUG=OFF` on `metal`.
@@ -157,22 +157,17 @@ Key structural and packaging rules (`ADR-0074`, `ADR-0084`, `ADR-0085`):
    chunk boundaries -> `UNPOLAR_STATUS_CANCELLED`). Apple `PreparationStamp`,
    App Group, and XPC concepts stay strictly inside Swift `DecisionKit` /
    `platform-apple`, never entering Rust.
-6. **R2 / R3 / R4 delivery order (`ADR-0084`, `ADR-0085`):**
-   - **R2 (Engine-first, before DSS June 2027, unblocked from `BYOM-01`):**
-     start gates (`PERF-R2-01`, `POL-R2-01`, `CI-R2-01`, `DEAD-R2-01`,
-     `ARCH-SYNC-R2-01`; `ENG-01` decoupled from `DEAD-R2-01`/`ARCH-SYNC-R2-01`,
-     while `ENG-05` gates on both), `ENG-01` -> `FV-01` -> `ENG-02` ->
-     `ENG-02a` -> parallel `FV-02` / `ENG-03` -> `ENG-04` (GGUF loader +
-     adapters, after `FV-02`) -> `ENG-04b` (Qwen3.5 hybrid graph + sliced
-     `lm_head` + `TelemetrySink`) -> `PERF-R2-02` -> `FV-03` + `ENG-06` ->
-     `ENG-05` -> `ENG-05b` (`unpolar` cutover), plus `O12` (unblocked from
-     `O09`) -> `O14` -> `O15` -> `REL-R2-01` (with `2027-03-01` cutoff on
-     `llama.cpp`-only R1 experiments).
-   - **R3 (BYOM, Core ML `ANE-01`, imported sites — gated by `BYOM-01` +
-     `ENG-05`):** `BYOM-01`..`BYOM-06`, `077`, `FV-04`, `ANE-01`, optional
-     `tok-unigram-spm`/`tok-wordpiece`, imported sites `080`..`082a`, `BMB-R3-01`.
-   - **R4:** full `windows-cuda`/`linux-cuda` builds (`ENG-R4-01`) + open model
-     tuning in `github.com/bajor/unpolar-post-training` (`L0`..`L5`, `D-01`/`D-02`).
+6. **[Delivery order](https://github.com/bajor/unpolar-architecture/blob/main/docs/25-roadmap.md#254-releases-after-bootstrap) (`ADR-0095`):**
+   - **R2:** target the Rust engine before mid-2027, independently of `BYOM-01`.
+     The [R2 delivery contract](https://github.com/bajor/unpolar-architecture/blob/main/docs/specs/r2-delivery-contract.yaml)
+     defines the start gates, engine and verification work, optimization
+     sequence and release sign-off (`REL-R2-01`).
+   - **R3:** screen optimization candidates on Linux and verify on Mac and iPad.
+   - **R4:** expand browser and platform support.
+   - **R5:** after `R4-08` and `BYOM-01`, add custom model import, Core ML
+     (`ANE-01`) and imported sites (`080` through `082a`).
+   - **R6:** full `windows-cuda` and `linux-cuda` builds (`ENG-R6-01`) and
+     open model tuning in `github.com/bajor/unpolar-post-training`.
 
 ## 2. R1 vs R2 comparison
 
@@ -269,7 +264,7 @@ Key type-level guarantees (`ENG-02a`, `ADR-0085`):
 2. **Poison-proof `EngineSession` + EN↔PL language tracking:** `Prefilled`
    tracks `active_lang: PromptLanguage` (re-prefilling `seq 0` on EN↔PL
    transitions) and `PrefixReuseStrategy` (`DualSlotCopy` in R2;
-   `SingleSlotKvTruncate` slot for R3); mid-op errors/cancellations transition
+   `SingleSlotKvTruncate` slot for R5); mid-op errors/cancellations transition
    to `Dirty`. `EngineSession` stores `SessionInner<'a, E> { executor,
    needs_reset: bool }` directly without an `Option` wrapper (clean consuming
    transitions disarm `Drop` via `needs_reset = false`, while abnormal exit
