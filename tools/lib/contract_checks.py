@@ -362,10 +362,11 @@ MEASURED_ENVELOPE_KEYS = (
 
 def _check_local_measurement_paths(root: Path, text: str, path: str, errors: list[str]) -> None:
     resolved_root = root.resolve()
+    measurements_dir = (resolved_root / "docs" / "measurements").resolve()
     for match in LOCAL_MEASUREMENT_PATH_RE.finditer(text):
         rel_path = match.group(1).rstrip(".,);:")
         candidate = (resolved_root / rel_path).resolve()
-        is_inside = resolved_root in candidate.parents
+        is_inside = measurements_dir in candidate.parents
         if not is_inside or not candidate.is_file():
             errors.append(
                 f"BUDGET-03: contract/profiles.yaml {path} cites missing local measurement "
@@ -431,8 +432,13 @@ def _check_engine_ledger_bound(
     for entry in ledger:
         if not isinstance(entry, dict):
             continue
+        entry_id = entry.get("id", "<unnamed>")
         max_b = entry.get("max_bytes")
         if not isinstance(max_b, int) or isinstance(max_b, bool) or max_b < 0:
+            errors.append(
+                f"BUDGET-03: contract/profiles.yaml {prof_name}.engine_ledger[{entry_id}] "
+                f"max_bytes must be a non-negative integer, got {max_b!r}"
+            )
             continue
         if entry.get("charge") == "transient":
             max_transient_bytes = max(max_transient_bytes, max_b)
