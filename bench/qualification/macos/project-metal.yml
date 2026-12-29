@@ -54,6 +54,7 @@ targets:
       - path: Shared/MacOSMetalShaderCheck.swift
       - path: ../shared/QualificationKernelMetrics.swift
       - path: ../shared/QualificationBasalExecutor.swift
+      - path: ../shared/QualificationBasalExecutor+Evaluation.swift
     info:
       path: XPC-Metal/ExtXPC-Info.plist
       properties:

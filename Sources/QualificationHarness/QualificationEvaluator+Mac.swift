@@ -29,8 +29,9 @@ extension QualificationEvaluator {
             errors.append("PERF-08: macos-decision shipped build must remain macos_metal")
             stopForOwner = true
         }
+        enforcePerf10TypicalLatency(metal, label: "macos-decision", errors: &errors)
         validateMacPressureAndLifecycle(metal, errors: &errors)
-        if !validateMacMetalSignals(metal, errors: &errors) {
+        if !validateMacMetalSignals(metal, timedPIDs: stats.seenPIDs, errors: &errors) {
             stopForOwner = true
         }
         return finishMacWithCPUReference(
@@ -62,7 +63,7 @@ extension QualificationEvaluator {
             )
         }
         var cpuErrors: [String] = []
-        _ = validateCommonRecord(
+        let cpuStats = validateCommonRecord(
             cpuRef,
             profile: .macosDecision,
             requiredQuestionCounts: [0, 1, 3, 9],
@@ -70,7 +71,7 @@ extension QualificationEvaluator {
             errors: &cpuErrors
         )
         errors.append(contentsOf: cpuErrors.map { "cpu_reference: \($0)" })
-        if !validateMacCPUReferenceSignals(cpuRef, errors: &errors) {
+        if !validateMacCPUReferenceSignals(cpuRef, timedPIDs: cpuStats.seenPIDs, errors: &errors) {
             shouldStop = true
         }
         let (comparisonOK, maxDiff) = compareMacMetalAgainstCPU(
@@ -101,18 +102,31 @@ extension QualificationEvaluator {
             )
             return
         }
+        if pressure.pressureCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            errors.append("B3/33.13: floor-mac pressure_command must be non-empty")
+        }
         if !pressure.survivedWithoutKill {
             errors.append("B3/33.13: floor-mac XPC service did not survive memory-pressure probe")
         }
+        let invalidPeak =
+            !pressure.peakFootprintMiB.isFinite
+            || pressure.peakFootprintMiB <= 0.0
+            || pressure.peakFootprintMiB > 730.0
+        if invalidPeak {
+            errors.append(
+                "B3/33.13: floor-mac pressure peak \(pressure.peakFootprintMiB) MiB outside (0, 730]"
+            )
+        }
+        validateMacWiredMemory(pressure, errors: &errors)
         if !pressure.metalShaderCompileSucceededInSandbox {
             errors.append("078: Metal shader compilation failed in sandboxed macOS XPC service")
         }
         if !pressure.xpcPersistedAcrossAppexRecycle {
             errors.append(
-                "078: macOS persistent XPC service failed to persist across .appex recycle"
+                "078: macOS persistent XPC service failed to persist across .appex requests"
             )
         }
-        if pressure.warmRestartMaxMS >= warmRestartBudgetMS {
+        if !pressure.warmRestartMaxMS.isFinite || pressure.warmRestartMaxMS >= warmRestartBudgetMS {
             let formatted = String(format: "%.2f", pressure.warmRestartMaxMS)
             errors.append(
                 "078: macOS warm shader-cache restart \(formatted) ms >= \(warmRestartBudgetMS) ms"
@@ -120,8 +134,32 @@ extension QualificationEvaluator {
         }
     }
 
+    private static func validateMacWiredMemory(
+        _ pressure: MacMemoryPressureEvidence,
+        errors: inout [String]
+    ) {
+        let wiredValues = [
+            pressure.wiredBeforeLoadMiB,
+            pressure.wiredAfterFirstItemMiB,
+            pressure.wiredAfter200sIdleMiB,
+        ]
+        if wiredValues.contains(where: { !$0.isFinite || $0 < 0.0 }) {
+            errors.append("B3/33.13: floor-mac wired-memory samples must be finite non-negative")
+            return
+        }
+        let steadyWiredDelta = pressure.wiredAfter200sIdleMiB - pressure.wiredBeforeLoadMiB
+        if steadyWiredDelta > macSteadyWiredBudgetMiB {
+            let formatted = String(format: "%.2f", steadyWiredDelta)
+            errors.append(
+                "B3/33.13: floor-mac 200s idle wired delta \(formatted) MiB "
+                    + "> steady budget \(macSteadyWiredBudgetMiB) MiB"
+            )
+        }
+    }
+
     private static func validateMacMetalSignals(
         _ metal: DeviceQualificationRecord,
+        timedPIDs: Set<Int32>,
         errors: inout [String]
     ) -> Bool {
         var isValid = true
@@ -130,6 +168,17 @@ extension QualificationEvaluator {
                 "B8/B9: missing_gpu_signal: macOS Metal dedicated cb_eval placement pass absent"
             )
             return false
+        }
+        if !placement.placementProbeEnabled {
+            errors.append("B8: macOS Metal placement pass must have placementProbeEnabled=true")
+            isValid = false
+        }
+        if placement.pid <= 0 || timedPIDs.contains(placement.pid) {
+            errors.append(
+                "B8: probe_case_isolation_violated: Metal placement PID \(placement.pid) "
+                    + "must be distinct from timed completions"
+            )
+            isValid = false
         }
         if !placement.processRole.isQualifying(for: .macosDecision) {
             errors.append("B5/B8: macOS placement pass did not run in sandboxed XPC from .appex")
@@ -148,7 +197,15 @@ extension QualificationEvaluator {
             )
             isValid = false
         }
-        for run in metal.completions {
+        return validateMetalGPUTimeSamples(metal.completions, errors: &errors) && isValid
+    }
+
+    private static func validateMetalGPUTimeSamples(
+        _ completions: [FreshProcessCompletion],
+        errors: inout [String]
+    ) -> Bool {
+        var isValid = true
+        for run in completions {
             guard let decodeMS = run.mtlDecodeGPUTimeMS,
                 let idlePre = run.mtlIdlePreGPUTimeMS,
                 let idlePost = run.mtlIdlePostGPUTimeMS
@@ -172,14 +229,39 @@ extension QualificationEvaluator {
 
     private static func validateMacCPUReferenceSignals(
         _ cpuRef: DeviceQualificationRecord,
+        timedPIDs: Set<Int32>,
         errors: inout [String]
     ) -> Bool {
         var isValid = true
+        if cpuRef.buildKind != .macosCPUReference {
+            errors.append("B8: CPU reference buildKind must be macos_cpu_reference")
+            isValid = false
+        }
         guard let placement = cpuRef.placementPass else {
             errors.append("B8: CPU reference dedicated placement pass absent")
             return false
         }
-        if placement.metalNodes > 0 || placement.mulMatMetal > 0 || placement.mulMatCPU == 0 {
+        if !placement.placementProbeEnabled {
+            errors.append("B8: CPU reference placement pass must have placementProbeEnabled=true")
+            isValid = false
+        }
+        if !placement.processRole.isQualifying(for: .macosDecision) {
+            errors.append("B5/B8: CPU reference placement pass did not run in sandboxed XPC")
+            isValid = false
+        }
+        if placement.pid <= 0 || timedPIDs.contains(placement.pid) {
+            errors.append(
+                "B8: probe_case_isolation_violated: CPU reference placement PID \(placement.pid) "
+                    + "must be distinct from timed completions"
+            )
+            isValid = false
+        }
+        let unexpectedMetal =
+            !(placement.metalDeviceName ?? "").isEmpty
+            || placement.metalNodes > 0
+            || placement.mulMatMetal > 0
+            || placement.mulMatCPU == 0
+        if unexpectedMetal {
             errors.append(
                 "B8: CPU reference placement reported unexpected Metal execution "
                     + "(metalNodes=\(placement.metalNodes), mulMatMetal=\(placement.mulMatMetal), "
@@ -208,31 +290,49 @@ extension QualificationEvaluator {
         errors: inout [String]
     ) -> (passed: Bool, maxAbsDiff: Double?) {
         var isValid = true
-        for qCount in [1, 3, 9] {
-            let metalP95 = worstTypicalP95(for: metal, questionCount: qCount)
-            let cpuP95 = worstTypicalP95(for: cpuRef, questionCount: qCount)
-            guard let mVal = metalP95, let cVal = cpuP95 else {
-                errors.append("B9: missing Metal or CPU reference p95 row for q=\(qCount)")
-                isValid = false
-                continue
-            }
-            if !(mVal < cVal) {
-                errors.append(
-                    "B9: metal_not_faster_than_cpu: q=\(qCount) Metal p95 "
-                        + "\(String(format: "%.2f", mVal)) ms >= CPU ref p95 "
-                        + "\(String(format: "%.2f", cVal)) ms (stop Mac release; keep Metal)"
+        let stateKinds = Set(
+            metal.completions.flatMap(\.latencyRows)
+                .filter { $0.fixtureProfile == "typical" && $0.questionCount > 0 }
+                .map(\.stateLengthKind)
+        )
+        let hasMedian = stateKinds.contains { $0.hasPrefix("median") }
+        let hasWindow = stateKinds.contains { $0.hasPrefix("window") }
+        if !hasMedian || !hasWindow {
+            errors.append(
+                "B9: section 30.4 requires both median and window state lengths "
+                    + "(got \(stateKinds.sorted()))"
+            )
+            isValid = false
+        }
+        for stateKind in stateKinds.sorted() {
+            for qCount in [1, 3, 9] {
+                let metalP95 = worstTypicalP95(
+                    for: metal,
+                    stateLengthKind: stateKind,
+                    questionCount: qCount
                 )
-                isValid = false
-            }
-            if mVal > perf10LatencyBudgetMS {
-                errors.append(
-                    "PERF-10: Metal q=\(qCount) typical p95 \(String(format: "%.2f", mVal)) ms "
-                        + "> \(perf10LatencyBudgetMS) ms"
+                let cpuP95 = worstTypicalP95(
+                    for: cpuRef,
+                    stateLengthKind: stateKind,
+                    questionCount: qCount
                 )
-                isValid = false
+                guard let mVal = metalP95, let cVal = cpuP95 else {
+                    errors.append(
+                        "B9: missing Metal or CPU reference p95 row for \(stateKind) q=\(qCount)"
+                    )
+                    isValid = false
+                    continue
+                }
+                if !(mVal < cVal) {
+                    errors.append(
+                        "B9: metal_not_faster_than_cpu: \(stateKind) q=\(qCount) Metal p95 "
+                            + "\(String(format: "%.2f", mVal)) ms >= CPU ref p95 "
+                            + "\(String(format: "%.2f", cVal)) ms (stop Mac release; keep Metal)"
+                    )
+                    isValid = false
+                }
             }
         }
-
         let (probsOK, maxDiff) = compareOptionProbabilities(
             metal: metal,
             cpuRef: cpuRef,
@@ -243,10 +343,13 @@ extension QualificationEvaluator {
 
     private static func worstTypicalP95(
         for record: DeviceQualificationRecord,
+        stateLengthKind: String,
         questionCount: Int
     ) -> Double? {
         let rows = record.completions.flatMap(\.latencyRows).filter {
-            $0.fixtureProfile == "typical" && $0.questionCount == questionCount
+            $0.fixtureProfile == "typical"
+                && $0.stateLengthKind == stateLengthKind
+                && $0.questionCount == questionCount
         }
         return rows.map(\.p95ItemMS).max()
     }
@@ -256,28 +359,36 @@ extension QualificationEvaluator {
         cpuRef: DeviceQualificationRecord,
         errors: inout [String]
     ) -> (Bool, Double?) {
-        guard let metalFirst = metal.completions.first?.optionProbabilities,
-            let cpuFirst = cpuRef.completions.first?.optionProbabilities,
-            !metalFirst.isEmpty,
-            metalFirst.count == cpuFirst.count
-        else {
-            errors.append(
-                "B9/MODEL-05: missing or mismatched Mac Metal vs CPU option probabilities"
-            )
+        guard !metal.completions.isEmpty, metal.completions.count == cpuRef.completions.count else {
+            errors.append("B9/MODEL-05: completion count mismatch between Metal and CPU reference")
             return (false, nil)
         }
         var maxDiff = 0.0
-        for (idx, (mRow, cRow)) in zip(metalFirst, cpuFirst).enumerated() {
-            guard mRow.count == cRow.count, !mRow.isEmpty else {
-                errors.append("B9/MODEL-05: option count mismatch at prompt \(idx)")
+        for (runIdx, (mComp, cComp)) in zip(metal.completions, cpuRef.completions).enumerated() {
+            let mProbs = mComp.optionProbabilities
+            let cProbs = cComp.optionProbabilities
+            guard !mProbs.isEmpty, mProbs.count == cProbs.count else {
+                errors.append(
+                    "B9/MODEL-05: run \(runIdx + 1) missing or mismatched Metal vs CPU probabilities"
+                )
                 return (false, nil)
             }
-            for (mProb, cProb) in zip(mRow, cRow) {
-                guard mProb.isFinite && cProb.isFinite else {
-                    errors.append("B9/MODEL-05: non-finite option probability at prompt \(idx)")
+            for (promptIdx, (mRow, cRow)) in zip(mProbs, cProbs).enumerated() {
+                guard mRow.count == cRow.count, !mRow.isEmpty else {
+                    errors.append(
+                        "B9/MODEL-05: run \(runIdx + 1) option count mismatch at prompt \(promptIdx)"
+                    )
                     return (false, nil)
                 }
-                maxDiff = max(maxDiff, abs(mProb - cProb))
+                for (mProb, cProb) in zip(mRow, cRow) {
+                    guard mProb.isFinite && cProb.isFinite else {
+                        errors.append(
+                            "B9/MODEL-05: run \(runIdx + 1) non-finite probability at \(promptIdx)"
+                        )
+                        return (false, nil)
+                    }
+                    maxDiff = max(maxDiff, abs(mProb - cProb))
+                }
             }
         }
         if maxDiff > model05Tolerance {

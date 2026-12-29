@@ -68,16 +68,6 @@ def _kill_xpc_and_appex(settle_seconds: float = 3.5) -> None:
     time.sleep(settle_seconds)
 
 
-def _kill_appex_only(settle_seconds: float = 3.0) -> None:
-    subprocess.run(["pkill", "-9", "-x", "MacOSMetalProbeExtension"], check=False)
-    time.sleep(settle_seconds)
-
-
-def _close_safari_probe_tabs() -> None:
-    """No-op: avoid AppleScript TCC prompts that block headless automation."""
-    return
-
-
 def _call_safari_extension(
     *,
     command: str,
@@ -153,7 +143,6 @@ def _call_safari_extension(
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    _close_safari_probe_tabs()
     return payload
 
 
@@ -354,7 +343,6 @@ def _run_variant_core(
             # Stop immediately on first failure (B4: never retry).
             break
 
-    _close_safari_probe_tabs()
     return {
         "ping": ping,
         "placement_pass": placement,
@@ -366,8 +354,6 @@ def _run_variant_core(
 
 def _run_mac_lifecycle_and_pressure(
     *,
-    metal_app: Path,
-    active_app: Path,
     raw_dir: Path,
     n_ubatch: int,
     idle_hold_seconds: int,
@@ -453,13 +439,12 @@ def _run_mac_lifecycle_and_pressure(
         timeout_seconds=45,
         extra_params={"keep_connection": "1"},
     )
-    _close_safari_probe_tabs()
 
     return {
         "session_start": start,
         "initial_appex_pid": initial_appex_pid,
         "after_appex_recycle": after_recycle,
-        "xpc_persisted_across_appex_sigkill": recycle_same_xpc,
+        "xpc_persisted_across_appex_requests": recycle_same_xpc,
         "pressure_command": pressure_cmd,
         "pressure_stdout_excerpt": pressure_stdout.strip()[:400],
         "pressure_stderr_excerpt": pressure_stderr.strip()[:400],
@@ -524,7 +509,7 @@ def main() -> int:
                 "session_start": s_start,
                 "initial_appex_pid": s_start.get("appex_pid"),
                 "after_appex_recycle": after_rec,
-                "xpc_persisted_across_appex_sigkill": after_rec.get("status") == "ok"
+                "xpc_persisted_across_appex_requests": after_rec.get("status") == "ok"
                 and after_rec.get("pid") == s_start.get("pid"),
                 "pressure_command": "memory_pressure -S -l warn",
                 "during_pressure_sample": _load_raw("metal-05-during-pressure.json"),
@@ -542,8 +527,6 @@ def main() -> int:
                 repetitions=args.repetitions,
             )
             lifecycle = _run_mac_lifecycle_and_pressure(
-                metal_app=metal_app,
-                active_app=active_app,
                 raw_dir=args.raw_out_dir,
                 n_ubatch=args.n_ubatch,
                 idle_hold_seconds=args.idle_hold_seconds,

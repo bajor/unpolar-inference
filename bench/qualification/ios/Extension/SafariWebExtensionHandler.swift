@@ -57,12 +57,6 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         switch command {
         case "ping":
             output = executor.runPing(processRole: processRole)
-        case "qualify_case":
-            output = executor.runQualifyCase(
-                config: config,
-                runIndex: runIndex,
-                includeGPUStats: false
-            )
         case "qualify_start":
             output = executor.runQualifyStart(
                 config: config,

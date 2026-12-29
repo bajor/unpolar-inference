@@ -8,6 +8,7 @@ import datetime as dt
 import json
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -20,14 +21,17 @@ from device_lock import device_lock
 
 def _discover_ipad_air_m3() -> tuple[str, str, str, str]:
     """Dynamically locate the paired iPad Air M3 (iPad15,3) via devicectl; never hardcode UDIDs."""
-    tmp_json = Path("/tmp/unpolar-078-devicectl-list.json")
-    subprocess.run(
-        ["xcrun", "devicectl", "list", "devices", "--json-output", str(tmp_json)],
-        check=True,
-        capture_output=True,
-    )
-    data = json.loads(tmp_json.read_text(encoding="utf-8"))
-    tmp_json.unlink(missing_ok=True)
+    with tempfile.NamedTemporaryFile(prefix="unpolar-078-devicectl-", suffix=".json", delete=False) as tf:
+        tmp_json = Path(tf.name)
+    try:
+        subprocess.run(
+            ["xcrun", "devicectl", "list", "devices", "--json-output", str(tmp_json)],
+            check=True,
+            capture_output=True,
+        )
+        data = json.loads(tmp_json.read_text(encoding="utf-8"))
+    finally:
+        tmp_json.unlink(missing_ok=True)
     devices = (data.get("result") or {}).get("devices") or []
     for dev in devices:
         hw = dev.get("hardwareProperties") or {}
@@ -65,6 +69,7 @@ def main() -> int:
     xctestrun = xctestrun_candidates[-1]
 
     args.raw_out_dir.mkdir(parents=True, exist_ok=True)
+    run_started_epoch = time.time() - 5.0
 
     with device_lock("floor-mobile"):
         core_id, udid, os_ver, os_build = _discover_ipad_air_m3()
@@ -76,10 +81,8 @@ def main() -> int:
             check=True,
         )
 
-        # Execute each Mobile Safari qualification test in its own short xcodebuild invocation
-        # (< 60s each) so iPadOS never background-terminates the XCTest runner mid-suite.
-        # Export uses devicectl process launch of the containing app so telemetry is copied from
-        # the App Group into Documents/export/qualify-078/ (never appGroupDataContainer).
+        # Execute each Mobile Safari qualification test in its own short xcodebuild invocation.
+        # Timeout (210 s) exceeds the UITest 180 s step timeout; non-zero exit fails loudly (B4).
         test_methods = [
             "test01PingTokenizerMismatchAndStateReuse",
             "test02QualifyFreshPIDRun1",
@@ -105,10 +108,13 @@ def main() -> int:
                 stdin=subprocess.DEVNULL,
             )
             try:
-                proc.wait(timeout=120)
-            except subprocess.TimeoutExpired:
+                rc = proc.wait(timeout=210)
+            except subprocess.TimeoutExpired as exc:
                 proc.terminate()
                 proc.wait(timeout=10)
+                raise RuntimeError(f"iOS qualification step {method} timed out after 210s (B4)") from exc
+            if rc != 0:
+                raise RuntimeError(f"iOS qualification step {method} failed with exit code {rc} (B4)")
 
         subprocess.run(
             [
@@ -128,6 +134,8 @@ def main() -> int:
 
         # Export raw .appex JSON telemetry via containing app Documents/export/ + appDataContainer.
         export_dir = args.raw_out_dir / "exported"
+        if export_dir.exists():
+            subprocess.run(["rm", "-rf", str(export_dir)], check=True)
         export_dir.mkdir(parents=True, exist_ok=True)
         subprocess.run(
             [
@@ -158,7 +166,12 @@ def main() -> int:
         p = qual_dir / name
         if not p.is_file():
             raise RuntimeError(f"Missing exported iOS telemetry file: {p}")
-        return json.loads(p.read_text(encoding="utf-8"))
+        if p.stat().st_mtime < run_started_epoch:
+            raise RuntimeError(f"Stale iOS telemetry file predates this run: {p}")
+        parsed = json.loads(p.read_text(encoding="utf-8"))
+        if parsed.get("status") != "ok":
+            raise RuntimeError(f"iOS telemetry file {name} did not succeed: {parsed}")
+        return parsed
 
     summary = {
         "schema": 1,

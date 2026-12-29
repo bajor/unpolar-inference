@@ -2,12 +2,12 @@
   "manifest_version": 2,
   "name": "Handler Memory Probe",
   "version": "1.2",
-  "description": "Bounded native-handler qualification harness on example.com and loopback 127.0.0.1.",
-  "permissions": ["nativeMessaging", "https://example.com/*", "http://127.0.0.1/*"],
+  "description": "Bounded native-handler qualification harness on example.com.",
+  "permissions": ["nativeMessaging", "https://example.com/*"],
   "background": {"scripts": ["background.js"], "persistent": false},
   "content_scripts": [
     {
-      "matches": ["https://example.com/*", "http://127.0.0.1/*"],
+      "matches": ["https://example.com/*"],
       "js": ["content.js"],
       "run_at": "document_idle"
     }

@@ -44,12 +44,20 @@ extension QualificationBasalExecutor {
             nThreads: config.nThreads,
             stateReuse: stateReuse
         )
-        let sliceDigest = baseSpec.envelope.buildBinarySHA256[config.slice.rawValue] ?? nil
+        guard let sliceDigest = baseSpec.envelope.buildBinarySHA256[config.slice.rawValue] ?? nil else {
+            throw NSError(
+                domain: "QualificationBasalExecutor",
+                code: 9,
+                userInfo: [
+                    NSLocalizedDescriptionKey: "missing pinned binary digest for \(config.slice.rawValue)"
+                ]
+            )
+        }
         let tuple = try ModelTuple(
             profile: config.profile,
             tupleSHA256: config.expectedTokenizerSHA256,
             tokenizerDigest: config.expectedTokenizerSHA256,
-            runtimeBinaryDigest: sliceDigest!,
+            runtimeBinaryDigest: sliceDigest,
             nUbatch: config.nUbatch
         )
         return (modelDir, tuple, env)

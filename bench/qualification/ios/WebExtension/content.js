@@ -1,12 +1,8 @@
 (async () => {
-  let rawParams = "";
-  if (window.location.hostname === "127.0.0.1" && window.location.port === "41975") {
-    rawParams = window.location.search.replace(/^\?/, "");
-  } else if (window.location.hostname === "example.com" && window.location.hash.startsWith("#qualify?")) {
-    rawParams = window.location.hash.slice("#qualify?".length);
-  } else {
+  if (window.location.hostname !== "example.com" || !window.location.hash.startsWith("#qualify?")) {
     return;
   }
+  const rawParams = window.location.hash.slice("#qualify?".length);
 
   const params = new URLSearchParams(rawParams);
   const command = params.get("command");
