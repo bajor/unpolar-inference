@@ -16,6 +16,8 @@ package struct StaticManifestCheckContext: Sendable {
     package let reportPath: String?
     package let manifestOnly: Bool
     package let referenceBinaryPath: String?
+    package let derivationRecordPath: String?
+    package let parentModelPath: String?
 }
 
 package enum StaticManifestCheckResult: Sendable {
@@ -30,6 +32,8 @@ private struct ManifestCheckOptions {
     var reportPath: String?
     var manifestOnly = false
     var referenceBinaryPath: String?
+    var derivationRecordPath: String?
+    var parentModelPath: String?
 
     static func parse(_ args: [String]) -> Self? {
         var opts = Self()
@@ -62,6 +66,10 @@ private struct ManifestCheckOptions {
             reportPath = value
         case "--reference-bin":
             referenceBinaryPath = value
+        case "--derivation-record":
+            derivationRecordPath = value
+        case "--parent-model":
+            parentModelPath = value
         default:
             return false
         }
@@ -278,7 +286,9 @@ extension ManifestReleaseChecker {
                 admitted: admitted,
                 reportPath: options.reportPath,
                 manifestOnly: options.manifestOnly,
-                referenceBinaryPath: options.referenceBinaryPath
+                referenceBinaryPath: options.referenceBinaryPath,
+                derivationRecordPath: options.derivationRecordPath,
+                parentModelPath: options.parentModelPath
             )
         )
     }
