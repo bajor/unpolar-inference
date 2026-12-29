@@ -101,13 +101,21 @@ public enum DerivationRecordValidator: Sendable {
     /// Validates a typed `DerivationRecord` against section 8.10, `MODEL-01`, `MODEL-04`, and `MODEL-05`.
     public static func validate(
         _ record: DerivationRecord,
-        basalRegister: BasalBaseRegister? = nil
+        basalRegister: BasalBaseRegister? = nil,
+        requireModel05: Bool = true
     ) -> [DerivationValidationError] {
         var errors: [DerivationValidationError] = []
         validateHeaderAndLineage(record, basalRegister: basalRegister, into: &errors)
         validateTokenAndSizeBounds(record, into: &errors)
         if let model05 = record.model05 {
             validateModel05(model05, into: &errors)
+        } else if requireModel05 {
+            errors.append(
+                .invalidField(
+                    field: "model_05",
+                    detail: "missing required MODEL-05 exact-pieces and corpus-divergence report"
+                )
+            )
         }
         return errors
     }

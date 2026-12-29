@@ -38,7 +38,8 @@ package enum DerivationRecordCodec {
     private static let allowedModel05Keys: Set<String> = [
         "exact_pieces_max_abs_diff", "exact_pieces_tolerance", "exact_pieces_passed",
         "exact_pieces_prompt_count", "corpus_divergence_max_abs_diff",
-        "corpus_divergence_mean_abs_diff", "corpus_divergence_prompt_count",
+        "corpus_divergence_mean_abs_diff", "corpus_divergence_en_max_abs_diff",
+        "corpus_divergence_pl_max_abs_diff", "corpus_divergence_prompt_count",
         "corpus_divergence_status",
     ]
 
@@ -180,6 +181,12 @@ package enum DerivationRecordCodec {
             exactPiecesPromptCount: try requireInt(dict, "exact_pieces_prompt_count"),
             corpusDivergenceMaxAbsDiff: try requireString(dict, "corpus_divergence_max_abs_diff"),
             corpusDivergenceMeanAbsDiff: try requireString(dict, "corpus_divergence_mean_abs_diff"),
+            corpusDivergenceEnMaxAbsDiff: try requireString(
+                dict, "corpus_divergence_en_max_abs_diff"
+            ),
+            corpusDivergencePlMaxAbsDiff: try requireString(
+                dict, "corpus_divergence_pl_max_abs_diff"
+            ),
             corpusDivergencePromptCount: try requireInt(dict, "corpus_divergence_prompt_count"),
             corpusDivergenceStatus: status
         )

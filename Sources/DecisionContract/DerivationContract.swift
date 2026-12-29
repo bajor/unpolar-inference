@@ -116,6 +116,8 @@ public struct DerivationModel05Report: Equatable, Hashable, Sendable {
     public let exactPiecesPromptCount: Int
     public let corpusDivergenceMaxAbsDiff: String
     public let corpusDivergenceMeanAbsDiff: String
+    public let corpusDivergenceEnMaxAbsDiff: String
+    public let corpusDivergencePlMaxAbsDiff: String
     public let corpusDivergencePromptCount: Int
     public let corpusDivergenceStatus: CorpusDivergenceReportStatus
 
@@ -126,6 +128,8 @@ public struct DerivationModel05Report: Equatable, Hashable, Sendable {
         exactPiecesPromptCount: Int,
         corpusDivergenceMaxAbsDiff: String,
         corpusDivergenceMeanAbsDiff: String,
+        corpusDivergenceEnMaxAbsDiff: String = "0.0000000",
+        corpusDivergencePlMaxAbsDiff: String = "0.0000000",
         corpusDivergencePromptCount: Int,
         corpusDivergenceStatus: CorpusDivergenceReportStatus = .reportedForOwnerDecision
     ) {
@@ -135,14 +139,18 @@ public struct DerivationModel05Report: Equatable, Hashable, Sendable {
         self.exactPiecesPromptCount = exactPiecesPromptCount
         self.corpusDivergenceMaxAbsDiff = corpusDivergenceMaxAbsDiff
         self.corpusDivergenceMeanAbsDiff = corpusDivergenceMeanAbsDiff
+        self.corpusDivergenceEnMaxAbsDiff = corpusDivergenceEnMaxAbsDiff
+        self.corpusDivergencePlMaxAbsDiff = corpusDivergencePlMaxAbsDiff
         self.corpusDivergencePromptCount = corpusDivergencePromptCount
         self.corpusDivergenceStatus = corpusDivergenceStatus
     }
 
     public func canonicalJSON() -> CanonicalJSONValue {
         .object([
+            "corpus_divergence_en_max_abs_diff": .string(corpusDivergenceEnMaxAbsDiff),
             "corpus_divergence_max_abs_diff": .string(corpusDivergenceMaxAbsDiff),
             "corpus_divergence_mean_abs_diff": .string(corpusDivergenceMeanAbsDiff),
+            "corpus_divergence_pl_max_abs_diff": .string(corpusDivergencePlMaxAbsDiff),
             "corpus_divergence_prompt_count": .int(Int64(corpusDivergencePromptCount)),
             "corpus_divergence_status": .string(corpusDivergenceStatus.rawValue),
             "exact_pieces_max_abs_diff": .string(exactPiecesMaxAbsDiff),

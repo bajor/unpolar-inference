@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import tempfile
 import urllib.error
 import urllib.request
@@ -428,7 +429,13 @@ def build_picot_release_spec(
         url = str(entry.get("url") or "")
         expected_bytes = entry.get("bytes")
         sha256 = str(entry.get("sha256") or "")
-        if not filename or not url or not isinstance(expected_bytes, int) or len(sha256) != 64:
+        if (
+            not filename
+            or not url
+            or not isinstance(expected_bytes, int)
+            or expected_bytes <= 0
+            or not re.fullmatch(r"[0-9a-f]{64}", sha256)
+        ):
             errors.append(f"fetch-model: malformed pico-t asset entry '{filename or '?'}'")
             continue
         url_err = _validate_picot_asset_url(url, allow_local_test_urls=allow_local_test_urls)

@@ -4,6 +4,7 @@
     import DecisionsCheckSupport
     import Foundation
     import ModelAdmission
+    import RuntimeExperiments
 
     /// Shared `MODEL-05` derivation comparison fixture and `decisions-reference compare-derivation`
     /// runner used by both `decisions derive` and `decisions check --manifest` (`071`, `B3`, `B4`).
@@ -82,6 +83,28 @@
             ),
         ]
 
+        struct ComparisonRequest {
+            let parentModelPath: String
+            let derivedModelPath: String
+            let modelDir: BasalModelDirectory
+            let renderer: Format2PromptRenderer
+            let referenceBin: String
+            let settings: RuntimeSettings
+        }
+
+        static func resolveComparisonSettings(contractDir: String?) throws -> RuntimeSettings {
+            let pkg = try ContractPackageLoader.load(explicitPath: contractDir)
+            guard let spec = pkg.profiles[.iosDecision] else {
+                throw DerivationError(description: "missing ios-decision profile in contract")
+            }
+            let defaults = ExperimentalEnvelopeOverride.preQualificationDefaults(for: .iosDecision)
+            return try defaults.resolveSettings(
+                for: .iosDecision,
+                slice: .iosArm64,
+                baseEnvelope: spec.envelope
+            )
+        }
+
         static func validateAndCompare(_ request: ValidationRequest) throws -> CanonicalJSONValue? {
             var entries: [String: CanonicalJSONValue] = [:]
             if let recordPath = request.context.derivationRecordPath {
@@ -93,12 +116,26 @@
                 if let m05JSON { entries["recorded_model_05"] = m05JSON }
             }
             if let parentPath = request.context.parentModelPath {
+                guard let spec = request.context.contractPackage.profiles[.iosDecision] else {
+                    throw DerivationError(description: "missing ios-decision spec in contract")
+                }
+                let defaults = ExperimentalEnvelopeOverride.preQualificationDefaults(
+                    for: .iosDecision
+                )
+                let settings = try defaults.resolveSettings(
+                    for: .iosDecision,
+                    slice: .iosArm64,
+                    baseEnvelope: spec.envelope
+                )
                 let outcome = try compareParentAndDerived(
-                    parentModelPath: parentPath,
-                    derivedModelPath: request.modelDir.ggufPath,
-                    modelDir: request.modelDir,
-                    renderer: request.renderer,
-                    referenceBin: request.referenceBin
+                    ComparisonRequest(
+                        parentModelPath: parentPath,
+                        derivedModelPath: request.modelDir.ggufPath,
+                        modelDir: request.modelDir,
+                        renderer: request.renderer,
+                        referenceBin: request.referenceBin,
+                        settings: settings
+                    )
                 )
                 entries["model_05_derivation"] = formatComparisonJSON(outcome)
             }
@@ -106,13 +143,11 @@
         }
 
         static func compareParentAndDerived(
-            parentModelPath: String,
-            derivedModelPath: String,
-            modelDir: BasalModelDirectory,
-            renderer: Format2PromptRenderer,
-            referenceBin: String
+            _ request: ComparisonRequest
         ) throws -> ComparisonOutcome {
-            let cases = try renderCorpusCases(renderer: renderer, calibration: modelDir.calibration)
+            let cases = try renderCorpusCases(
+                renderer: request.renderer, calibration: request.modelDir.calibration
+            )
             let tempDir = FileManager.default.temporaryDirectory
                 .appendingPathComponent(
                     "decisions-deriv-cmp-\(UUID().uuidString)", isDirectory: true)
@@ -121,12 +156,12 @@
 
             let inputURL = tempDir.appendingPathComponent("compare-input.json")
             let payload: [String: Any] = [
-                "n_ctx": 1024,
-                "n_batch": 512,
-                "n_ubatch": 64,
-                "n_threads": 4,
-                "normalize_nfc": modelDir.requiresNFCBeforeTokenize,
-                "option_code_probe_prompt": renderer.optionCodeProbePrompt(),
+                "n_ctx": request.settings.nCtx,
+                "n_batch": request.settings.nBatch,
+                "n_ubatch": request.settings.nUbatch,
+                "n_threads": request.settings.nThreads,
+                "normalize_nfc": request.modelDir.requiresNFCBeforeTokenize,
+                "option_code_probe_prompt": request.renderer.optionCodeProbePrompt(),
                 "option_codes": Format2OptionCodes.codes,
                 "cases": cases,
             ]
@@ -134,11 +169,11 @@
                 .write(to: inputURL, options: .atomic)
 
             let proc = try DecisionsCheckRuntimeRunner.spawnProcess(
-                executable: referenceBin,
+                executable: request.referenceBin,
                 arguments: [
                     "compare-derivation",
-                    "--parent-model", parentModelPath,
-                    "--derived-model", derivedModelPath,
+                    "--parent-model", request.parentModelPath,
+                    "--derived-model", request.derivedModelPath,
                     "--input", inputURL.path,
                 ]
             )
@@ -234,6 +269,8 @@
                 exactPiecesPromptCount: exactCount,
                 corpusDivergenceMaxAbsDiff: corpusMax,
                 corpusDivergenceMeanAbsDiff: corpusMean,
+                corpusDivergenceEnMaxAbsDiff: enMax,
+                corpusDivergencePlMaxAbsDiff: plMax,
                 corpusDivergencePromptCount: corpusCount,
                 corpusDivergenceStatus: status
             )

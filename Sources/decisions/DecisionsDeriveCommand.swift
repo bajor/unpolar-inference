@@ -95,28 +95,18 @@ enum DecisionsDeriveCommand {
             var record = try loadAndValidateRecord(
                 at: recordURL,
                 contractDir: opts.contractDir,
-                requireRegisteredBase: opts.requireRegisteredBase
+                requireRegisteredBase: opts.requireRegisteredBase,
+                requireModel05: false
             )
             var enMaxDiff: String?
             var plMaxDiff: String?
             if !opts.skipModel05 {
-                let outcome = try runDerivationModel05(
-                    parentGGUF: input.sourceGGUFPath,
-                    derivedGGUF: trimOut.outGGUF,
-                    derivedDir: URL(fileURLWithPath: input.outputDirPath),
-                    record: record,
-                    referenceBin: opts.referenceBin
-                )
-                guard case .object(var entries) = record.canonicalJSON() else {
-                    throw DeriveFailure(exitCode: 1, description: "invalid canonical record JSON")
-                }
-                entries["model_05"] = outcome.report.canonicalJSON()
-                try (CanonicalJSONValue.object(entries).canonicalString() + "\n")
-                    .write(to: recordURL, atomically: true, encoding: .utf8)
-                record = try loadAndValidateRecord(
-                    at: recordURL,
-                    contractDir: opts.contractDir,
-                    requireRegisteredBase: opts.requireRegisteredBase
+                let outcome = try attachModel05AndValidate(
+                    input: input,
+                    trimOut: trimOut,
+                    recordURL: recordURL,
+                    record: &record,
+                    opts: opts
                 )
                 enMaxDiff = outcome.enMaxAbsDiff
                 plMaxDiff = outcome.plMaxAbsDiff
@@ -128,6 +118,48 @@ enum DecisionsDeriveCommand {
                 enMaxDiff: enMaxDiff,
                 plMaxDiff: plMaxDiff
             )
+        }
+
+        private static func attachModel05AndValidate(
+            input: DerivationInput,
+            trimOut: TrimScriptOutput,
+            recordURL: URL,
+            record: inout DerivationRecord,
+            opts: Options
+        ) throws -> DecisionsCheckDerivationRunner.ComparisonOutcome {
+            let ggufURL = URL(fileURLWithPath: trimOut.outGGUF)
+            let outcome: DecisionsCheckDerivationRunner.ComparisonOutcome
+            do {
+                outcome = try runDerivationModel05(
+                    parentGGUF: input.sourceGGUFPath,
+                    derivedGGUF: trimOut.outGGUF,
+                    derivedDir: URL(fileURLWithPath: input.outputDirPath),
+                    record: record,
+                    opts: opts
+                )
+            } catch {
+                try? FileManager.default.removeItem(at: ggufURL)
+                try? FileManager.default.removeItem(at: recordURL)
+                throw error
+            }
+            guard case .object(var entries) = record.canonicalJSON() else {
+                throw DeriveFailure(exitCode: 1, description: "invalid canonical record JSON")
+            }
+            entries["model_05"] = outcome.report.canonicalJSON()
+            try (CanonicalJSONValue.object(entries).canonicalString() + "\n")
+                .write(to: recordURL, atomically: true, encoding: .utf8)
+            record = try loadAndValidateRecord(
+                at: recordURL,
+                contractDir: opts.contractDir,
+                requireRegisteredBase: opts.requireRegisteredBase,
+                requireModel05: true
+            )
+            try annotateSweepTableWithModel05(
+                sweepPath: trimOut.sweepTable,
+                selectedRecord: record,
+                report: outcome.report
+            )
+            return outcome
         }
 
         private static func parseOptions(_ args: [String]) throws -> Options {
@@ -341,14 +373,19 @@ enum DecisionsDeriveCommand {
         private static func loadAndValidateRecord(
             at url: URL,
             contractDir: String?,
-            requireRegisteredBase: Bool
+            requireRegisteredBase: Bool,
+            requireModel05: Bool
         ) throws -> DerivationRecord {
             let record = try DerivationRecordCodec.decode(try Data(contentsOf: url))
             let register: BasalBaseRegister? =
                 requireRegisteredBase
                 ? (try ContractPackageLoader.load(explicitPath: contractDir).basalRegister)
                 : nil
-            let errors = DerivationRecordValidator.validate(record, basalRegister: register)
+            let errors = DerivationRecordValidator.validate(
+                record,
+                basalRegister: register,
+                requireModel05: requireModel05
+            )
             if !errors.isEmpty {
                 throw DeriveFailure(
                     exitCode: 1, description: errors.map(\.description).joined(separator: "\n"))
@@ -361,10 +398,13 @@ enum DecisionsDeriveCommand {
             derivedGGUF: String,
             derivedDir: URL,
             record: DerivationRecord,
-            referenceBin: String?
+            opts: Options
         ) throws -> DecisionsCheckDerivationRunner.ComparisonOutcome {
             let refExec = try DecisionsCheckRuntimeRunner.resolveReferenceBinary(
-                explicit: referenceBin
+                explicit: opts.referenceBin
+            )
+            let settings = try DecisionsCheckDerivationRunner.resolveComparisonSettings(
+                contractDir: opts.contractDir
             )
             let binding = TokenizerDigestBinding(
                 path: "tokenizer.json",
@@ -382,12 +422,52 @@ enum DecisionsDeriveCommand {
                 neutralizer: Format2Neutralizer(specialTokenNames: modelDir.specialTokenNames)
             )
             return try DecisionsCheckDerivationRunner.compareParentAndDerived(
-                parentModelPath: parentGGUF,
-                derivedModelPath: derivedGGUF,
-                modelDir: modelDir,
-                renderer: renderer,
-                referenceBin: refExec
+                DecisionsCheckDerivationRunner.ComparisonRequest(
+                    parentModelPath: parentGGUF,
+                    derivedModelPath: derivedGGUF,
+                    modelDir: modelDir,
+                    renderer: renderer,
+                    referenceBin: refExec,
+                    settings: settings
+                )
             )
+        }
+
+        private static func annotateSweepTableWithModel05(
+            sweepPath: String,
+            selectedRecord: DerivationRecord,
+            report: DerivationModel05Report
+        ) throws {
+            let url = URL(fileURLWithPath: sweepPath)
+            guard
+                var root = try JSONSerialization.jsonObject(with: Data(contentsOf: url))
+                    as? [String: Any],
+                var rows = root["rows"] as? [[String: Any]]
+            else { return }
+            let m05Dict: [String: Any] = [
+                "exact_pieces_max_abs_diff": report.exactPiecesMaxAbsDiff,
+                "exact_pieces_passed": report.exactPiecesPassed,
+                "corpus_divergence_max_abs_diff": report.corpusDivergenceMaxAbsDiff,
+                "corpus_divergence_mean_abs_diff": report.corpusDivergenceMeanAbsDiff,
+                "corpus_divergence_en_max_abs_diff": report.corpusDivergenceEnMaxAbsDiff,
+                "corpus_divergence_pl_max_abs_diff": report.corpusDivergencePlMaxAbsDiff,
+                "corpus_divergence_status": report.corpusDivergenceStatus.rawValue,
+            ]
+            for idx in rows.indices {
+                let sameSelection =
+                    StrictJSON.int(rows[idx]["kept_tokens"]) == selectedRecord.keptTokens
+                    && StrictJSON.int(rows[idx]["kept_merges"]) == selectedRecord.keptMerges
+                    && StrictJSON.int(rows[idx]["cutoff_merge_rank"])
+                        == selectedRecord.cutoffMergeRank
+                if (rows[idx]["selected"] as? Bool) == true || sameSelection {
+                    rows[idx]["model_05"] = m05Dict
+                }
+            }
+            root["rows"] = rows
+            let updated = try JSONSerialization.data(
+                withJSONObject: root, options: [.prettyPrinted, .sortedKeys]
+            )
+            try updated.write(to: url, options: .atomic)
         }
 
         private static func emitFinalSummary(
