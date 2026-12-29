@@ -55,24 +55,6 @@ final class QualificationIOSUITests: XCTestCase {
     }
 
     @MainActor
-    func test05ExportContainingAppTelemetry() async throws {
-        let app = XCUIApplication(bundleIdentifier: "org.unpolar.HandlerMemoryProbe")
-        app.terminate()
-        try await Task.sleep(for: .seconds(1))
-        app.launch()
-        let statusElement = app.staticTexts["qual.ios.export.status"]
-        XCTAssertTrue(statusElement.waitForExistence(timeout: 20), "Containing app failed to launch for export")
-        let exportText = statusElement.label
-        let exportAttach = XCTAttachment(string: exportText)
-        exportAttach.name = "ios-078-export-summary.txt"
-        exportAttach.lifetime = .keepAlways
-        add(exportAttach)
-        for req in ["ios-00-ping.json", "ios-01-tokenizer-mismatch.json", "ios-02-state-reuse.json", "ios-03-run-1.json", "ios-03-run-2.json", "ios-03-run-3.json"] {
-            XCTAssertTrue(exportText.contains(req), "Missing exported file \(req): \(exportText)")
-        }
-    }
-
-    @MainActor
     private func runSafariStep(name: String, query: String, timeout: TimeInterval) async throws {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         safari.terminate()

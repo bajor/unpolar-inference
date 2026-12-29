@@ -179,13 +179,7 @@ public struct QualificationFixtureLoader: Sendable {
                     QualificationFixtureRow.self,
                     from: Data(trimmed.utf8)
                 )
-                guard !decoded.id.isEmpty, !decoded.answers.isEmpty else {
-                    throw QualificationFixtureError.shortRow(
-                        line: lineNumber,
-                        expectedMinFields: QualificationFixtureRow.minimumTSVFieldCount,
-                        actualFields: 0
-                    )
-                }
+                try validateDecodedJSONLRow(decoded, lineNumber: lineNumber)
                 rows.append(decoded)
             } catch let fixtureErr as QualificationFixtureError {
                 throw fixtureErr
@@ -294,5 +288,38 @@ public struct QualificationFixtureLoader: Sendable {
             probs: probs,
             temperature: temp
         )
+    }
+
+    private func validateDecodedJSONLRow(
+        _ row: QualificationFixtureRow,
+        lineNumber: Int
+    ) throws(QualificationFixtureError) {
+        let missingText =
+            row.id.isEmpty || row.language.isEmpty || row.stateText.isEmpty
+            || row.questionText.isEmpty
+        if missingText {
+            throw .truncatedFixture(line: lineNumber, detail: "missing required JSONL text field")
+        }
+        guard row.answers.count >= 2, row.answers.allSatisfy({ !$0.isEmpty }) else {
+            throw .truncatedFixture(
+                line: lineNumber,
+                detail: "JSONL row requires at least 2 non-empty answers"
+            )
+        }
+        guard row.expectedTokenCount > 0, row.expectedOptionCodeCount == row.answers.count else {
+            throw .truncatedFixture(
+                line: lineNumber,
+                detail: "JSONL token/option counts invalid or mismatched"
+            )
+        }
+        guard row.referenceProbs.count == row.answers.count,
+            row.referenceProbs.allSatisfy(\.isFinite),
+            row.temperature.isFinite, row.temperature > 0
+        else {
+            throw .truncatedFixture(
+                line: lineNumber,
+                detail: "JSONL reference_probs or temperature invalid"
+            )
+        }
     }
 }

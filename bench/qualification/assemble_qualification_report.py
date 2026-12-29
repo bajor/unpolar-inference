@@ -278,8 +278,11 @@ def _build_ios_record(
         "engine_load_increment_bytes": load_inc_bytes,
         "engine_load_increment_mib": round(load_inc_bytes / MIB, 2),
         "max_post_unload_mib": round(after_unload_mib, 2),
+        "tokenizer_mismatch_pid": int(tok_mismatch_raw.get("pid", 0)),
+        "state_reuse_pid": int(state_reuse_raw.get("pid", 0)),
         "tokenizer_mismatches": tok_mismatches,
         "tokenizer_rows_checked": checked_count,
+        "tokenizer_rows": first_tok_rows,
         "format2_type_results": ios_raw["completions"][0].get("format2TypeResults", []),
         "latency_summary": _aggregate_latency_summary(completions),
     }
@@ -303,6 +306,7 @@ def _build_mac_record(
     tok_mismatch_raw = section["tokenizer_mismatch"]
     state_reuse_raw = section["state_reuse_check"]
     n_ubatch = int(mac_raw.get("n_ubatch", 128))
+    kernel_limit_bytes = int(completions[0]["kernelLimitBytes"])
     record: dict[str, Any] = {
         "profile": "macos-decision",
         "buildKind": build_kind,
@@ -312,7 +316,7 @@ def _build_mac_record(
         "osBuild": str(mac_raw["os_build"]),
         "memoryUnit": "MiB",
         "capMiB": 730.0,
-        "kernelLimitMiB": 730.0,
+        "kernelLimitMiB": round(kernel_limit_bytes / MIB, 2),
         "nCtx": 2048,
         "nBatch": 512,
         "nUbatch": n_ubatch,
@@ -374,7 +378,10 @@ def _build_mac_record(
             ),
             "wiredAfter200sIdleMiB": float(last_idle.get("host_wired_mib", 0.0)),
             "xpcPersistedAcrossAppexRecycle": bool(
-                lc.get("xpc_persisted_across_appex_sigkill", False)
+                lc.get(
+                    "xpc_persisted_across_appex_requests",
+                    lc.get("xpc_persisted_across_appex_sigkill", False),
+                )
             ),
             "warmRestartMaxMS": max(warm_after_first),
             "metalShaderCompileSucceededInSandbox": shader_ok,
@@ -388,6 +395,8 @@ def _build_mac_record(
             ],
             "load_ms": [float(c["loadMS"]) for c in section["completions"]],
             "pressure_command": str(lc["pressure_command"]),
+            "session_start": s_start,
+            "after_appex_recycle": lc.get("after_appex_recycle", {}),
             "during_pressure_sample": during_p,
             "idle_samples": lc.get("idle_samples", []),
             "session_unload": lc.get("session_unload", {}),
@@ -412,8 +421,11 @@ def _build_mac_record(
         "max_idle_baseline_mib": round(idle_bytes / MIB, 2),
         "engine_load_increment_bytes": load_inc_bytes,
         "engine_load_increment_mib": round(load_inc_bytes / MIB, 2),
+        "tokenizer_mismatch_pid": int(tok_mismatch_raw.get("pid", 0)),
+        "state_reuse_pid": int(state_reuse_raw.get("pid", 0)),
         "tokenizer_mismatches": tok_mismatches,
         "tokenizer_rows_checked": checked_count,
+        "tokenizer_rows": first_tok_rows,
         "placement_pass": section["placement_pass"],
         "format2_type_results": section["completions"][0].get("format2TypeResults", []),
         "latency_summary": _aggregate_latency_summary(completions),

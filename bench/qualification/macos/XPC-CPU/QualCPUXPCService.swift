@@ -109,14 +109,6 @@ final class QualCPUXPCService: NSObject, MacOSQualXPCProtocol, @unchecked Sendab
                 renderedURL: renderedURL,
                 nUbatch: nUbatch
             )
-        case "qualify_case":
-            output = runQualifyCase(
-                modelPath: modelPath,
-                renderedURL: renderedURL,
-                runIndex: runIndex,
-                nUbatch: nUbatch,
-                repetitions: repetitions
-            )
         case "qualify_start":
             output = runQualifyStart(
                 modelPath: modelPath,
@@ -279,121 +271,6 @@ final class QualCPUXPCService: NSObject, MacOSQualXPCProtocol, @unchecked Sendab
             }
         } catch {
             return ["status": "error", "error": String(describing: error), "pid": Int(getpid())]
-        }
-    }
-
-    private func runQualifyCase(
-        modelPath: String,
-        renderedURL: URL,
-        runIndex: Int,
-        nUbatch: Int,
-        repetitions: Int
-    ) -> [String: Any] {
-        let idle = KernelMetricsSnapshot.capture()
-        var steps: [[String: Any]] = [idle.toStepDictionary(step: "idle_handler_baseline")]
-        do {
-            let suite = try loadRenderedSuite(from: renderedURL)
-            let tLoad0 = DispatchTime.now().uptimeNanoseconds
-            let result = try withModelAndContext(
-                modelPath: modelPath,
-                nUbatch: nUbatch,
-                placementCounter: nil
-            ) { vocab, ctx -> [String: Any] in
-                let loadMS = elapsedMS(since: tLoad0)
-                steps.append(KernelMetricsSnapshot.capture().toStepDictionary(step: "after_model_load"))
-                let codeIDs = try resolveOptionCodes(
-                    vocab: vocab,
-                    probePrompt: suite.optionCodeProbePrompt,
-                    codes: suite.optionCodes,
-                    normalizeNFC: suite.normalizeNFC
-                )
-                var latencyRows: [[String: Any]] = []
-                for shape in suite.shapeCases {
-                    let qCount = (shape["questionCount"] as? NSNumber)?.intValue ?? 0
-                    let fixtureProfile = shape["fixtureProfile"] as? String ?? "typical"
-                    let stateKind = shape["stateLengthKind"] as? String ?? "median_pl"
-                    let rawPrompts = shape["prompts"] as? [[String: Any]] ?? []
-                    let prompts = try rawPrompts.map(parsePromptSpec)
-                    let reps = qCount == 0 ? 3 : (fixtureProfile == "typical" ? repetitions : 3)
-                    let row = try measureShape(
-                        ctx: ctx,
-                        vocab: vocab,
-                        prompts: prompts,
-                        questionCount: qCount,
-                        fixtureProfile: fixtureProfile,
-                        stateLengthKind: stateKind,
-                        repetitions: reps,
-                        codeIDs: codeIDs,
-                        normalizeNFC: suite.normalizeNFC
-                    )
-                    latencyRows.append(row)
-                }
-
-                let agreement = try evaluateGroup(
-                    ctx: ctx,
-                    vocab: vocab,
-                    prompts: suite.agreementPrompts,
-                    useSequenceCopy: true,
-                    codeIDs: codeIDs,
-                    normalizeNFC: suite.normalizeNFC
-                ).probs
-
-                var tokRows: [[String: Any]] = []
-                for item in suite.tok01States {
-                    let ids = try tokenize(
-                        vocab: vocab,
-                        text: item.text,
-                        normalizeNFC: suite.normalizeNFC
-                    )
-                    tokRows.append([
-                        "stateKey": item.key,
-                        "charCount": item.charCount,
-                        "utf8Bytes": item.utf8Bytes,
-                        "tokenCount": ids.count,
-                        "firstTokenIDs": Array(ids.prefix(12)),
-                        "lastTokenIDs": Array(ids.suffix(8)),
-                    ])
-                }
-
-                steps.append(KernelMetricsSnapshot.capture().toStepDictionary(step: "after_decode_peak"))
-                return [
-                    "loadMS": KernelMetricsSnapshot.round2(loadMS),
-                    "latencyRows": latencyRows,
-                    "optionProbabilities": agreement,
-                    "tokenizerRows": tokRows,
-                ]
-            }
-            let afterUnload = KernelMetricsSnapshot.capture()
-            steps.append(afterUnload.toStepDictionary(step: "after_unload"))
-            return [
-                "status": "ok",
-                "runIndex": runIndex,
-                "pid": Int(getpid()),
-                "processRole": Self.processRole,
-                "placementProbeEnabled": false,
-                "idleBaselineBytes": idle.physFootprintBytes,
-                "peakFootprintBytes": afterUnload.physFootprintPeakBytes,
-                "kernelLimitBytes": idle.kernelLimitBytes,
-                "loadMS": result["loadMS"] ?? 0.0,
-                "steps": steps,
-                "latencyRows": result["latencyRows"] ?? [],
-                "retryCount": 0,
-                "mtlDecodeGPUTimeMS": 0.0,
-                "mtlIdlePreGPUTimeMS": 0.0,
-                "mtlIdlePostGPUTimeMS": 0.0,
-                "optionProbabilities": result["optionProbabilities"] ?? [],
-                "tokenizerRows": result["tokenizerRows"] ?? [],
-            ]
-        } catch {
-            return [
-                "status": "error",
-                "error": String(describing: error),
-                "runIndex": runIndex,
-                "pid": Int(getpid()),
-                "processRole": Self.processRole,
-                "placementProbeEnabled": false,
-                "retryCount": 0,
-            ]
         }
     }
 
@@ -607,13 +484,17 @@ final class QualCPUXPCService: NSObject, MacOSQualXPCProtocol, @unchecked Sendab
         var perQuestionSamples: [Double] = []
 
         for _ in 0..<max(1, repetitions) {
+            let t0 = DispatchTime.now().uptimeNanoseconds
             if questionCount == 0 {
-                itemSamples.append(0.05)
+                // Time the real zero-question state-setup check without fabricating a literal.
+                if let mem = llama_get_memory(ctx) {
+                    llama_memory_clear(mem, true)
+                }
+                itemSamples.append(elapsedMS(since: t0))
                 prefillSamples.append(0.0)
                 perQuestionSamples.append(0.0)
                 continue
             }
-            let t0 = DispatchTime.now().uptimeNanoseconds
             let (_, qTimes) = try evaluateGroup(
                 ctx: ctx,
                 vocab: vocab,

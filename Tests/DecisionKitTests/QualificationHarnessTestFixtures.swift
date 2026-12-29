@@ -169,20 +169,26 @@ enum QualificationTestFixtures {
     }
 
     static func makeCompletion(_ spec: CompletionSpec) -> FreshProcessCompletion {
-        let rows = spec.questionCounts.map { qCount in
-            let base = (120.0 + Double(qCount) * 45.0) * spec.latencyScale
-            return QuestionCountLatencyRow(
-                questionCount: qCount,
-                fixtureProfile: "typical",
-                stateLengthKind: "median_pl",
-                p50ItemMS: base,
-                p95ItemMS: base * 1.05,
-                prefillP50MS: 120.0 * spec.latencyScale,
-                prefillP95MS: 125.0 * spec.latencyScale,
-                perQuestionP50MS: 45.0 * spec.latencyScale,
-                perQuestionP95MS: 48.0 * spec.latencyScale,
-                placementProbeEnabled: false
-            )
+        var rows: [QuestionCountLatencyRow] = []
+        for stateKind in ["median_pl", "window_pl"] {
+            let stateFactor = stateKind == "window_pl" ? 1.35 : 1.0
+            for qCount in spec.questionCounts {
+                let base = (120.0 + Double(qCount) * 45.0) * spec.latencyScale * stateFactor
+                rows.append(
+                    QuestionCountLatencyRow(
+                        questionCount: qCount,
+                        fixtureProfile: "typical",
+                        stateLengthKind: stateKind,
+                        p50ItemMS: base,
+                        p95ItemMS: base * 1.05,
+                        prefillP50MS: 120.0 * spec.latencyScale * stateFactor,
+                        prefillP95MS: 125.0 * spec.latencyScale * stateFactor,
+                        perQuestionP50MS: 45.0 * spec.latencyScale,
+                        perQuestionP95MS: 48.0 * spec.latencyScale,
+                        placementProbeEnabled: false
+                    )
+                )
+            }
         }
         return FreshProcessCompletion(
             runIndex: spec.runIndex,

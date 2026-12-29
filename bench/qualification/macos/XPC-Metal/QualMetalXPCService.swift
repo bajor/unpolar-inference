@@ -54,14 +54,6 @@ private final class QualMetalXPCService: NSObject, MacOSQualXPCProtocol, Sendabl
                 "processRole": processRole,
                 "shader_check": MacOSMetalShaderCheck.verifyInSandbox(),
             ]
-        case "qualify_case":
-            let shaderCheck = MacOSMetalShaderCheck.verifyInSandbox()
-            output = executor.runQualifyCase(
-                config: config,
-                runIndex: runIndex,
-                includeGPUStats: true
-            )
-            output["shader_check"] = shaderCheck
         case "qualify_start":
             let shaderCheck = MacOSMetalShaderCheck.verifyInSandbox()
             output = executor.runQualifyStart(

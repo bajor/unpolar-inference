@@ -26,6 +26,7 @@ public enum QualificationEvaluator: Sendable {
     public static let requiredConsecutiveFreshPIDs = 3
     public static let perf10LatencyBudgetMS: Double = 5000.0
     public static let warmRestartBudgetMS: Double = 500.0
+    public static let macSteadyWiredBudgetMiB: Double = 272.29
 
     struct ProfileEvalResult {
         let passed: Bool
@@ -39,6 +40,7 @@ public enum QualificationEvaluator: Sendable {
     struct CommonStats {
         let maxPeakMiB: Double?
         let maxLoadIncrementBytes: UInt64?
+        let seenPIDs: Set<Int32>
     }
 
     struct RunAccumulator {
@@ -135,6 +137,7 @@ public enum QualificationEvaluator: Sendable {
         if record.buildKind != .iosCPUBLAS {
             errors.append("PERF-08: ios-decision must use ios_cpu_blas build")
         }
+        enforcePerf10TypicalLatency(record, label: "ios-decision", errors: &errors)
         return ProfileEvalResult(
             passed: errors.isEmpty,
             stoppedForOwnerChoice: false,
@@ -152,10 +155,15 @@ public enum QualificationEvaluator: Sendable {
         capMiB: Double,
         errors: inout [String]
     ) -> CommonStats {
+        if record.profile != profile.rawValue {
+            errors.append(
+                "B2: record profile '\(record.profile)' does not match expected '\(profile.rawValue)'"
+            )
+        }
         if record.memoryUnit != "MiB" {
             errors.append("ADR-0072: record memory_unit must be 'MiB' (got '\(record.memoryUnit)')")
         }
-        if record.capMiB > capMiB {
+        if !record.capMiB.isFinite || record.capMiB > capMiB {
             errors.append("A2: record cap_mib \(record.capMiB) exceeds hard cap \(capMiB)")
         }
         if record.completions.count < requiredConsecutiveFreshPIDs {
@@ -177,7 +185,8 @@ public enum QualificationEvaluator: Sendable {
         validateTokenizerAndReuse(record, errors: &errors)
         return CommonStats(
             maxPeakMiB: acc.hasValidPeak ? MiB(bytes: acc.maxPeakBytes).rawValue : nil,
-            maxLoadIncrementBytes: acc.hasValidPeak ? acc.maxLoadInc : nil
+            maxLoadIncrementBytes: acc.hasValidPeak ? acc.maxLoadInc : nil,
+            seenPIDs: acc.seenPIDs
         )
     }
 
@@ -208,9 +217,20 @@ public enum QualificationEvaluator: Sendable {
                 "B4: forbidden_retry: run \(run.runIndex) recorded retry_count=\(run.retryCount)"
             )
         }
-        if !accumulator.seenPIDs.insert(run.pid).inserted {
+        if run.pid <= 0 {
+            accumulator.errors.append(
+                "B2: invalid non-positive PID \(run.pid) in run \(run.runIndex)"
+            )
+        } else if !accumulator.seenPIDs.insert(run.pid).inserted {
             accumulator.errors.append("B2: duplicate PID \(run.pid) across fresh-process runs")
         }
+        validateCompletionPeakAndRows(run, accumulator: &accumulator)
+    }
+
+    private static func validateCompletionPeakAndRows(
+        _ run: FreshProcessCompletion,
+        accumulator: inout RunAccumulator
+    ) {
         guard let peakBytes = run.peakFootprintBytes, peakBytes > 0 else {
             accumulator.errors.append(
                 "B4: missing_kernel_record: run \(run.runIndex) has nil/zero kernel peak"
@@ -235,8 +255,10 @@ public enum QualificationEvaluator: Sendable {
             errors: &accumulator.errors
         )
     }
+}
 
-    private static func validateCompletionLatencyRows(
+extension QualificationEvaluator {
+    static func validateCompletionLatencyRows(
         _ run: FreshProcessCompletion,
         requiredQuestionCounts: [Int],
         errors: inout [String]
@@ -244,11 +266,23 @@ public enum QualificationEvaluator: Sendable {
         if run.steps.isEmpty {
             errors.append("B3: run \(run.runIndex) missing step-by-step footprint samples")
         }
-        for row in run.latencyRows where row.placementProbeEnabled {
-            errors.append(
-                "B8: probe_case_isolation_violated: latency row q=\(row.questionCount) "
-                    + "came from a probe case"
-            )
+        for row in run.latencyRows {
+            if row.placementProbeEnabled {
+                errors.append(
+                    "B8: probe_case_isolation_violated: latency row q=\(row.questionCount) "
+                        + "came from a probe case"
+                )
+            }
+            let values = [
+                row.p50ItemMS, row.p95ItemMS, row.prefillP50MS,
+                row.prefillP95MS, row.perQuestionP50MS, row.perQuestionP95MS,
+            ]
+            if values.contains(where: { !$0.isFinite || $0 < 0.0 }) {
+                errors.append(
+                    "B3: non-finite or negative latency in run \(run.runIndex) "
+                        + "(\(row.fixtureProfile) \(row.stateLengthKind) q=\(row.questionCount))"
+                )
+            }
         }
         let typicalCounts = Set(
             run.latencyRows
@@ -261,9 +295,26 @@ public enum QualificationEvaluator: Sendable {
             )
         }
     }
-}
 
-extension QualificationEvaluator {
+    static func enforcePerf10TypicalLatency(
+        _ record: DeviceQualificationRecord,
+        label: String,
+        errors: inout [String]
+    ) {
+        for run in record.completions {
+            for row in run.latencyRows where row.fixtureProfile == "typical" {
+                if !row.p95ItemMS.isFinite || row.p95ItemMS > perf10LatencyBudgetMS {
+                    let formatted = String(format: "%.2f", row.p95ItemMS)
+                    errors.append(
+                        "PERF-10: \(label) run \(run.runIndex) \(row.stateLengthKind) "
+                            + "q=\(row.questionCount) typical p95 \(formatted) ms "
+                            + "> \(perf10LatencyBudgetMS) ms"
+                    )
+                }
+            }
+        }
+    }
+
     static func validateTokenizerAndReuse(
         _ record: DeviceQualificationRecord,
         errors: inout [String]
@@ -281,6 +332,7 @@ extension QualificationEvaluator {
         let reuseBad =
             reuse.comparedPromptCount <= 0
             || !reuse.allFinite
+            || !reuse.maxAbsProbabilityDiff.isFinite
             || reuse.maxAbsProbabilityDiff > model05Tolerance
         if reuseBad {
             let diff = String(format: "%.6f", reuse.maxAbsProbabilityDiff)

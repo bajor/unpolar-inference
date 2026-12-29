@@ -118,9 +118,7 @@ let package = Package(
         .target(
             name: "QualificationHarness",
             dependencies: [
-                "DecisionContract",
-                "ModelAdmission",
-                "BasalRuntime",
+                "DecisionContract"
             ],
             path: "Sources/QualificationHarness"
         ),

@@ -428,4 +428,58 @@ struct QualificationMacAndRecordTests {
         let mibViolations = MemoryContractValidator.validateBenchMarkdownReport(markdown)
         #expect(mibViolations.isEmpty)
     }
+
+    @Test("@task-078 @REQ-EFFICIENCY enforces iOS PERF-10 and per-state/all-run Mac B9 checks")
+    func tightenedEvaluatorRejectsIOSLatencyAndMacPerStateOrRun2Drift() {
+        var slowIOS = QualificationTestFixtures.makePassingIOSRecord()
+        var iosComps = slowIOS.completions
+        iosComps[0] = QualificationTestFixtures.makeCompletion(
+            QualificationTestFixtures.CompletionSpec(
+                runIndex: 1,
+                pid: 3001,
+                role: .safariWebExtensionHandler,
+                questionCounts: [0, 1, 3],
+                peakBytes: 108 * 1_048_576,
+                kernelLimitBytes: 180 * 1_048_576,
+                latencyScale: 25.0
+            )
+        )
+        slowIOS = QualificationTestFixtures.replaceCompletions(slowIOS, iosComps)
+        let iosVerdict = QualificationEvaluator.evaluate(
+            QualificationSuiteBundle(
+                iosRecord: slowIOS,
+                macMetalRecord: QualificationTestFixtures.makePassingMacMetalRecord(),
+                macCPUReferenceRecord: QualificationTestFixtures.makePassingMacCPURecord()
+            )
+        )
+        #expect(!iosVerdict.iosQualified)
+        #expect(iosVerdict.iosErrors.contains { $0.contains("PERF-10:") })
+
+        var driftedMac = QualificationTestFixtures.makePassingMacMetalRecord()
+        var macComps = driftedMac.completions
+        macComps[1] = QualificationTestFixtures.makeCompletion(
+            QualificationTestFixtures.CompletionSpec(
+                runIndex: 2,
+                pid: 4002,
+                role: .macosPersistentXPCFromAppex,
+                questionCounts: [0, 1, 3, 9],
+                peakBytes: 225 * 1_048_576,
+                kernelLimitBytes: 1000 * 1_048_576,
+                mtlDecodeMS: 215.0,
+                mtlIdlePreMS: 0.0,
+                mtlIdlePostMS: 0.0,
+                probs: [[0.20, 0.75, 0.05]]
+            )
+        )
+        driftedMac = QualificationTestFixtures.replaceCompletions(driftedMac, macComps)
+        let macVerdict = QualificationEvaluator.evaluate(
+            QualificationSuiteBundle(
+                iosRecord: QualificationTestFixtures.makePassingIOSRecord(),
+                macMetalRecord: driftedMac,
+                macCPUReferenceRecord: QualificationTestFixtures.makePassingMacCPURecord()
+            )
+        )
+        #expect(!macVerdict.macQualified)
+        #expect(macVerdict.macErrors.contains { $0.contains("B9/MODEL-05") })
+    }
 }

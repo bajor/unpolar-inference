@@ -199,7 +199,11 @@ struct BenchCLI {
         var fixturesPath: String?
         var outPath: String?
         var idx = 0
-        while idx + 1 < args.count {
+        while idx < args.count {
+            guard idx + 1 < args.count else {
+                writeError(renderQualUsage)
+                return 2
+            }
             switch args[idx] {
             case "--model-dir": modelDir = args[idx + 1]
             case "--fixtures": fixturesPath = args[idx + 1]

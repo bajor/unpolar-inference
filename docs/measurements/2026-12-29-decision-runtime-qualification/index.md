@@ -1,6 +1,6 @@
 # 078 Measurement Record: Qualifying Tier of the Decision-Runtime Spike
 
-Date: `2026-12-29` (`floor-mobile`: `2026-12-29T21:02:18Z`; `floor-mac`: `2026-12-29T21:54:21Z`)
+Date: `2026-12-29` (`floor-mobile`: `2026-12-29T21:02:19Z`; `floor-mac`: `2026-12-29T21:54:22Z`)
 Ticket: `078` (*Run the qualifying tier of the decision-runtime spike*)
 Runtime: production Swift `BasalRuntime` + `LlamaRuntime` (`llama.cpp b12110`, release `llamacpp-b12110-54c34245c6b8`)
 Reference build (macOS): `LlamaReference` (`GGML_METAL=OFF`, `GGML_BLAS=ON`)
@@ -14,7 +14,7 @@ Evaluated through `bench evaluate-qualification --input docs/measurements/2026-1
 | Profile | Device & OS | Process | Model | Peak (MiB) | Cap (MiB) | Cap Headroom (MiB) | Kernel Limit (MiB) | Jetsam Headroom (MiB) | `engine_load_increment_bytes` | Verdict |
 | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | `ios-decision` | `iPad Air 11-inch (M3)` (`iPad15,3`, `iPadOS 27.2.1`, `24B156`) | Mobile Safari `SafariWebExtensionHandler` | `pico-t-Q8_0.gguf` (`548.96 MiB`) | `108.41` | `124.00` | `15.59` | `180.00` | `71.59` | `110,690,856` (`105.56 MiB`) | **QUALIFIED** |
-| `macos-decision` | `Mac16,12` (`macOS 26.5.2`, `25F84`, AC power, `Xcode 26.6 17F113`) | Safari `.appex` -> sandboxed `ExtXPC` (`app-sandbox = true`) | `basal-omni-pico-Q8_0.gguf` (`774.23 MiB`) | `245.19` | `730.00` | `484.81` | `730.00` | `484.81` | `252,707,776` (`241.00 MiB`) | **QUALIFIED** |
+| `macos-decision` | `Mac16,12` (`macOS 26.5.2`, `25F84`, AC power, `Xcode 26.6 17F113`) | Safari `.appex` -> sandboxed `ExtXPC` (`app-sandbox = true`) | `basal-omni-pico-Q8_0.gguf` (`774.23 MiB`) | `245.19` | `730.00` | `484.81` | `1,000.00` (probe ceiling) | `754.81` | `252,707,776` (`241.00 MiB`) | **QUALIFIED** |
 
 Selected qualifying envelopes (written into `contract/profiles.yaml` in the follow-up reviewed contract change):
 
@@ -49,10 +49,10 @@ Legend: `->` denotes IPC or in-process call boundary. Telemetry on `floor-mobile
 
 All four section 30.10 harness defects are fixed and unit-tested in `QualificationFixtureLoader` (`Sources/QualificationHarness/QualificationFixtureLoader.swift`) and exposed via `bench validate-fixtures`:
 
-1. Missing or unreadable fixture files fail with typed `FixtureLoadError.unreadableFile` instead of silently succeeding with zero rows.
-2. Short rows (`< 12` fields) fail with `FixtureLoadError.shortRow(line:fieldCount:expectedMinimum:12)`.
-3. Rows beyond 64 load cleanly without a fixed static array cap, and truncated files fail with `FixtureLoadError.truncatedFile`.
-4. Zero static mutable fixture buffers exist; repeated in-process loads are pure and isolated (`QualificationHarnessBehaviorTests.fixtureLoaderFixesAllFourSection3010Defects`).
+1. Missing or unreadable fixture files fail with typed `QualificationFixtureError.missingFixtureFile` / `QualificationFixtureError.unreadableFixtureFile` instead of silently succeeding with zero rows.
+2. Short rows (`< 12` fields) fail with `QualificationFixtureError.shortRow(line:expectedMinFields:12,actualFields:)`.
+3. Rows beyond 64 load cleanly without a fixed static array cap, and truncated files fail with `QualificationFixtureError.truncatedFixture`.
+4. Zero static mutable fixture buffers exist; repeated in-process loads are pure and isolated (`QualificationHarnessBehaviorTests.fixtureLoaderRejectsMissingShortAndTruncatedFiles` and `QualificationHarnessBehaviorTests.fixtureLoaderUnboundedRowsAndZeroStaticAccumulation`).
 
 ## 4. `floor-mobile` (`iPad Air M3`) Detailed Measurements
 
@@ -131,19 +131,19 @@ Persistent sandboxed `ExtXPC` PID `94476` (`wired_before_load_mib = 2,941.55 MiB
 
 | Fixture profile | State length | Questions | Metal `p50` (ms) | Metal max `p95` (ms) | CPU ref `p50` (ms) | CPU ref max `p95` (ms) | Metal speedup (`p95`) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `typical` | `median_en` | `0` | `0.41` | `1.03` | `0.05` | `0.05` | — (zero decode) |
+| `typical` | `median_en` | `0` | `0.41` | `1.03` | N/A (no-op) | N/A (no-op) | — (zero decode) |
 | `typical` | `median_en` | `1` | `142.96` | `201.33` | `700.44` | `852.66` | `4.24x` |
 | `typical` | `median_en` | `3` | `273.36` | `276.47` | `1,336.24` | `1,588.50` | `5.75x` |
 | `typical` | `median_en` | `9` | `797.49` | `946.58` | `3,215.92` | `3,529.15` | `3.73x` |
-| `typical` | `median_pl` | `0` | `0.43` | `0.99` | `0.05` | `0.05` | — (zero decode) |
+| `typical` | `median_pl` | `0` | `0.43` | `0.99` | N/A (no-op) | N/A (no-op) | — (zero decode) |
 | `typical` | `median_pl` | `1` | `197.06` | `248.69` | `1,024.90` | `1,110.65` | `4.47x` |
 | `typical` | `median_pl` | `3` | `307.80` | `346.20` | `1,539.04` | `1,750.73` | `5.06x` |
 | `typical` | `median_pl` | `9` | `720.93` | `863.00` | `3,220.19` | `3,375.09` | `3.91x` |
-| `typical` | `window_en` | `0` | `0.93` | `3.22` | `0.05` | `0.05` | — (zero decode) |
+| `typical` | `window_en` | `0` | `0.93` | `3.22` | N/A (no-op) | N/A (no-op) | — (zero decode) |
 | `typical` | `window_en` | `1` | `247.21` | `280.96` | `1,082.81` | `1,294.87` | `4.61x` |
 | `typical` | `window_en` | `3` | `364.26` | `430.53` | `1,936.03` | `2,654.19` | `6.16x` |
 | `typical` | `window_en` | `9` | `1,082.55` | `1,228.45` | `3,823.51` | `4,473.27` | `3.64x` |
-| `typical` | `window_pl` | `0` | `0.79` | `2.24` | `0.05` | `0.05` | — (zero decode) |
+| `typical` | `window_pl` | `0` | `0.79` | `2.24` | N/A (no-op) | N/A (no-op) | — (zero decode) |
 | `typical` | `window_pl` | `1` | `335.80` | `389.14` | `1,549.28` | `2,932.86` | `7.54x` |
 | `typical` | `window_pl` | `3` | `487.86` | `621.35` | `2,086.26` | `2,437.66` | `3.92x` |
 | `typical` | `window_pl` | `9` | `934.57` | `1,084.51` | `3,769.83` | `4,838.87` | `4.46x` |
