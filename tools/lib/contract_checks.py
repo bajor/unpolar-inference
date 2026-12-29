@@ -16,6 +16,8 @@ MAJOR_VERSION_RE = re.compile(r"^[1-9][0-9]*$")
 MEASUREMENT_RECORD_RE = re.compile(
     r"(?:M-\d{4}-\d{2}-\d{2}|docs/measurements/[^\s]+|https?://[^\s]+measurements[^\s]+)"
 )
+LOCAL_MEASUREMENT_PATH_RE = re.compile(r"(?<![A-Za-z0-9_./:-])(docs/measurements/[A-Za-z0-9_./-]+)")
+MIB_BYTES = 1_048_576
 FORMAT2_NAME_TOKENS = (
     "format2",
     "format_2",
@@ -358,16 +360,31 @@ MEASURED_ENVELOPE_KEYS = (
 )
 
 
-def _check_cited_value_nodes(node: Any, path: str, errors: list[str]) -> None:
+def _check_local_measurement_paths(root: Path, text: str, path: str, errors: list[str]) -> None:
+    resolved_root = root.resolve()
+    for match in LOCAL_MEASUREMENT_PATH_RE.finditer(text):
+        rel_path = match.group(1).rstrip(".,);:")
+        candidate = (resolved_root / rel_path).resolve()
+        is_inside = resolved_root in candidate.parents
+        if not is_inside or not candidate.is_file():
+            errors.append(
+                f"BUDGET-03: contract/profiles.yaml {path} cites missing local measurement "
+                f"record '{rel_path}'"
+            )
+
+
+def _check_cited_value_nodes(root: Path, node: Any, path: str, errors: list[str]) -> None:
     if isinstance(node, list):
         for idx, item in enumerate(node):
-            _check_cited_value_nodes(item, f"{path}[{idx}]", errors)
+            _check_cited_value_nodes(root, item, f"{path}[{idx}]", errors)
         return
     if not isinstance(node, dict):
         return
+    cites = node.get("cites")
+    if isinstance(cites, str):
+        _check_local_measurement_paths(root, cites, f"{path}.cites", errors)
     if "value" in node:
         val = node["value"]
-        cites = node.get("cites")
         if val is not None:
             has_record = isinstance(cites, str) and bool(MEASUREMENT_RECORD_RE.search(cites))
             if not has_record:
@@ -376,7 +393,7 @@ def _check_cited_value_nodes(node: Any, path: str, errors: list[str]) -> None:
                     "without naming a measurement record in 'cites'"
                 )
     for key, child in node.items():
-        _check_cited_value_nodes(child, f"{path}.{key}" if path else key, errors)
+        _check_cited_value_nodes(root, child, f"{path}.{key}" if path else key, errors)
 
 
 def _check_measured_field_shapes(prof_name: str, prof: dict[str, Any], errors: list[str]) -> None:
@@ -403,7 +420,37 @@ def _check_measured_field_shapes(prof_name: str, prof: dict[str, Any], errors: l
             )
 
 
-def _validate_profile_entry(prof_name: str, prof: Any, errors: list[str]) -> None:
+def _check_engine_ledger_bound(
+    prof_name: str,
+    prof: dict[str, Any],
+    ledger: list[Any],
+    errors: list[str],
+) -> None:
+    steady_bytes = 0
+    max_transient_bytes = 0
+    for entry in ledger:
+        if not isinstance(entry, dict):
+            continue
+        max_b = entry.get("max_bytes")
+        if not isinstance(max_b, int) or isinstance(max_b, bool) or max_b < 0:
+            continue
+        if entry.get("charge") == "transient":
+            max_transient_bytes = max(max_transient_bytes, max_b)
+        else:
+            steady_bytes += max_b
+    ledger_mib = (steady_bytes + max_transient_bytes) / MIB_BYTES
+    peak_node = prof.get("engine_peak_mib")
+    if isinstance(peak_node, dict):
+        peak_val = peak_node.get("value")
+        if isinstance(peak_val, (int, float)) and not isinstance(peak_val, bool):
+            if ledger_mib > float(peak_val) + 0.02:
+                errors.append(
+                    f"BUDGET-03: contract/profiles.yaml {prof_name}.engine_ledger sum "
+                    f"{ledger_mib:.2f} MiB exceeds engine_peak_mib.value {float(peak_val):.2f} MiB"
+                )
+
+
+def _validate_profile_entry(root: Path, prof_name: str, prof: Any, errors: list[str]) -> None:
     if not isinstance(prof, dict):
         errors.append(f"MODEL-08: contract/profiles.yaml profile '{prof_name}' must be a mapping")
         return
@@ -413,7 +460,7 @@ def _validate_profile_entry(prof_name: str, prof: Any, errors: list[str]) -> Non
             f"MODEL-08: contract/profiles.yaml {prof_name}.model_artifact_mib must be a positive int"
         )
     _check_measured_field_shapes(prof_name, prof, errors)
-    _check_cited_value_nodes(prof, prof_name, errors)
+    _check_cited_value_nodes(root, prof, prof_name, errors)
     ledger = prof.get("engine_ledger")
     if not isinstance(ledger, list) or not ledger:
         errors.append(
@@ -431,6 +478,11 @@ def _validate_profile_entry(prof_name: str, prof: Any, errors: list[str]) -> Non
                 f"BUDGET-03: contract/profiles.yaml {prof_name}.engine_ledger[{entry_id}] "
                 "must cite a measurement record in 'source'"
             )
+        else:
+            _check_local_measurement_paths(
+                root, source, f"{prof_name}.engine_ledger[{entry_id}].source", errors
+            )
+    _check_engine_ledger_bound(prof_name, prof, ledger, errors)
 
 
 def check_contract_package(root: Path) -> list[str]:
@@ -480,5 +532,5 @@ def check_contract_package(root: Path) -> list[str]:
         if req_name not in profiles:
             errors.append(f"MODEL-08: contract/profiles.yaml missing profile '{req_name}'")
     for prof_name, prof in profiles.items():
-        _validate_profile_entry(str(prof_name), prof, errors)
+        _validate_profile_entry(root, str(prof_name), prof, errors)
     return errors

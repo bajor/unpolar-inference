@@ -2,20 +2,23 @@ schema: 1
 # contract/profiles.yaml of github.com/bajor/unpolar-inference (ADR-0037, ADR-0070, ADR-0072).
 # Authoritative model artifact caps, runtime envelopes, and engine memory ledger per profile.
 # Any edit under contract/ must raise contract/VERSION (MODEL-08).
-contract_version: 5
+contract_version: 6
 memory_unit: MiB
 status: >-
-  ios-decision engine entries measured M-2026-11-24 (floor iPad), M-2026-11-27
-  (floor iPhone, 113.64 MiB at n_ubatch 64; BLAS scratch retained steady, ADR-0064),
-  and M-2026-12-09 (floor iPad 33.4 Safari handler PASSED at 107.89 MiB peak vs 124 MiB cap
-  and 180.00 MiB Jetsam limit, ADR-0065/0072; floor Mac Metal n_gpu_layers -1 measured
-  2.49x-3.12x faster than CPU+BLAS with MODEL-05 max diff 0.0017 and recommended
-  n_ubatch 128 at 224.9 MiB peak vs 730 MiB XPC service cap); task 069p measured
-  sandboxed macOS ExtXPC selecting no-residency opt-out, MTLCommandBuffer GPU-time
-  signal, embedded Metal shaders (no Plan B), and strict [metal, NULL] device list;
-  task 069 pinned llama.cpp b12110 XCFramework release llamacpp-b12110-54c34245c6b8
-  and recorded all 4 slice SHA-256 digests; production Swift BasalRuntime qualification
-  (078/078p) sets measured envelope shapes and engine_peak_mib.
+  R1 qualifying tier passed on both physical floor devices through production Swift
+  BasalRuntime inside real Safari extension handlers (078,
+  docs/measurements/2026-12-29-decision-runtime-qualification/report.json;
+  llama.cpp b12110 release llamacpp-b12110-54c34245c6b8). floor-mobile
+  (iPad Air 11-inch M3, iPadOS 27.2.1, GGML_METAL=OFF) qualified pico-t at
+  108.41 MiB peak vs 124.00 MiB cap (15.59 MiB headroom) and 180.00 MiB Jetsam
+  limit (71.59 MiB headroom), with engine_load_increment_bytes = 110,690,856
+  (105.56 MiB) and PERF-10 <= 5,000 ms on both typical and worst-case Polish
+  5-answer fixtures. floor-mac (Mac16,12, macOS 26.5.2, sandboxed ExtXPC Metal
+  no-residency) qualified basal-omni-pico-Q8_0 at 245.19 MiB peak vs 730.00 MiB
+  cap (484.81 MiB headroom), engine_load_increment_bytes = 252,707,776 (241.00 MiB),
+  3.49x-7.54x Metal speedup over CPU reference, MODEL-05 max abs diff 0.001342
+  <= 0.01, warm shader-cache restarts 208.93-312.45 ms < 500 ms, and steady
+  wired-memory delta -6.17 MiB over a 200 s idle hold after memory_pressure.
 rule: >-
   sum(engine steady) + max(engine transient) <= engine_peak_mib; engine_peak_mib is a
   declared bound in binary MiB (1 MiB = 1,048,576 bytes); mapped_file_bytes is never
@@ -28,16 +31,15 @@ profiles:
     max_empty_state_prompt_tokens: 424
     artifact_cap_basis: >-
       design choice standardized in binary MiB by ADR-0072, holds pico-t at Q8_0
-      (575,619,136 bytes = 548.95 MiB measured, M-2026-11-24; headroom 23.05 MiB)
+      (575,628,192 bytes = 548.96 MiB measured, 071b/078; headroom 23.04 MiB)
     engine_peak_mib:
-      value: null
-      cites: null
-      ledger_sum_mib: 113.66
+      value: 108.41
+      cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
+      ledger_sum_mib: 108.41
     engine_load_increment_bytes:
-      value: null
-      preliminary: 110226309
-      preliminary_mib: 105.12
-      cites: https://github.com/bajor/unpolar-architecture/blob/main/docs/measurements/2026-12-09-review-measurements/index.md
+      value: 110690856
+      mib: 105.56
+      cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
     envelope:
       runtime: llama.cpp
       runtime_version: b12110
@@ -52,7 +54,7 @@ profiles:
         binary_sha256:
           ios-arm64: 05b1df33d1a5803a510b80b69fd70a79ff8d0a28875d138f4b7147e4ce9411a4
           ios-arm64-simulator: cb3a381cc2da7e8b9daac9b60148c22ac6fcf6934dfa340c8e3b2fb6fbbf5faa
-        cites: https://github.com/bajor/unpolar-architecture/blob/main/docs/measurements/2026-11-24-decision-runtime-spike/index.md
+        cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
       backend: cpu
       metal: forbidden
       load_mode: mmap
@@ -63,29 +65,29 @@ profiles:
       sequences_per_decode: 1
       n_rs_seq: 0
       n_seq_max:
-        value: null
-        cites: null
+        value: 2
+        cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
         design_target: 2
       n_ctx:
-        value: null
-        cites: null
+        value: 1024
+        cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
       n_batch:
-        value: null
-        cites: null
+        value: 512
+        cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
       n_ubatch:
-        value: null
-        cites: null
+        value: 64
+        cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
       n_outputs_max:
-        value: null
-        cites: null
+        value: 2
+        cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
         design_target: 2
         must_be_at_least: n_seq_max
       n_threads:
-        value: null
-        cites: null
+        value: 4
+        cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
       state_reuse:
-        value: null
-        cites: null
+        value: sequence_copy
+        cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
         candidates: [sequence_copy, saved_sequence_state, none]
       feasibility:
         cites: https://github.com/bajor/unpolar-architecture/blob/main/docs/measurements/2026-11-24-decision-runtime-spike/index.md
@@ -100,9 +102,32 @@ profiles:
       contract: basal-format-2
       option_orders: from_calibration_file
     model:
-      value: null
-      cites: null
+      value: pico-t
+      sha256: ba99856d723aa132568e8959fef94f52ba60a7cce51042c0b255d2c2ef3dd89e
+      cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
       candidates: [pico-t, distilled_student]
+    per_item_cost_ms:
+      cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
+      state_fixture: window_pl
+      typical:
+        q0:
+          p50_ms: 0.29
+          p95_ms: 0.54
+        q1:
+          p50_ms: 1302.02
+          p95_ms: 1349.20
+        q3:
+          p50_ms: 1675.08
+          p95_ms: 1718.88
+        marginal_per_question_p50_ms: 176.96
+      worst_case_pl_5ans:
+        q1:
+          p50_ms: 2355.07
+          p95_ms: 2639.35
+        q3:
+          p50_ms: 3508.34
+          p95_ms: 4359.87
+        marginal_per_question_p50_ms: 732.02
     engine_ledger:
       - id: pico-t-weights-mapped
         owner: BasalRuntime
@@ -110,8 +135,8 @@ profiles:
         charge: steady
         load: pico-t
         max_bytes: 1000000
-        mapped_file_bytes: 575619136
-        source: measured M-2026-11-24 artifact bytes; mapping charge measured M-2026-11-11 for pico 0.37 to 0.46 MiB
+        mapped_file_bytes: 575628192
+        source: measured 071b/078 docs/measurements/2026-12-29-decision-runtime-qualification/report.json artifact bytes; mapping charge measured M-2026-11-11 0.37 to 0.46 MiB
       - id: pico-t-vocabulary
         owner: BasalRuntime
         kind: tokenizer
@@ -124,14 +149,14 @@ profiles:
         kind: code
         charge: steady
         max_bytes: 0
-        source: measured M-2026-11-24; iOS runtime built with GGML_METAL off so GPU backend charge is 0 by construction (PERF-08)
+        source: measured docs/measurements/2026-12-29-decision-runtime-qualification/report.json; iOS runtime built with GGML_METAL off so GPU backend charge is 0 by construction (PERF-08)
       - id: pico-t-kv-cache-ctx1024
         owner: BasalRuntime
         kind: buffer
         charge: steady
         load: pico-t
         max_bytes: 12582912
-        source: measured M-2026-11-24 llama.cpp log 12.00 MiB at feasibility n_ctx 1,024
+        source: measured M-2026-11-24 llama.cpp log 12.00 MiB at qualified n_ctx 1,024
       - id: pico-t-recurrent-state-2-sequences
         owner: BasalRuntime
         kind: buffer
@@ -159,27 +184,26 @@ profiles:
         charge: steady
         load: pico-t
         max_bytes: 26900000
-        source: measured M-2026-11-24, confirmed steady M-2026-11-27, and reproduced M-2026-12-09 (floor iPad 33.4 handler passed at 107.89 MiB peak)
+        source: measured M-2026-11-24, confirmed steady M-2026-11-27, and qualified docs/measurements/2026-12-29-decision-runtime-qualification/report.json (108.41 MiB peak)
       - id: allocator-overhead-not-attributed
         owner: BasalRuntime
         kind: runtime
         charge: steady
         load: pico-t
-        max_bytes: 13400000
-        source: measured M-2026-11-27 gap on floor iPhone at n_ubatch 64; M-2026-12-09 33.4 floor iPad handler measured 107.89 MiB peak
+        max_bytes: 7897746
+        source: measured residual reconciled to 113,674,392 B (108.41 MiB) floor-mobile peak in docs/measurements/2026-12-29-decision-runtime-qualification/report.json
   macos-decision:
     model_artifact_mib: 858
     min_post_token_allowance: 600
     max_empty_state_prompt_tokens: 1448
     engine_peak_mib:
-      value: null
-      cites: null
-      ledger_sum_mib: 308.63
+      value: 245.19
+      cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
+      ledger_sum_mib: 245.19
     engine_load_increment_bytes:
-      value: null
-      preliminary: 323624632
-      preliminary_mib: 308.63
-      cites: https://github.com/bajor/unpolar-architecture/blob/main/docs/measurements/2026-11-11-extension-model-load/index.md
+      value: 252707776
+      mib: 241.00
+      cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
     envelope:
       runtime: llama.cpp
       runtime_version: b12110
@@ -197,7 +221,7 @@ profiles:
         ggml_cpu_arm_arch: armv8.2-a+fp16+dotprod
         binary_sha256:
           macos-arm64: 882fe2687f5ad4d146ccb81687f11232a88b7a5ed2ff5020a94a511b1680b6c6
-        cites: docs/measurements/2026-12-27-macos-appex-metal-probe/report.json
+        cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
       reference_build:
         source: tag b12110, built by this repository
         xcframework_release_tag: llamacpp-b12110-54c34245c6b8
@@ -242,43 +266,71 @@ profiles:
       sequences_per_decode: 1
       n_rs_seq: 0
       n_outputs_max:
-        value: null
-        cites: null
+        value: 2
+        cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
         design_target: 2
         must_be_at_least: n_seq_max
       n_seq_max:
-        value: null
-        cites: null
+        value: 2
+        cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
         design_target: 2
         measured_counts: [1, 8]
       n_ctx:
-        value: null
-        cites: null
+        value: 2048
+        cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
         design_target: 2048
       n_batch:
-        value: null
-        cites: null
+        value: 512
+        cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
         design_target: 512
       n_ubatch:
-        value: null
-        cites: null
+        value: 128
+        cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
         design_target: 128
         candidates: [64, 128, 512]
       n_threads:
-        value: null
-        cites: null
+        value: 4
+        cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
         design_target: 4
       state_reuse:
-        value: null
-        cites: null
+        value: sequence_copy
+        cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
         candidates: [sequence_copy, saved_sequence_state, none]
       contract: basal-format-2
       option_orders: from_calibration_file
     model:
-      value: null
-      sha256: null
-      cites: null
+      value: basal-omni-pico-Q8_0
+      sha256: f8ef7349c730fca055c01255cdaa5c7b94848285d634b61996bbde5835437354
+      cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
       candidates: [basal-omni-pico-Q8_0]
+    per_item_cost_ms:
+      cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
+      state_fixture: window_pl
+      typical:
+        q0:
+          p50_ms: 0.79
+          p95_ms: 2.24
+        q1:
+          p50_ms: 335.80
+          p95_ms: 389.14
+        q3:
+          p50_ms: 487.86
+          p95_ms: 621.35
+        q9:
+          p50_ms: 934.57
+          p95_ms: 1084.51
+        marginal_per_question_p50_ms: 66.79
+      worst_case_pl_5ans:
+        q1:
+          p50_ms: 442.12
+          p95_ms: 531.30
+        q3:
+          p50_ms: 982.03
+          p95_ms: 1163.32
+        q9:
+          p50_ms: 2301.88
+          p95_ms: 2497.27
+        marginal_per_question_p50_ms: 217.23
     engine_ledger:
       - id: pico-weights-mapped
         owner: BasalRuntime
@@ -294,7 +346,7 @@ profiles:
         charge: steady
         load: pico
         max_bytes: 76000000
-        source: measured M-2026-11-24 70.6 to 72.5 MiB Metal backend initialization
+        source: measured M-2026-11-24 and confirmed docs/measurements/2026-12-29-decision-runtime-qualification/report.json (74.14 to 74.69 MiB after unload)
       - id: pico-weights-metal-resident
         owner: BasalRuntime
         kind: buffer
@@ -335,12 +387,12 @@ profiles:
         kind: tokenizer
         charge: steady
         load: pico
-        max_bytes: 72000000
-        source: measured M-2026-11-24; 248,320 tokens at ~0.29 KB each
+        max_bytes: 54000000
+        source: reconciled to 195.24 MiB after-load Metal footprint in docs/measurements/2026-12-29-decision-runtime-qualification/report.json (248,320 tokens)
       - id: llama-compute-and-runtime-ubatch128
         owner: BasalRuntime
         kind: runtime
         charge: steady
         load: pico
-        max_bytes: 67000000
-        source: conservative residual from M-2026-11-11; M-2026-12-09 measured full Metal u128 peak at 224.9 MiB
+        max_bytes: 18474536
+        source: measured residual reconciled to 257,099,168 B (245.19 MiB) floor-mac Metal peak in docs/measurements/2026-12-29-decision-runtime-qualification/report.json

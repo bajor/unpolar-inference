@@ -391,7 +391,8 @@ extension TokenizerBindingContractTests {
                 format: "gguf",
                 runtime: "llama.cpp",
                 derivation: .trim,
-                ledgerLoadIncrement: 110_226_309,
+                ledgerLoadIncrement: spec.engineLoadIncrementBytes
+                    ?? ProfileContractSpec.iosQualifiedLoadIncrementBytes,
                 tupleSHA256: tupleSHA,
                 modelPath: "ios/model.gguf",
                 tokenizerPath: "ios/tokenizer.json",

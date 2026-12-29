@@ -19,6 +19,7 @@ def _init_fixture_repo() -> Path:
     for name in (
         ".github",
         "contract",
+        "docs/measurements",
         "tools",
         "Sources",
         "Package.swift",
@@ -30,8 +31,10 @@ def _init_fixture_repo() -> Path:
         src = REPO_ROOT / name
         dst = tmp / name
         if src.is_dir():
+            dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copytree(src, dst)
         elif src.is_file():
+            dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
     for args in (
         ["init", "-b", "main"],
@@ -191,24 +194,25 @@ class PublishedContractUnitTests(unittest.TestCase):
 
     def test_b4_contract_package_rejects_uncited_or_bare_measurements(self) -> None:
         """@task-066a B4 uncited value, bare scalar, omitted cites, or missing ledger source fails."""
+        cites_line = "        cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
         mutations = (
             (
-                "      n_ctx:\n        value: null\n        cites: null",
+                f"      n_ctx:\n        value: 1024\n{cites_line}",
                 "      n_ctx:\n        value: 1024\n        cites: null",
                 "n_ctx",
             ),
             (
-                "      n_ctx:\n        value: null\n        cites: null",
+                f"      n_ctx:\n        value: 1024\n{cites_line}",
                 "      n_ctx: 1024",
                 "n_ctx",
             ),
             (
-                "      n_ctx:\n        value: null\n        cites: null",
+                f"      n_ctx:\n        value: 1024\n{cites_line}",
                 "      n_ctx:\n        value: 1024",
                 "n_ctx",
             ),
             (
-                "        source: measured M-2026-11-24 llama.cpp log 12.00 MiB at feasibility n_ctx 1,024",
+                "        source: measured M-2026-11-24 llama.cpp log 12.00 MiB at qualified n_ctx 1,024",
                 "        source: null",
                 "pico-t-kv-cache-ctx1024",
             ),

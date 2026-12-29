@@ -153,7 +153,8 @@ enum PublishedContractFixtureBuilder {
             format: "gguf",
             runtime: "llama.cpp",
             derivation: input.derivation,
-            ledgerLoadIncrement: 110_226_309,
+            ledgerLoadIncrement: input.spec.engineLoadIncrementBytes
+                ?? ProfileContractSpec.iosQualifiedLoadIncrementBytes,
             tupleSHA256: tupleSHA256,
             modelPath: input.blobs[0].path,
             tokenizerPath: input.blobs[1].path,
@@ -586,8 +587,8 @@ struct PublishedContractCLIEdgeTests {
 
         let contractCopy = try copyContractDir(
             to: tempRoot,
-            replacing: "      n_ctx:\n        value: null\n        cites: null",
-            with: "      n_ctx:\n        value: 1024px\n        cites: null"
+            replacing: "      n_ctx:\n        value: 1024\n",
+            with: "      n_ctx:\n        value: 1024px\n"
         )
         let fixture = try PublishedContractFixtureBuilder.writeReleaseFixture(
             in: tempRoot.appendingPathComponent("release", isDirectory: true)

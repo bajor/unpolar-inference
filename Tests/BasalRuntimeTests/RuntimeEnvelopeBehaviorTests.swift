@@ -238,6 +238,26 @@ struct RuntimeSettingsBehaviorTests {
         #expect(offload.devices == ["metal"] && offload.nGPULayers == -1)
         #expect(offload.splitMode == .none && offload.mainGPU == 0)
         #expect(offload.offloadKQV && offload.opOffload)
+
+        let qualifiedIOS = try RuntimeSettings.build(
+            for: .iosDecision,
+            slice: .iosArm64,
+            envelope: ProfileContractSpec.defaultR1Spec(for: .iosDecision).envelope,
+            actualBinarySHA256: ProfileContractSpec.pinnedIOSArm64BinarySHA256
+        )
+        #expect(qualifiedIOS.nCtx == 1024 && qualifiedIOS.nUbatch == 64)
+        #expect(qualifiedIOS.nSeqMax == 2 && qualifiedIOS.nOutputsMax == 2)
+        #expect(qualifiedIOS.nThreads == 4 && qualifiedIOS.stateReuse == .sequenceCopy)
+
+        let qualifiedMac = try RuntimeSettings.build(
+            for: .macosDecision,
+            slice: .macosArm64,
+            envelope: ProfileContractSpec.defaultR1Spec(for: .macosDecision).envelope,
+            actualBinarySHA256: ProfileContractSpec.pinnedMacOSArm64BinarySHA256
+        )
+        #expect(qualifiedMac.nCtx == 2048 && qualifiedMac.nUbatch == 128)
+        #expect(qualifiedMac.nSeqMax == 2 && qualifiedMac.nOutputsMax == 2)
+        #expect(qualifiedMac.nThreads == 4 && qualifiedMac.stateReuse == .sequenceCopy)
     }
 
     @Test("@task-069 B5 ExperimentalEnvelopeOverride honors pre-qualification and experiment flag")

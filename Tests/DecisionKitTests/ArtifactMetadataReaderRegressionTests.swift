@@ -235,7 +235,8 @@ extension ArtifactMetadataReaderRegressionTests {
             format: "gguf",
             runtime: "llama.cpp",
             derivation: .none,
-            ledgerLoadIncrement: 110_226_309,
+            ledgerLoadIncrement: spec.engineLoadIncrementBytes
+                ?? ProfileContractSpec.iosQualifiedLoadIncrementBytes,
             tupleSHA256: tupleSHA256,
             modelPath: blobs[0].path,
             tokenizerPath: blobs[1].path,

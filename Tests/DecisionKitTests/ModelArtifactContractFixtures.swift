@@ -10,7 +10,7 @@ struct BundledFixtureOptions {
     var modelBytes: UInt64?
     var modelSHA256: SHA256Digest?
     var basalBaseSHA256 = ModelArtifactFixture.picoBaseSHA256
-    var ledgerLoadIncrement: UInt64 = 110_226_309
+    var ledgerLoadIncrement: UInt64?
     var inputContractSHA256Override: SHA256Digest?
     var runtimeEnvelopeSHA256Override: SHA256Digest?
     var minAppVersion = "1.0.0"
@@ -185,7 +185,9 @@ enum ModelArtifactFixture {
             format: options.format,
             runtime: options.runtime,
             derivation: context.derivation,
-            ledgerLoadIncrement: options.ledgerLoadIncrement,
+            ledgerLoadIncrement: options.ledgerLoadIncrement
+                ?? context.spec.engineLoadIncrementBytes
+                ?? ProfileContractSpec.iosQualifiedLoadIncrementBytes,
             tupleSHA256: tupleSHA256,
             modelPath: context.blobs[0].path,
             tokenizerPath: context.blobs[1].path,

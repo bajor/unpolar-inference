@@ -527,7 +527,8 @@ import Testing
                     format: "gguf",
                     runtime: "llama.cpp",
                     derivation: .trim,
-                    ledgerLoadIncrement: 110_226_309,
+                    ledgerLoadIncrement: spec.engineLoadIncrementBytes
+                        ?? ProfileContractSpec.iosQualifiedLoadIncrementBytes,
                     tupleSHA256: tupleSHA,
                     modelPath: "ios/pico-t-Q8_0.gguf",
                     tokenizerPath: "ios/tokenizer.json",
