@@ -405,7 +405,8 @@ extension PreparationTestHarness {
             format: "gguf",
             runtime: "llama.cpp",
             derivation: .trim,
-            ledgerLoadIncrement: 110_226_309,
+            ledgerLoadIncrement: spec.engineLoadIncrementBytes
+                ?? ProfileContractSpec.iosQualifiedLoadIncrementBytes,
             tupleSHA256: tupleSHA,
             modelPath: "ios/model.gguf",
             tokenizerPath: "ios/tokenizer.json",
@@ -434,7 +435,8 @@ extension PreparationTestHarness {
             format: "gguf",
             runtime: "llama.cpp",
             derivation: .none,
-            ledgerLoadIncrement: 323_624_632,
+            ledgerLoadIncrement: spec.engineLoadIncrementBytes
+                ?? ProfileContractSpec.macosQualifiedLoadIncrementBytes,
             tupleSHA256: tupleSHA,
             modelPath: hashed.ggufName,
             tokenizerPath: "tokenizer.json",

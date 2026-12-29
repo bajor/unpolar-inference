@@ -352,9 +352,13 @@ import Testing
             blobs: [BlobEntry],
             modelName: String = "model.gguf",
             calibrationName: String = "CALIBRATION.json",
-            loadIncrement: UInt64 = 110_226_309
+            loadIncrement: UInt64? = nil
         ) -> ProfileArtifactManifest {
             let spec = ProfileContractSpec.defaultR1Spec(for: kind)
+            let resolvedIncrement =
+                loadIncrement
+                ?? spec.engineLoadIncrementBytes
+                ?? ProfileContractSpec.iosQualifiedLoadIncrementBytes
             let baseSHA = BasalBaseRegister.defaultR1.entries[0].sha256
             let derivation: ModelDerivationKind = kind == .iosDecision ? .trim : .none
             let minOS =
@@ -367,7 +371,7 @@ import Testing
                     format: "gguf",
                     runtime: "llama.cpp",
                     derivation: derivation,
-                    ledgerLoadIncrement: loadIncrement,
+                    ledgerLoadIncrement: resolvedIncrement,
                     tupleSHA256: tupleSHA,
                     modelPath: "\(prefix)/\(modelName)",
                     tokenizerPath: "\(prefix)/tokenizer.json",

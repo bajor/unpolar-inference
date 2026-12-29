@@ -227,7 +227,9 @@ public struct InputContractDescriptor: Equatable, Hashable, Sendable {
 /// Profile contract binding caps, `engine_load_increment_bytes`, and runtime envelope (`contract/profiles.yaml`).
 public struct ProfileContractSpec: Equatable, Hashable, Sendable {
     public static let bytesPerMiB: UInt64 = MiB.bytesPerMiB
-    public static let currentR1ContractVersion = 5
+    public static let currentR1ContractVersion = 6
+    public static let iosQualifiedLoadIncrementBytes: UInt64 = 110_690_856
+    public static let macosQualifiedLoadIncrementBytes: UInt64 = 252_707_776
     public static let iosArtifactCapMiB: UInt64 = ProfileMemoryBudget.iosDecision
         .modelArtifactCapMiB
     public static let macosArtifactCapMiB: UInt64 =
@@ -282,7 +284,7 @@ public struct ProfileContractSpec: Equatable, Hashable, Sendable {
         envelope.canonicalSHA256()
     }
 
-    /// Default pre-qualification R1 spec matching `contract/profiles.yaml`.
+    /// Default qualified R1 spec matching `contract/profiles.yaml` (`078`).
     public static func defaultR1Spec(
         for profile: ModelProfileKind,
         contractVersion: Int = ProfileContractSpec.currentR1ContractVersion
@@ -299,7 +301,7 @@ public struct ProfileContractSpec: Equatable, Hashable, Sendable {
         ProfileContractSpec(
             profile: .iosDecision,
             contractVersion: contractVersion,
-            engineLoadIncrementBytes: nil,
+            engineLoadIncrementBytes: iosQualifiedLoadIncrementBytes,
             inputContract: InputContractDescriptor(
                 contractVersion: contractVersion,
                 profile: .iosDecision,
@@ -323,13 +325,13 @@ public struct ProfileContractSpec: Equatable, Hashable, Sendable {
                 lazyMode: "off",
                 sequencesPerDecode: 1,
                 nRsSeq: 0,
-                nSeqMax: nil,
-                nCtx: nil,
-                nBatch: nil,
-                nUbatch: nil,
-                nOutputsMax: nil,
-                nThreads: nil,
-                stateReuse: nil
+                nSeqMax: 2,
+                nCtx: 1024,
+                nBatch: 512,
+                nUbatch: 64,
+                nOutputsMax: 2,
+                nThreads: 4,
+                stateReuse: .sequenceCopy
             )
         )
     }
@@ -338,7 +340,7 @@ public struct ProfileContractSpec: Equatable, Hashable, Sendable {
         ProfileContractSpec(
             profile: .macosDecision,
             contractVersion: contractVersion,
-            engineLoadIncrementBytes: nil,
+            engineLoadIncrementBytes: macosQualifiedLoadIncrementBytes,
             inputContract: InputContractDescriptor(
                 contractVersion: contractVersion,
                 profile: .macosDecision,
@@ -366,13 +368,13 @@ public struct ProfileContractSpec: Equatable, Hashable, Sendable {
                 lazyMode: "off",
                 sequencesPerDecode: 1,
                 nRsSeq: 0,
-                nSeqMax: nil,
-                nCtx: nil,
-                nBatch: nil,
-                nUbatch: nil,
-                nOutputsMax: nil,
-                nThreads: nil,
-                stateReuse: nil
+                nSeqMax: 2,
+                nCtx: 2048,
+                nBatch: 512,
+                nUbatch: 128,
+                nOutputsMax: 2,
+                nThreads: 4,
+                stateReuse: .sequenceCopy
             )
         )
     }

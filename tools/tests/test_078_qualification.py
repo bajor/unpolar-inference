@@ -25,37 +25,44 @@ class Test078QualificationArchitecture(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="078-a1-") as tmp:
             copy_root = Path(tmp) / "repo"
             shutil.copytree(REPO_ROOT / "contract", copy_root / "contract")
+            shutil.copytree(REPO_ROOT / "docs" / "measurements", copy_root / "docs" / "measurements")
             profiles_path = copy_root / "contract" / "profiles.yaml"
             original = profiles_path.read_text(encoding="utf-8")
             mutated = original.replace(
-                "      n_ctx:\n        value: null\n        cites: null",
+                "      n_ctx:\n        value: 1024\n"
+                "        cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json",
                 "      n_ctx:\n        value: 1024\n        cites: null",
                 1,
             )
-            if mutated == original:
-                # Post-qualification fallback: replace first cited n_ctx with uncited value.
-                lines = original.splitlines()
-                out_lines: list[str] = []
-                in_n_ctx = False
-                done = False
-                for line in lines:
-                    if not done and line.strip() == "n_ctx:":
-                        in_n_ctx = True
-                        out_lines.append(line)
-                    elif in_n_ctx and line.strip().startswith("cites:"):
-                        indent = line[: len(line) - len(line.lstrip())]
-                        out_lines.append(f"{indent}cites: null")
-                        in_n_ctx = False
-                        done = True
-                    else:
-                        out_lines.append(line)
-                mutated = "\n".join(out_lines) + "\n"
+            self.assertNotEqual(mutated, original)
             profiles_path.write_text(mutated, encoding="utf-8")
 
             errors = check_contract_package(copy_root)
             self.assertTrue(
                 any("BUDGET-03" in err and "n_ctx" in err for err in errors),
                 f"Expected BUDGET-03 failure for uncited n_ctx, got: {errors}",
+            )
+
+    def test_a1_budget03_rejects_missing_local_measurement_record(self) -> None:
+        """@task-078 A1: citing a non-existent local docs/measurements path fails BUDGET-03."""
+        with tempfile.TemporaryDirectory(prefix="078-a1-missing-") as tmp:
+            copy_root = Path(tmp) / "repo"
+            shutil.copytree(REPO_ROOT / "contract", copy_root / "contract")
+            shutil.copytree(REPO_ROOT / "docs" / "measurements", copy_root / "docs" / "measurements")
+            profiles_path = copy_root / "contract" / "profiles.yaml"
+            original = profiles_path.read_text(encoding="utf-8")
+            mutated = original.replace(
+                "cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json",
+                "cites: docs/measurements/2099-01-01-nonexistent/report.json",
+                1,
+            )
+            self.assertNotEqual(mutated, original)
+            profiles_path.write_text(mutated, encoding="utf-8")
+
+            errors = check_contract_package(copy_root)
+            self.assertTrue(
+                any("BUDGET-03" in err and "2099-01-01-nonexistent" in err for err in errors),
+                f"Expected BUDGET-03 failure for missing local record, got: {errors}",
             )
 
     def test_a3_shared_per_device_os_lockfile_serializes_concurrent_runs(self) -> None:
