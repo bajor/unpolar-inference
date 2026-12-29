@@ -11,6 +11,7 @@ extension Tag {
     @Tag static var task069p: Self
     @Tag static var task070: Self
     @Tag static var task071: Self
+    @Tag static var task071b: Self
     @Tag static var task072: Self
     @Tag static var taskM05: Self
     @Tag static var reqBasalModels: Self

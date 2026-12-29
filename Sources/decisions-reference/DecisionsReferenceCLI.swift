@@ -18,6 +18,7 @@ struct DecisionsReferenceCLI {
         "Usage: decisions-reference <backends|check --manifest <release.json> ...|"
         + "runtime-check --model <gguf> --input <json-path>|"
         + "compare-derivation --parent-model <gguf> --derived-model <gguf> --input <json-path>|"
+        + "score-batch --model <gguf> --input <json-path>|"
         + "tokenize --model <gguf> --text <str> [--normalize-nfc]|"
         + "tokenize-batch --model <gguf> --input <json-array-path> [--normalize-nfc]>"
     private static let checkUsage =
@@ -39,6 +40,8 @@ struct DecisionsReferenceCLI {
                 exit(runRuntimeCheck(Array(args.dropFirst())))
             case "compare-derivation":
                 exit(runCompareDerivation(Array(args.dropFirst())))
+            case "score-batch":
+                exit(runScoreBatch(Array(args.dropFirst())))
             case "tokenize":
                 exit(runTokenize(Array(args.dropFirst())))
             case "tokenize-batch":
@@ -84,6 +87,19 @@ struct DecisionsReferenceCLI {
             }
             guard validateNoMetalBackends() else { return 1 }
             return ReferenceRuntimeCheck.run(
+                modelPath: parsed.modelPath,
+                inputPath: parsed.value,
+                writeError: writeError
+            )
+        }
+
+        private static func runScoreBatch(_ args: [String]) -> Int32 {
+            guard let parsed = parseModelArgs(args, valueFlag: "--input") else {
+                writeError(usage)
+                return 2
+            }
+            guard validateNoMetalBackends() else { return 1 }
+            return ReferenceBatchScorer.run(
                 modelPath: parsed.modelPath,
                 inputPath: parsed.value,
                 writeError: writeError

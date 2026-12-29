@@ -33,6 +33,13 @@ struct DecisionsCLI {
             exit(runCheck(Array(args.dropFirst())))
         case "derive":
             exit(DecisionsDeriveCommand.run(Array(args.dropFirst()), writeError: writeError))
+        case "benchmark-quant":
+            exit(
+                DecisionsBenchmarkQuantCommand.run(
+                    Array(args.dropFirst()),
+                    writeError: writeError
+                )
+            )
         case "backends", "runtime-info":
             exit(runBackends())
         case "serve":
@@ -46,7 +53,8 @@ struct DecisionsCLI {
             exit(DecisionsTokenizeSwiftCommand.run(Array(args.dropFirst()), writeError: writeError))
         default:
             writeError(
-                "Unsupported subcommand '\(subcommand)'. Expected: check, derive, backends, serve, tokenize-swift"
+                "Unsupported subcommand '\(subcommand)'. "
+                    + "Expected: check, derive, benchmark-quant, backends, serve, tokenize-swift"
             )
             exit(2)
         }
