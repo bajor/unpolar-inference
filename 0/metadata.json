@@ -1,0 +1,47 @@
+{
+  "cli_version": "0.12.2",
+  "checkpoint_id": "01MB20ETT08T30GDJCRHHCD9Q8",
+  "session_id": "7c2c7d6a-5b35-4783-bbcc-afe019319063",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-29T22:59:10.4566Z",
+  "branch": "r1/078-qualify-profiles-and-manifests",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "Sources/DecisionContract/RuntimeEnvelope.swift",
+    "Tests/BasalRuntimeTests/RuntimeEnvelopeBehaviorTests.swift",
+    "Tests/DecisionKitTests/ArtifactMetadataReaderRegressionTests.swift",
+    "Tests/DecisionKitTests/DecisionsCheckDeviceTests.swift",
+    "Tests/DecisionKitTests/DerivationBehaviorTests.swift",
+    "Tests/DecisionKitTests/ModelArtifactContractFixtures.swift",
+    "Tests/DecisionKitTests/PreparationTestHarness.swift",
+    "Tests/DecisionKitTests/PublishedContractBehaviorTests.swift",
+    "Tests/DecisionKitTests/TokenizerBindingContractTests.swift",
+    "contract/VERSION",
+    "contract/profiles.yaml",
+    "tools/generate_bundled_manifests.py",
+    "tools/lib/contract_checks.py",
+    "tools/tests/test_066a_published_contract.py",
+    "tools/tests/test_066d_architecture_diagram.py",
+    "tools/tests/test_078_bundled_manifests.py",
+    "tools/tests/test_078_qualification.py"
+  ],
+  "agent": "Antigravity",
+  "model": "gemini-4-neon-medium",
+  "turn_id": "ebef453237f5",
+  "checkpoint_transcript_start": 4,
+  "transcript_lines_at_start": 4,
+  "redaction": {
+    "replacements": 0,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
