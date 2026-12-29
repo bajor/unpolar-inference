@@ -5,20 +5,23 @@ public enum QuantBenchmarkFormatter: Sendable {
     /// Formats a finite `Double` with fixed decimal places using integer scaling (zero locale drift).
     public static func formatFixed(_ value: Double, places: Int) -> String {
         guard value.isFinite else { return "0" }
+        let clampedPlaces = min(9, max(0, places))
         var scale: Double = 1.0
-        for _ in 0..<places { scale *= 10.0 }
+        for _ in 0..<clampedPlaces { scale *= 10.0 }
         let rounded = (value * scale).rounded()
+        guard rounded.isFinite && abs(rounded) < Double(UInt64.max / 2) else { return "0" }
         let negative = rounded < 0
         let absUnits = UInt64(abs(rounded))
         let intScale = UInt64(scale)
         let whole = absUnits / intScale
         let frac = absUnits % intScale
         let sign = (negative && absUnits != 0) ? "-" : ""
-        if places == 0 {
+        if clampedPlaces == 0 {
             return "\(sign)\(whole)"
         }
         let fracText = String(frac)
-        let padded = String(repeating: "0", count: max(0, places - fracText.count)) + fracText
+        let padded =
+            String(repeating: "0", count: max(0, clampedPlaces - fracText.count)) + fracText
         return "\(sign)\(whole).\(padded)"
     }
 
