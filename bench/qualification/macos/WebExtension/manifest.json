@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "MacOS Qualification Harness (078)",
+  "version": "1.0",
+  "description": "Sandboxed macOS Safari extension and persistent XPC qualification harness on loopback 127.0.0.1 only.",
+  "permissions": ["nativeMessaging"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": {
+    "scripts": ["background.js"],
+    "persistent": false
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://127.0.0.1/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

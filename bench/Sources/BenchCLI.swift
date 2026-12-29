@@ -2,6 +2,7 @@ import BasalRuntime
 import DecisionContract
 import Foundation
 import ModelPreparation
+import QualificationHarness
 import QuantBenchmark
 
 @main
@@ -11,6 +12,12 @@ struct BenchCLI {
         + "--peak-bytes <bytes> [--cache-bytes <bytes>] [--format json|markdown]"
     private static let validateGoldenUsage =
         "Usage: bench validate-golden --dataset <path.jsonl> [--require-author-range]"
+    private static let validateFixturesUsage =
+        "Usage: bench validate-fixtures --fixtures <path> [--format tsv|jsonl]"
+    private static let evaluateQualUsage =
+        "Usage: bench evaluate-qualification --input <bundle.json> [--out-json <verdict.json>]"
+    private static let renderQualUsage =
+        "Usage: bench render-qual-prompts --model-dir <dir> --fixtures <json> --out <json>"
 
     static func main() {
         let args = Array(CommandLine.arguments.dropFirst())
@@ -20,6 +27,7 @@ struct BenchCLI {
                 BasalRuntimeModule.moduleName,
                 ModelPreparationModule.moduleName,
                 QuantBenchmarkModule.moduleName,
+                "QualificationHarness",
             ]
             print("bench (DecisionKit harness): \(modules.joined(separator: ", "))")
             return
@@ -35,9 +43,17 @@ struct BenchCLI {
             exit(result.exitCode)
         case "validate-golden":
             exit(runValidateGolden(Array(args.dropFirst())))
+        case "validate-fixtures":
+            exit(runValidateFixtures(Array(args.dropFirst())))
+        case "evaluate-qualification":
+            exit(runEvaluateQualification(Array(args.dropFirst())))
+        case "render-qual-prompts":
+            exit(runRenderQualPrompts(Array(args.dropFirst())))
         default:
             writeError(
-                "Unsupported subcommand '\(subcommand)'. Expected: report, validate-golden"
+                "Unsupported subcommand '\(subcommand)'. Expected: "
+                    + "report, validate-golden, validate-fixtures, "
+                    + "evaluate-qualification, render-qual-prompts"
             )
             exit(2)
         }
@@ -89,6 +105,125 @@ struct BenchCLI {
             return 0
         } catch {
             writeError("validate-golden: \(error)")
+            return 1
+        }
+    }
+
+    private static func runValidateFixtures(_ args: [String]) -> Int32 {
+        var fixturesPath: String?
+        var format = "tsv"
+        var idx = 0
+        while idx < args.count {
+            if args[idx] == "--fixtures", idx + 1 < args.count {
+                fixturesPath = args[idx + 1]
+                idx += 2
+            } else if args[idx] == "--format", idx + 1 < args.count {
+                format = args[idx + 1]
+                idx += 2
+            } else {
+                writeError(validateFixturesUsage)
+                return 2
+            }
+        }
+        guard let fixturesPath else {
+            writeError(validateFixturesUsage)
+            return 2
+        }
+        let loader = QualificationFixtureLoader()
+        do {
+            let rows: [QualificationFixtureRow]
+            switch format {
+            case "tsv":
+                rows = try loader.loadTSVFile(atPath: fixturesPath)
+            case "jsonl":
+                rows = try loader.loadJSONLFile(atPath: fixturesPath)
+            default:
+                writeError("validate-fixtures: unsupported format '\(format)' (expected tsv|jsonl)")
+                return 2
+            }
+            let summary = CanonicalJSONValue.object([
+                "format": .string(format),
+                "row_count": .int(Int64(rows.count)),
+                "status": .string("valid"),
+            ])
+            print(summary.canonicalString())
+            return 0
+        } catch {
+            writeError("validate-fixtures: \(error)")
+            return 1
+        }
+    }
+
+    private static func runEvaluateQualification(_ args: [String]) -> Int32 {
+        var inputPath: String?
+        var outPath: String?
+        var idx = 0
+        while idx < args.count {
+            if args[idx] == "--input", idx + 1 < args.count {
+                inputPath = args[idx + 1]
+                idx += 2
+            } else if args[idx] == "--out-json", idx + 1 < args.count {
+                outPath = args[idx + 1]
+                idx += 2
+            } else {
+                writeError(evaluateQualUsage)
+                return 2
+            }
+        }
+        guard let inputPath else {
+            writeError(evaluateQualUsage)
+            return 2
+        }
+        do {
+            let data = try Data(contentsOf: URL(fileURLWithPath: inputPath))
+            let bundle = try JSONDecoder().decode(QualificationSuiteBundle.self, from: data)
+            let verdict = QualificationEvaluator.evaluate(bundle)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let encoded = try encoder.encode(verdict)
+            if let outPath {
+                try encoded.write(to: URL(fileURLWithPath: outPath), options: .atomic)
+            }
+            if let text = String(data: encoded, encoding: .utf8) {
+                print(text)
+            }
+            return verdict.allQualified ? 0 : 1
+        } catch {
+            writeError("evaluate-qualification: \(error)")
+            return 1
+        }
+    }
+
+    private static func runRenderQualPrompts(_ args: [String]) -> Int32 {
+        var modelDir: String?
+        var fixturesPath: String?
+        var outPath: String?
+        var idx = 0
+        while idx + 1 < args.count {
+            switch args[idx] {
+            case "--model-dir": modelDir = args[idx + 1]
+            case "--fixtures": fixturesPath = args[idx + 1]
+            case "--out": outPath = args[idx + 1]
+            default:
+                writeError(renderQualUsage)
+                return 2
+            }
+            idx += 2
+        }
+        guard let modelDir, let fixturesPath, let outPath else {
+            writeError(renderQualUsage)
+            return 2
+        }
+        do {
+            try QualificationPromptRenderer.renderSuite(
+                modelDirPath: modelDir,
+                fixturesPath: fixturesPath,
+                outPath: outPath
+            )
+            print("{\"status\":\"ok\"}")
+            return 0
+        } catch {
+            writeError("render-qual-prompts: \(error)")
             return 1
         }
     }

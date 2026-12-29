@@ -115,6 +115,15 @@ let package = Package(
             dependencies: ["DecisionContract"],
             path: "Sources/QuantBenchmark"
         ),
+        .target(
+            name: "QualificationHarness",
+            dependencies: [
+                "DecisionContract",
+                "ModelAdmission",
+                "BasalRuntime",
+            ],
+            path: "Sources/QualificationHarness"
+        ),
         .executableTarget(
             name: "decisions",
             dependencies: [
@@ -151,6 +160,7 @@ let package = Package(
                 "ModelPreparation",
                 "RuntimeExperiments",
                 "QuantBenchmark",
+                "QualificationHarness",
             ],
             path: "bench/Sources"
         ),
@@ -173,6 +183,7 @@ let package = Package(
                 "ModelPreparation",
                 "RuntimeExperiments",
                 "QuantBenchmark",
+                "QualificationHarness",
             ],
             path: "Tests/DecisionKitTests"
         ),
