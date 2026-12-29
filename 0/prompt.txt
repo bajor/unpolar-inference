@@ -1,0 +1,1 @@
+/plan Independent read-only pre-push review of git diff origin/main..HEAD (commit f2e8abb9128b66674d3cdeb1cab58b8d257e99b5) for ticket 078 Change 2 (contract v6 qualification, ProfileContractSpec defaults, BUDGET-03 local record check, and tools/generate_bundled_manifests.py). Report BLOCKER/MAJOR/MINOR/NIT findings with file paths and line numbers.
