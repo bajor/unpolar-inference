@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="1712" height="778" viewBox="0 0 1712 778" role="img" aria-label="DecisionKit SwiftPM architecture diagram">
+<svg xmlns="http://www.w3.org/2000/svg" width="1984" height="778" viewBox="0 0 1984 778" role="img" aria-label="DecisionKit SwiftPM architecture diagram">
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569" />
@@ -8,25 +8,25 @@
   <style>
     text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; }
   </style>
-  <rect x="0" y="0" width="1712" height="778" fill="#ffffff" />
+  <rect x="0" y="0" width="1984" height="778" fill="#ffffff" />
   <text x="40" y="34" font-size="18" font-weight="700" fill="#0f172a">DecisionKit — SwiftPM Target Architecture</text>
   <text x="40" y="54" font-size="12" fill="#475569">Generated from Package.swift (DIAG-01; do not hand-edit)</text>
   <g id="group-pure" data-group="pure" data-gate="PURE-01">
-    <rect x="40" y="68" width="1632" height="116" rx="12" fill="#ecfdf5" stroke="#047857" stroke-width="1.8" />
+    <rect x="40" y="68" width="1904" height="116" rx="12" fill="#ecfdf5" stroke="#047857" stroke-width="1.8" />
     <text x="56" y="92" font-size="13" font-weight="700" fill="#047857">Pure Core (PURE-01)</text>
     <g class="target" id="target-DecisionContract" data-target="DecisionContract" data-kind="target" data-group="pure">
-      <rect x="612" y="106" width="216" height="56" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.6" />
-      <text x="720" y="130" text-anchor="middle" font-size="14" font-weight="600" fill="#0f172a">DecisionContract</text>
-      <text x="720" y="148" text-anchor="middle" font-size="11" fill="#475569">.target</text>
+      <rect x="748" y="106" width="216" height="56" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.6" />
+      <text x="856" y="130" text-anchor="middle" font-size="14" font-weight="600" fill="#0f172a">DecisionContract</text>
+      <text x="856" y="148" text-anchor="middle" font-size="11" fill="#475569">.target</text>
     </g>
     <g class="target" id="target-ModelAdmission" data-target="ModelAdmission" data-kind="target" data-group="pure">
-      <rect x="884" y="106" width="216" height="56" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.6" />
-      <text x="992" y="130" text-anchor="middle" font-size="14" font-weight="600" fill="#0f172a">ModelAdmission</text>
-      <text x="992" y="148" text-anchor="middle" font-size="11" fill="#475569">.target</text>
+      <rect x="1020" y="106" width="216" height="56" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.6" />
+      <text x="1128" y="130" text-anchor="middle" font-size="14" font-weight="600" fill="#0f172a">ModelAdmission</text>
+      <text x="1128" y="148" text-anchor="middle" font-size="11" fill="#475569">.target</text>
     </g>
   </g>
   <g id="group-effectful" data-group="effectful">
-    <rect x="40" y="248" width="1632" height="116" rx="12" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.8" />
+    <rect x="40" y="248" width="1904" height="116" rx="12" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.8" />
     <text x="56" y="272" font-size="13" font-weight="700" fill="#1d4ed8">Effectful Targets</text>
     <g class="target" id="target-BasalRuntime" data-target="BasalRuntime" data-kind="target" data-group="effectful">
       <rect x="68" y="286" width="216" height="56" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.6" />
@@ -53,80 +53,89 @@
       <text x="1264" y="310" text-anchor="middle" font-size="14" font-weight="600" fill="#0f172a">ModelPreparation</text>
       <text x="1264" y="328" text-anchor="middle" font-size="11" fill="#475569">.target</text>
     </g>
-    <g class="target" id="target-RuntimeExperiments" data-target="RuntimeExperiments" data-kind="target" data-group="effectful">
+    <g class="target" id="target-QuantBenchmark" data-target="QuantBenchmark" data-kind="target" data-group="effectful">
       <rect x="1428" y="286" width="216" height="56" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.6" />
-      <text x="1536" y="310" text-anchor="middle" font-size="14" font-weight="600" fill="#0f172a">RuntimeExperiments</text>
+      <text x="1536" y="310" text-anchor="middle" font-size="14" font-weight="600" fill="#0f172a">QuantBenchmark</text>
       <text x="1536" y="328" text-anchor="middle" font-size="11" fill="#475569">.target</text>
+    </g>
+    <g class="target" id="target-RuntimeExperiments" data-target="RuntimeExperiments" data-kind="target" data-group="effectful">
+      <rect x="1700" y="286" width="216" height="56" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.6" />
+      <text x="1808" y="310" text-anchor="middle" font-size="14" font-weight="600" fill="#0f172a">RuntimeExperiments</text>
+      <text x="1808" y="328" text-anchor="middle" font-size="11" fill="#475569">.target</text>
     </g>
   </g>
   <g id="group-executables" data-group="executables">
-    <rect x="40" y="428" width="1632" height="116" rx="12" fill="#f5f3ff" stroke="#6d28d9" stroke-width="1.8" />
+    <rect x="40" y="428" width="1904" height="116" rx="12" fill="#f5f3ff" stroke="#6d28d9" stroke-width="1.8" />
     <text x="56" y="452" font-size="13" font-weight="700" fill="#6d28d9">Executables &amp; Harness</text>
     <g class="target" id="target-bench" data-target="bench" data-kind="executableTarget" data-group="executables">
-      <rect x="476" y="466" width="216" height="56" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" />
-      <text x="584" y="490" text-anchor="middle" font-size="14" font-weight="600" fill="#0f172a">bench</text>
-      <text x="584" y="508" text-anchor="middle" font-size="11" fill="#475569">.executableTarget</text>
+      <rect x="612" y="466" width="216" height="56" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" />
+      <text x="720" y="490" text-anchor="middle" font-size="14" font-weight="600" fill="#0f172a">bench</text>
+      <text x="720" y="508" text-anchor="middle" font-size="11" fill="#475569">.executableTarget</text>
     </g>
     <g class="target" id="target-decisions" data-target="decisions" data-kind="executableTarget" data-group="executables">
-      <rect x="748" y="466" width="216" height="56" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" />
-      <text x="856" y="490" text-anchor="middle" font-size="14" font-weight="600" fill="#0f172a">decisions</text>
-      <text x="856" y="508" text-anchor="middle" font-size="11" fill="#475569">.executableTarget</text>
+      <rect x="884" y="466" width="216" height="56" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" />
+      <text x="992" y="490" text-anchor="middle" font-size="14" font-weight="600" fill="#0f172a">decisions</text>
+      <text x="992" y="508" text-anchor="middle" font-size="11" fill="#475569">.executableTarget</text>
     </g>
     <g class="target" id="target-decisions-reference" data-target="decisions-reference" data-kind="executableTarget" data-group="executables">
-      <rect x="1020" y="466" width="216" height="56" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" />
-      <text x="1128" y="490" text-anchor="middle" font-size="14" font-weight="600" fill="#0f172a">decisions-reference</text>
-      <text x="1128" y="508" text-anchor="middle" font-size="11" fill="#475569">.executableTarget</text>
+      <rect x="1156" y="466" width="216" height="56" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" />
+      <text x="1264" y="490" text-anchor="middle" font-size="14" font-weight="600" fill="#0f172a">decisions-reference</text>
+      <text x="1264" y="508" text-anchor="middle" font-size="11" fill="#475569">.executableTarget</text>
     </g>
   </g>
   <g id="group-tests" data-group="tests">
-    <rect x="40" y="608" width="1632" height="116" rx="12" fill="#f8fafc" stroke="#475569" stroke-width="1.8" />
+    <rect x="40" y="608" width="1904" height="116" rx="12" fill="#f8fafc" stroke="#475569" stroke-width="1.8" />
     <text x="56" y="632" font-size="13" font-weight="700" fill="#475569">Test Targets</text>
     <g class="target" id="target-BasalRuntimeTests" data-target="BasalRuntimeTests" data-kind="testTarget" data-group="tests">
-      <rect x="612" y="646" width="216" height="56" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="1.6" />
-      <text x="720" y="670" text-anchor="middle" font-size="14" font-weight="600" fill="#0f172a">BasalRuntimeTests</text>
-      <text x="720" y="688" text-anchor="middle" font-size="11" fill="#475569">.testTarget</text>
+      <rect x="748" y="646" width="216" height="56" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="1.6" />
+      <text x="856" y="670" text-anchor="middle" font-size="14" font-weight="600" fill="#0f172a">BasalRuntimeTests</text>
+      <text x="856" y="688" text-anchor="middle" font-size="11" fill="#475569">.testTarget</text>
     </g>
     <g class="target" id="target-DecisionKitTests" data-target="DecisionKitTests" data-kind="testTarget" data-group="tests">
-      <rect x="884" y="646" width="216" height="56" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="1.6" />
-      <text x="992" y="670" text-anchor="middle" font-size="14" font-weight="600" fill="#0f172a">DecisionKitTests</text>
-      <text x="992" y="688" text-anchor="middle" font-size="11" fill="#475569">.testTarget</text>
+      <rect x="1020" y="646" width="216" height="56" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="1.6" />
+      <text x="1128" y="670" text-anchor="middle" font-size="14" font-weight="600" fill="#0f172a">DecisionKitTests</text>
+      <text x="1128" y="688" text-anchor="middle" font-size="11" fill="#475569">.testTarget</text>
     </g>
   </g>
   <g id="edges" fill="none" stroke="#475569" stroke-width="1.6">
-    <path class="edge" data-from="BasalRuntime" data-to="DecisionContract" d="M 140 286 C 140 224, 631 224, 631 162" marker-end="url(#arrow)" />
+    <path class="edge" data-from="BasalRuntime" data-to="DecisionContract" d="M 140 286 C 140 224, 766 224, 766 162" marker-end="url(#arrow)" />
     <path class="edge" data-from="BasalRuntime" data-to="LlamaRuntime" d="M 212 342 C 212 360, 992 360, 992 342" marker-end="url(#arrow)" />
-    <path class="edge" data-from="BasalRuntimeTests" data-to="BasalRuntime" d="M 666 646 C 666 494, 104 494, 104 342" marker-end="url(#arrow)" />
-    <path class="edge" data-from="BasalRuntimeTests" data-to="DecisionContract" d="M 720 646 C 720 404, 651 404, 651 162" marker-end="url(#arrow)" />
-    <path class="edge" data-from="BasalRuntimeTests" data-to="RuntimeExperiments" d="M 774 646 C 774 494, 1464 494, 1464 342" marker-end="url(#arrow)" />
-    <path class="edge" data-from="DecisionKitTests" data-to="BasalRuntime" d="M 914 646 C 914 494, 140 494, 140 342" marker-end="url(#arrow)" />
-    <path class="edge" data-from="DecisionKitTests" data-to="DecisionContract" d="M 945 646 C 945 404, 670 404, 670 162" marker-end="url(#arrow)" />
-    <path class="edge" data-from="DecisionKitTests" data-to="DecisionsCheckSupport" d="M 976 646 C 976 494, 383 494, 383 342" marker-end="url(#arrow)" />
-    <path class="edge" data-from="DecisionKitTests" data-to="ModelAdmission" d="M 1007 646 C 1007 404, 920 404, 920 162" marker-end="url(#arrow)" />
-    <path class="edge" data-from="DecisionKitTests" data-to="ModelPreparation" d="M 1038 646 C 1038 494, 1210 494, 1210 342" marker-end="url(#arrow)" />
-    <path class="edge" data-from="DecisionKitTests" data-to="RuntimeExperiments" d="M 1069 646 C 1069 494, 1500 494, 1500 342" marker-end="url(#arrow)" />
-    <path class="edge" data-from="DecisionsCheckSupport" data-to="DecisionContract" d="M 412 286 C 412 224, 690 224, 690 162" marker-end="url(#arrow)" />
-    <path class="edge" data-from="DecisionsCheckSupport" data-to="ModelAdmission" d="M 484 286 C 484 224, 956 224, 956 162" marker-end="url(#arrow)" />
-    <path class="edge" data-from="ModelAdmission" data-to="DecisionContract" d="M 884 134 L 828 134" marker-end="url(#arrow)" />
+    <path class="edge" data-from="BasalRuntimeTests" data-to="BasalRuntime" d="M 802 646 C 802 494, 104 494, 104 342" marker-end="url(#arrow)" />
+    <path class="edge" data-from="BasalRuntimeTests" data-to="DecisionContract" d="M 856 646 C 856 404, 784 404, 784 162" marker-end="url(#arrow)" />
+    <path class="edge" data-from="BasalRuntimeTests" data-to="RuntimeExperiments" d="M 910 646 C 910 494, 1736 494, 1736 342" marker-end="url(#arrow)" />
+    <path class="edge" data-from="DecisionKitTests" data-to="BasalRuntime" d="M 1047 646 C 1047 494, 140 494, 140 342" marker-end="url(#arrow)" />
+    <path class="edge" data-from="DecisionKitTests" data-to="DecisionContract" d="M 1074 646 C 1074 404, 802 404, 802 162" marker-end="url(#arrow)" />
+    <path class="edge" data-from="DecisionKitTests" data-to="DecisionsCheckSupport" d="M 1101 646 C 1101 494, 383 494, 383 342" marker-end="url(#arrow)" />
+    <path class="edge" data-from="DecisionKitTests" data-to="ModelAdmission" d="M 1128 646 C 1128 404, 1056 404, 1056 162" marker-end="url(#arrow)" />
+    <path class="edge" data-from="DecisionKitTests" data-to="ModelPreparation" d="M 1155 646 C 1155 494, 1210 494, 1210 342" marker-end="url(#arrow)" />
+    <path class="edge" data-from="DecisionKitTests" data-to="QuantBenchmark" d="M 1182 646 C 1182 494, 1482 494, 1482 342" marker-end="url(#arrow)" />
+    <path class="edge" data-from="DecisionKitTests" data-to="RuntimeExperiments" d="M 1209 646 C 1209 494, 1772 494, 1772 342" marker-end="url(#arrow)" />
+    <path class="edge" data-from="DecisionsCheckSupport" data-to="DecisionContract" d="M 412 286 C 412 224, 820 224, 820 162" marker-end="url(#arrow)" />
+    <path class="edge" data-from="DecisionsCheckSupport" data-to="ModelAdmission" d="M 484 286 C 484 224, 1092 224, 1092 162" marker-end="url(#arrow)" />
+    <path class="edge" data-from="ModelAdmission" data-to="DecisionContract" d="M 1020 134 L 964 134" marker-end="url(#arrow)" />
     <path class="edge" data-from="ModelPreparation" data-to="BasalRuntime" d="M 1199 342 C 1199 360, 176 360, 176 342" marker-end="url(#arrow)" />
-    <path class="edge" data-from="ModelPreparation" data-to="DecisionContract" d="M 1242 286 C 1242 224, 729 224, 729 162" marker-end="url(#arrow)" />
+    <path class="edge" data-from="ModelPreparation" data-to="DecisionContract" d="M 1242 286 C 1242 224, 856 224, 856 162" marker-end="url(#arrow)" />
     <path class="edge" data-from="ModelPreparation" data-to="DecisionsCheckSupport" d="M 1285 342 C 1285 360, 426 360, 426 342" marker-end="url(#arrow)" />
-    <path class="edge" data-from="ModelPreparation" data-to="ModelAdmission" d="M 1328 286 C 1328 224, 992 224, 992 162" marker-end="url(#arrow)" />
-    <path class="edge" data-from="RuntimeExperiments" data-to="DecisionContract" d="M 1536 286 C 1536 224, 749 224, 749 162" marker-end="url(#arrow)" />
-    <path class="edge" data-from="bench" data-to="BasalRuntime" d="M 519 466 C 519 404, 212 404, 212 342" marker-end="url(#arrow)" />
-    <path class="edge" data-from="bench" data-to="DecisionContract" d="M 562 466 C 562 314, 769 314, 769 162" marker-end="url(#arrow)" />
-    <path class="edge" data-from="bench" data-to="ModelPreparation" d="M 605 466 C 605 404, 1264 404, 1264 342" marker-end="url(#arrow)" />
-    <path class="edge" data-from="bench" data-to="RuntimeExperiments" d="M 648 466 C 648 404, 1536 404, 1536 342" marker-end="url(#arrow)" />
-    <path class="edge" data-from="decisions" data-to="BasalRuntime" d="M 778 466 C 778 404, 248 404, 248 342" marker-end="url(#arrow)" />
-    <path class="edge" data-from="decisions" data-to="DecisionContract" d="M 809 466 C 809 314, 788 314, 788 162" marker-end="url(#arrow)" />
-    <path class="edge" data-from="decisions" data-to="DecisionsCheckSupport" d="M 840 466 C 840 404, 469 404, 469 342" marker-end="url(#arrow)" />
-    <path class="edge" data-from="decisions" data-to="ModelAdmission" d="M 871 466 C 871 314, 1028 314, 1028 162" marker-end="url(#arrow)" />
-    <path class="edge" data-from="decisions" data-to="ModelPreparation" d="M 902 466 C 902 404, 1318 404, 1318 342" marker-end="url(#arrow)" />
-    <path class="edge" data-from="decisions" data-to="RuntimeExperiments" d="M 933 466 C 933 404, 1572 404, 1572 342" marker-end="url(#arrow)" />
-    <path class="edge" data-from="decisions-reference" data-to="DecisionContract" d="M 1056 466 C 1056 314, 808 314, 808 162" marker-end="url(#arrow)" />
-    <path class="edge" data-from="decisions-reference" data-to="DecisionsCheckSupport" d="M 1092 466 C 1092 404, 512 404, 512 342" marker-end="url(#arrow)" />
-    <path class="edge" data-from="decisions-reference" data-to="LlamaReference" d="M 1128 466 C 1128 404, 720 404, 720 342" marker-end="url(#arrow)" />
-    <path class="edge" data-from="decisions-reference" data-to="ModelAdmission" d="M 1164 466 C 1164 314, 1064 314, 1064 162" marker-end="url(#arrow)" />
-    <path class="edge" data-from="decisions-reference" data-to="RuntimeExperiments" d="M 1200 466 C 1200 404, 1608 404, 1608 342" marker-end="url(#arrow)" />
+    <path class="edge" data-from="ModelPreparation" data-to="ModelAdmission" d="M 1328 286 C 1328 224, 1128 224, 1128 162" marker-end="url(#arrow)" />
+    <path class="edge" data-from="QuantBenchmark" data-to="DecisionContract" d="M 1536 286 C 1536 224, 874 224, 874 162" marker-end="url(#arrow)" />
+    <path class="edge" data-from="RuntimeExperiments" data-to="DecisionContract" d="M 1808 286 C 1808 224, 892 224, 892 162" marker-end="url(#arrow)" />
+    <path class="edge" data-from="bench" data-to="BasalRuntime" d="M 648 466 C 648 404, 212 404, 212 342" marker-end="url(#arrow)" />
+    <path class="edge" data-from="bench" data-to="DecisionContract" d="M 684 466 C 684 314, 910 314, 910 162" marker-end="url(#arrow)" />
+    <path class="edge" data-from="bench" data-to="ModelPreparation" d="M 720 466 C 720 404, 1264 404, 1264 342" marker-end="url(#arrow)" />
+    <path class="edge" data-from="bench" data-to="QuantBenchmark" d="M 756 466 C 756 404, 1536 404, 1536 342" marker-end="url(#arrow)" />
+    <path class="edge" data-from="bench" data-to="RuntimeExperiments" d="M 792 466 C 792 404, 1808 404, 1808 342" marker-end="url(#arrow)" />
+    <path class="edge" data-from="decisions" data-to="BasalRuntime" d="M 911 466 C 911 404, 248 404, 248 342" marker-end="url(#arrow)" />
+    <path class="edge" data-from="decisions" data-to="DecisionContract" d="M 938 466 C 938 314, 928 314, 928 162" marker-end="url(#arrow)" />
+    <path class="edge" data-from="decisions" data-to="DecisionsCheckSupport" d="M 965 466 C 965 404, 469 404, 469 342" marker-end="url(#arrow)" />
+    <path class="edge" data-from="decisions" data-to="ModelAdmission" d="M 992 466 C 992 314, 1164 314, 1164 162" marker-end="url(#arrow)" />
+    <path class="edge" data-from="decisions" data-to="ModelPreparation" d="M 1019 466 C 1019 404, 1318 404, 1318 342" marker-end="url(#arrow)" />
+    <path class="edge" data-from="decisions" data-to="QuantBenchmark" d="M 1046 466 C 1046 404, 1590 404, 1590 342" marker-end="url(#arrow)" />
+    <path class="edge" data-from="decisions" data-to="RuntimeExperiments" d="M 1073 466 C 1073 404, 1844 404, 1844 342" marker-end="url(#arrow)" />
+    <path class="edge" data-from="decisions-reference" data-to="DecisionContract" d="M 1192 466 C 1192 314, 946 314, 946 162" marker-end="url(#arrow)" />
+    <path class="edge" data-from="decisions-reference" data-to="DecisionsCheckSupport" d="M 1228 466 C 1228 404, 512 404, 512 342" marker-end="url(#arrow)" />
+    <path class="edge" data-from="decisions-reference" data-to="LlamaReference" d="M 1264 466 C 1264 404, 720 404, 720 342" marker-end="url(#arrow)" />
+    <path class="edge" data-from="decisions-reference" data-to="ModelAdmission" d="M 1300 466 C 1300 314, 1200 314, 1200 162" marker-end="url(#arrow)" />
+    <path class="edge" data-from="decisions-reference" data-to="RuntimeExperiments" d="M 1336 466 C 1336 404, 1880 404, 1880 342" marker-end="url(#arrow)" />
   </g>
   <text x="40" y="760" font-size="11" fill="#64748b">Legend: Arrow A -&gt; B means target A depends on target B. Pure Core (PURE-01) holds immutable value-only targets.</text>
 </svg>

@@ -110,6 +110,11 @@ let package = Package(
             dependencies: ["DecisionContract"],
             path: "Sources/RuntimeExperiments"
         ),
+        .target(
+            name: "QuantBenchmark",
+            dependencies: ["DecisionContract"],
+            path: "Sources/QuantBenchmark"
+        ),
         .executableTarget(
             name: "decisions",
             dependencies: [
@@ -119,6 +124,7 @@ let package = Package(
                 "BasalRuntime",
                 "ModelPreparation",
                 "RuntimeExperiments",
+                "QuantBenchmark",
             ],
             path: "Sources/decisions"
         ),
@@ -144,6 +150,7 @@ let package = Package(
                 "BasalRuntime",
                 "ModelPreparation",
                 "RuntimeExperiments",
+                "QuantBenchmark",
             ],
             path: "bench/Sources"
         ),
@@ -165,6 +172,7 @@ let package = Package(
                 "BasalRuntime",
                 "ModelPreparation",
                 "RuntimeExperiments",
+                "QuantBenchmark",
             ],
             path: "Tests/DecisionKitTests"
         ),
