@@ -432,6 +432,7 @@ def build_picot_release_spec(
         if (
             not filename
             or not url
+            or isinstance(expected_bytes, bool)
             or not isinstance(expected_bytes, int)
             or expected_bytes <= 0
             or not re.fullmatch(r"[0-9a-f]{64}", sha256)

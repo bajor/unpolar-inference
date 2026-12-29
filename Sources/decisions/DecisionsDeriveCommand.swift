@@ -14,7 +14,7 @@ enum DecisionsDeriveCommand {
         + "[--reference-bin <path>] [--contract-dir <dir>] [--input-json <path>] "
         + "[--n-ctx <int>] [--max-post-tokens <int>] [--max-empty-state-tokens <int>] "
         + "[--max-pl-inflation <float>] [--max-pl-byte-fallback <float>] "
-        + "[--require-registered-base] [--skip-model05]"
+        + "[--require-registered-base]"
 
     static func run(_ args: [String], writeError: (String) -> Void) -> Int32 {
         #if os(macOS)
@@ -46,7 +46,6 @@ enum DecisionsDeriveCommand {
             var maxPLInflation: String?
             var maxPLByteFallback: String?
             var requireRegisteredBase = false
-            var skipModel05 = false
         }
 
         private struct DeriveFailure: Error, CustomStringConvertible {
@@ -54,10 +53,32 @@ enum DecisionsDeriveCommand {
             let description: String
         }
 
-        private struct TrimScriptOutput {
-            let outGGUF: String
-            let sweepTable: String
+        private enum TrimScriptResult {
+            case selected(outGGUF: String, sweepTable: String)
+            case stopped(sweepTable: String, message: String)
         }
+
+        private struct SweepModel05Context {
+            let scriptURL: URL
+            let repoRoot: URL
+            let input: DerivationInput
+            let opts: Options
+            let sweepPath: String
+        }
+
+        private static let stopExitCode: Int32 = 3
+        private static let derivedCleanupNames: [String] = [
+            "pico-t-Q8_0.gguf",
+            "pico-t-tokenizer.json",
+            "tokenizer.json",
+            "pico-t-derivation-record.prequal.json",
+            "CALIBRATION.gguf.json",
+            "CALIBRATION.json",
+            "basal.json",
+            "chat_template.jinja",
+            "config.json",
+            "tokenizer_config.json",
+        ]
 
         private static func runMacOS(_ args: [String], writeError: (String) -> Void) -> Int32 {
             do {
@@ -68,13 +89,20 @@ enum DecisionsDeriveCommand {
                 let input = buildTypedInput(opts)
                 let scriptURL = try resolveTrimScript(explicit: opts.scriptPath)
                 let repoRoot = scriptURL.deletingLastPathComponent().deletingLastPathComponent()
-                let trimOut = try runTrimScript(
+                let trimResult = try runTrimScript(
                     scriptURL: scriptURL,
                     repoRoot: repoRoot,
                     input: input,
+                    opts: opts,
+                    forceQuota: nil
+                )
+                try finalizeDerivedArtifact(
+                    scriptURL: scriptURL,
+                    repoRoot: repoRoot,
+                    input: input,
+                    trimResult: trimResult,
                     opts: opts
                 )
-                try finalizeDerivedArtifact(input: input, trimOut: trimOut, opts: opts)
                 return 0
             } catch let fail as DeriveFailure {
                 writeError(fail.description)
@@ -86,62 +114,112 @@ enum DecisionsDeriveCommand {
         }
 
         private static func finalizeDerivedArtifact(
+            scriptURL: URL,
+            repoRoot: URL,
             input: DerivationInput,
-            trimOut: TrimScriptOutput,
+            trimResult: TrimScriptResult,
             opts: Options
         ) throws {
-            let recordURL = URL(fileURLWithPath: input.outputDirPath)
+            switch trimResult {
+            case .stopped(let sweepPath, let stopMessage):
+                let ctx = SweepModel05Context(
+                    scriptURL: scriptURL, repoRoot: repoRoot,
+                    input: input, opts: opts, sweepPath: sweepPath
+                )
+                _ = try measureSweepModel05(ctx, selectedGGUF: nil, selectedRecord: nil)
+                cleanDerivedOutputs(outDirPath: input.outputDirPath, explicitGGUF: opts.outGGUF)
+                throw DeriveFailure(exitCode: stopExitCode, description: stopMessage)
+
+            case .selected(let outGGUF, let sweepPath):
+                try finalizeSelectedQuota(
+                    ctx: SweepModel05Context(
+                        scriptURL: scriptURL, repoRoot: repoRoot,
+                        input: input, opts: opts, sweepPath: sweepPath
+                    ),
+                    initialGGUF: outGGUF
+                )
+            }
+        }
+
+        private static func finalizeSelectedQuota(
+            ctx: SweepModel05Context,
+            initialGGUF: String
+        ) throws {
+            let recordURL = URL(fileURLWithPath: ctx.input.outputDirPath)
                 .appendingPathComponent("pico-t-derivation-record.prequal.json")
             var record = try loadAndValidateRecord(
                 at: recordURL,
-                contractDir: opts.contractDir,
-                requireRegisteredBase: opts.requireRegisteredBase,
+                contractDir: ctx.opts.contractDir,
+                requireRegisteredBase: ctx.opts.requireRegisteredBase,
                 requireModel05: false
             )
-            var enMaxDiff: String?
-            var plMaxDiff: String?
-            if !opts.skipModel05 {
-                let outcome = try attachModel05AndValidate(
-                    input: input,
-                    trimOut: trimOut,
-                    recordURL: recordURL,
-                    record: &record,
-                    opts: opts
+            let outcomesByTok = try measureSweepModel05(
+                ctx, selectedGGUF: initialGGUF, selectedRecord: record
+            )
+            let selectedTok = record.tokenizerSHA256.rawValue
+            if let outcome = outcomesByTok[selectedTok], outcome.report.exactPiecesPassed {
+                try attachValidatedModel05(
+                    record: &record, recordURL: recordURL, outcome: outcome, opts: ctx.opts
                 )
-                enMaxDiff = outcome.enMaxAbsDiff
-                plMaxDiff = outcome.plMaxAbsDiff
+                emitFinalSummary(
+                    record: record, recordURL: recordURL, sweepPath: ctx.sweepPath,
+                    enMaxDiff: outcome.enMaxAbsDiff, plMaxDiff: outcome.plMaxAbsDiff
+                )
+                return
             }
-            emitFinalSummary(
-                record: record,
-                recordURL: recordURL,
-                sweepPath: trimOut.sweepTable,
-                enMaxDiff: enMaxDiff,
-                plMaxDiff: plMaxDiff
+            if let alt = try pickAlternativePassingQuota(
+                sweepPath: ctx.sweepPath, outcomesByTok: outcomesByTok
+            ) {
+                try reemitAndFinalizeAlternative(
+                    ctx: ctx, quota: alt.quota, outcome: alt.outcome, recordURL: recordURL
+                )
+                return
+            }
+            try markSweepStopped(sweepPath: ctx.sweepPath)
+            cleanDerivedOutputs(
+                outDirPath: ctx.input.outputDirPath, explicitGGUF: ctx.opts.outGGUF
+            )
+            let measured = outcomesByTok[selectedTok]?.report.exactPiecesMaxAbsDiff ?? "unknown"
+            throw DeriveFailure(
+                exitCode: stopExitCode,
+                description:
+                    "STOP (MODEL-05 B3): no passing quota satisfied exact-pieces tolerance "
+                    + "<= 0.01 (selected diff=\(measured)). Full sweep table: \(ctx.sweepPath)"
             )
         }
 
-        private static func attachModel05AndValidate(
-            input: DerivationInput,
-            trimOut: TrimScriptOutput,
-            recordURL: URL,
+        private static func reemitAndFinalizeAlternative(
+            ctx: SweepModel05Context,
+            quota: Int,
+            outcome: DecisionsCheckDerivationRunner.ComparisonOutcome,
+            recordURL: URL
+        ) throws {
+            _ = try runTrimScript(
+                scriptURL: ctx.scriptURL, repoRoot: ctx.repoRoot,
+                input: ctx.input, opts: ctx.opts, forceQuota: quota
+            )
+            var record = try loadAndValidateRecord(
+                at: recordURL,
+                contractDir: ctx.opts.contractDir,
+                requireRegisteredBase: ctx.opts.requireRegisteredBase,
+                requireModel05: false
+            )
+            try attachValidatedModel05(
+                record: &record, recordURL: recordURL, outcome: outcome, opts: ctx.opts
+            )
+            try updateSweepSelection(sweepPath: ctx.sweepPath, selectedQuota: quota)
+            emitFinalSummary(
+                record: record, recordURL: recordURL, sweepPath: ctx.sweepPath,
+                enMaxDiff: outcome.enMaxAbsDiff, plMaxDiff: outcome.plMaxAbsDiff
+            )
+        }
+
+        private static func attachValidatedModel05(
             record: inout DerivationRecord,
+            recordURL: URL,
+            outcome: DecisionsCheckDerivationRunner.ComparisonOutcome,
             opts: Options
-        ) throws -> DecisionsCheckDerivationRunner.ComparisonOutcome {
-            let ggufURL = URL(fileURLWithPath: trimOut.outGGUF)
-            let outcome: DecisionsCheckDerivationRunner.ComparisonOutcome
-            do {
-                outcome = try runDerivationModel05(
-                    parentGGUF: input.sourceGGUFPath,
-                    derivedGGUF: trimOut.outGGUF,
-                    derivedDir: URL(fileURLWithPath: input.outputDirPath),
-                    record: record,
-                    opts: opts
-                )
-            } catch {
-                try? FileManager.default.removeItem(at: ggufURL)
-                try? FileManager.default.removeItem(at: recordURL)
-                throw error
-            }
+        ) throws {
             guard case .object(var entries) = record.canonicalJSON() else {
                 throw DeriveFailure(exitCode: 1, description: "invalid canonical record JSON")
             }
@@ -154,12 +232,16 @@ enum DecisionsDeriveCommand {
                 requireRegisteredBase: opts.requireRegisteredBase,
                 requireModel05: true
             )
-            try annotateSweepTableWithModel05(
-                sweepPath: trimOut.sweepTable,
-                selectedRecord: record,
-                report: outcome.report
-            )
-            return outcome
+        }
+
+        private static func cleanDerivedOutputs(outDirPath: String, explicitGGUF: String?) {
+            let outDir = URL(fileURLWithPath: outDirPath)
+            for name in derivedCleanupNames {
+                try? FileManager.default.removeItem(at: outDir.appendingPathComponent(name))
+            }
+            if let explicitGGUF {
+                try? FileManager.default.removeItem(at: URL(fileURLWithPath: explicitGGUF))
+            }
         }
 
         private static func parseOptions(_ args: [String]) throws -> Options {
@@ -168,11 +250,6 @@ enum DecisionsDeriveCommand {
             while idx < args.count {
                 let flag = args[idx]
                 try rejectForbiddenFlag(flag)
-                if flag == "--skip-model05" {
-                    opts.skipModel05 = true
-                    idx += 1
-                    continue
-                }
                 if flag == "--require-registered-base" {
                     opts.requireRegisteredBase = true
                     idx += 1
@@ -311,8 +388,9 @@ enum DecisionsDeriveCommand {
             scriptURL: URL,
             repoRoot: URL,
             input: DerivationInput,
-            opts: Options
-        ) throws -> TrimScriptOutput {
+            opts: Options,
+            forceQuota: Int?
+        ) throws -> TrimScriptResult {
             let selfBin = URL(fileURLWithPath: CommandLine.arguments[0])
                 .resolvingSymlinksInPath()
                 .standardizedFileURL.path
@@ -327,11 +405,24 @@ enum DecisionsDeriveCommand {
                 "--decisions-bin", selfBin,
                 "--repo-root", repoRoot.path,
             ]
+            if let forceQuota {
+                pyArgs.append(contentsOf: ["--force-quota", String(forceQuota)])
+            }
             appendOptionalScriptArgs(opts, to: &pyArgs)
             let proc = try DecisionsCheckRuntimeRunner.spawnProcess(
                 executable: "/usr/bin/env",
                 arguments: ["python3"] + pyArgs
             )
+            let sweepPath = URL(fileURLWithPath: input.outputDirPath)
+                .appendingPathComponent("pico-t-sweep-table.json").path
+            let hasSweepFile = FileManager.default.fileExists(atPath: sweepPath)
+            if proc.status == stopExitCode && forceQuota == nil && hasSweepFile {
+                let msg = proc.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+                return .stopped(
+                    sweepTable: sweepPath,
+                    message: msg.isEmpty ? "STOP: no quota passed 33.7 gates" : msg
+                )
+            }
             guard proc.status == 0 else {
                 let msg = proc.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
                 throw DeriveFailure(
@@ -347,7 +438,7 @@ enum DecisionsDeriveCommand {
                 throw DeriveFailure(
                     exitCode: 1, description: "invalid JSON output from trim_vocab.py")
             }
-            return TrimScriptOutput(outGGUF: outGGUF, sweepTable: sweepTable)
+            return .selected(outGGUF: outGGUF, sweepTable: sweepTable)
         }
 
         private static func appendOptionalScriptArgs(_ opts: Options, to args: inout [String]) {
@@ -429,22 +520,105 @@ enum DecisionsDeriveCommand {
                     renderer: renderer,
                     referenceBin: refExec,
                     settings: settings
-                )
+                ),
+                throwOnExactPiecesFailure: false
             )
         }
 
-        private static func annotateSweepTableWithModel05(
-            sweepPath: String,
-            selectedRecord: DerivationRecord,
-            report: DerivationModel05Report
-        ) throws {
-            let url = URL(fileURLWithPath: sweepPath)
+        private struct AlternativeQuota {
+            let quota: Int
+            let outcome: DecisionsCheckDerivationRunner.ComparisonOutcome
+        }
+
+        private static func measureSweepModel05(
+            _ ctx: SweepModel05Context,
+            selectedGGUF: String?,
+            selectedRecord: DerivationRecord?
+        ) throws -> [String: DecisionsCheckDerivationRunner.ComparisonOutcome] {
+            let url = URL(fileURLWithPath: ctx.sweepPath)
             guard
                 var root = try JSONSerialization.jsonObject(with: Data(contentsOf: url))
                     as? [String: Any],
                 var rows = root["rows"] as? [[String: Any]]
-            else { return }
-            let m05Dict: [String: Any] = [
+            else { return [:] }
+
+            var outcomesByTok: [String: DecisionsCheckDerivationRunner.ComparisonOutcome] = [:]
+            for idx in rows.indices {
+                guard (rows[idx]["fits_target"] as? Bool) == true,
+                    let tokSHA = rows[idx]["tokenizer_sha256"] as? String,
+                    let quota = StrictJSON.int(rows[idx]["polish_quota"])
+                else { continue }
+                if outcomesByTok[tokSHA] == nil {
+                    outcomesByTok[tokSHA] = try measureCandidateModel05(
+                        ctx: ctx, quota: quota, tokSHA: tokSHA,
+                        selectedGGUF: selectedGGUF, selectedRecord: selectedRecord
+                    )
+                }
+                if let outcome = outcomesByTok[tokSHA] {
+                    rows[idx]["model_05"] = formatSweepModel05(outcome.report)
+                }
+            }
+            root["rows"] = rows
+            try writeSweepTable(root, to: url)
+            return outcomesByTok
+        }
+
+        private static func measureCandidateModel05(
+            ctx: SweepModel05Context,
+            quota: Int,
+            tokSHA: String,
+            selectedGGUF: String?,
+            selectedRecord: DerivationRecord?
+        ) throws -> DecisionsCheckDerivationRunner.ComparisonOutcome {
+            if let selectedGGUF, let selectedRecord {
+                if selectedRecord.tokenizerSHA256.rawValue == tokSHA {
+                    return try runDerivationModel05(
+                        parentGGUF: ctx.input.sourceGGUFPath,
+                        derivedGGUF: selectedGGUF,
+                        derivedDir: URL(fileURLWithPath: ctx.input.outputDirPath),
+                        record: selectedRecord,
+                        opts: ctx.opts
+                    )
+                }
+            }
+            let scratchDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent(
+                    "decisions-derive-sweep-\(UUID().uuidString)", isDirectory: true
+                )
+            try FileManager.default.createDirectory(
+                at: scratchDir, withIntermediateDirectories: true
+            )
+            defer { try? FileManager.default.removeItem(at: scratchDir) }
+            var scratchOpts = ctx.opts
+            scratchOpts.outDir = scratchDir.path
+            scratchOpts.outGGUF = nil
+            let scratchInput = buildTypedInput(scratchOpts)
+            guard
+                case .selected(let candGGUF, _) = try runTrimScript(
+                    scriptURL: ctx.scriptURL, repoRoot: ctx.repoRoot,
+                    input: scratchInput, opts: scratchOpts, forceQuota: quota
+                )
+            else {
+                throw DeriveFailure(
+                    exitCode: 1, description: "failed to emit candidate for quota \(quota)")
+            }
+            let candRecord = try loadAndValidateRecord(
+                at: scratchDir.appendingPathComponent("pico-t-derivation-record.prequal.json"),
+                contractDir: ctx.opts.contractDir,
+                requireRegisteredBase: false,
+                requireModel05: false
+            )
+            return try runDerivationModel05(
+                parentGGUF: ctx.input.sourceGGUFPath,
+                derivedGGUF: candGGUF,
+                derivedDir: scratchDir,
+                record: candRecord,
+                opts: scratchOpts
+            )
+        }
+
+        private static func formatSweepModel05(_ report: DerivationModel05Report) -> [String: Any] {
+            [
                 "exact_pieces_max_abs_diff": report.exactPiecesMaxAbsDiff,
                 "exact_pieces_passed": report.exactPiecesPassed,
                 "corpus_divergence_max_abs_diff": report.corpusDivergenceMaxAbsDiff,
@@ -453,21 +627,63 @@ enum DecisionsDeriveCommand {
                 "corpus_divergence_pl_max_abs_diff": report.corpusDivergencePlMaxAbsDiff,
                 "corpus_divergence_status": report.corpusDivergenceStatus.rawValue,
             ]
+        }
+
+        private static func pickAlternativePassingQuota(
+            sweepPath: String,
+            outcomesByTok: [String: DecisionsCheckDerivationRunner.ComparisonOutcome]
+        ) throws -> AlternativeQuota? {
+            let url = URL(fileURLWithPath: sweepPath)
+            guard
+                let root = try JSONSerialization.jsonObject(with: Data(contentsOf: url))
+                    as? [String: Any],
+                let rows = root["rows"] as? [[String: Any]]
+            else { return nil }
+            for row in rows {
+                guard (row["passed"] as? Bool) == true,
+                    let quota = StrictJSON.int(row["polish_quota"]),
+                    let tokSHA = row["tokenizer_sha256"] as? String,
+                    let outcome = outcomesByTok[tokSHA],
+                    outcome.report.exactPiecesPassed
+                else { continue }
+                return AlternativeQuota(quota: quota, outcome: outcome)
+            }
+            return nil
+        }
+
+        private static func updateSweepSelection(sweepPath: String, selectedQuota: Int) throws {
+            let url = URL(fileURLWithPath: sweepPath)
+            guard
+                var root = try JSONSerialization.jsonObject(with: Data(contentsOf: url))
+                    as? [String: Any],
+                var rows = root["rows"] as? [[String: Any]]
+            else { return }
             for idx in rows.indices {
-                let sameSelection =
-                    StrictJSON.int(rows[idx]["kept_tokens"]) == selectedRecord.keptTokens
-                    && StrictJSON.int(rows[idx]["kept_merges"]) == selectedRecord.keptMerges
-                    && StrictJSON.int(rows[idx]["cutoff_merge_rank"])
-                        == selectedRecord.cutoffMergeRank
-                if (rows[idx]["selected"] as? Bool) == true || sameSelection {
-                    rows[idx]["model_05"] = m05Dict
-                }
+                rows[idx]["selected"] = StrictJSON.int(rows[idx]["polish_quota"]) == selectedQuota
             }
             root["rows"] = rows
-            let updated = try JSONSerialization.data(
+            root["selected_polish_quota"] = selectedQuota
+            try writeSweepTable(root, to: url)
+        }
+
+        private static func markSweepStopped(sweepPath: String) throws {
+            let url = URL(fileURLWithPath: sweepPath)
+            guard
+                var root = try JSONSerialization.jsonObject(with: Data(contentsOf: url))
+                    as? [String: Any],
+                var rows = root["rows"] as? [[String: Any]]
+            else { return }
+            for idx in rows.indices { rows[idx]["selected"] = false }
+            root["rows"] = rows
+            root["selected_polish_quota"] = NSNull()
+            try writeSweepTable(root, to: url)
+        }
+
+        private static func writeSweepTable(_ root: [String: Any], to url: URL) throws {
+            let data = try JSONSerialization.data(
                 withJSONObject: root, options: [.prettyPrinted, .sortedKeys]
             )
-            try updated.write(to: url, options: .atomic)
+            try data.write(to: url, options: .atomic)
         }
 
         private static func emitFinalSummary(

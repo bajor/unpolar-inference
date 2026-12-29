@@ -72,7 +72,6 @@ import Testing
                     "derive", "--source", parentGGUF.path, "--reference-dir", parentDir.path,
                     "--out-dir", outDir.path, "--target-tokens", "655", "--pl-quota-sweep", "10,25",
                     "--n-ctx", "16", "--max-post-tokens", "8", "--max-empty-state-tokens", "8",
-                    "--skip-model05",
                 ],
                 in: RepositoryFixture.repoRoot
             )
@@ -86,11 +85,25 @@ import Testing
             let rows = try #require(sweepObj["rows"] as? [[String: Any]])
             #expect(rows.count == 2)
             #expect(rows.allSatisfy { ($0["passed"] as? Bool) == false })
-            #expect(
-                !FileManager.default.fileExists(
-                    atPath: outDir.appendingPathComponent("pico-t-Q8_0.gguf").path
+            for row in rows {
+                #expect((row["tokenizer_sha256"] as? String)?.count == 64)
+                let m05 = try #require(row["model_05"] as? [String: Any])
+                #expect(m05["exact_pieces_max_abs_diff"] is String)
+                #expect(
+                    m05["corpus_divergence_status"] as? String
+                        == CorpusDivergenceReportStatus.reportedForOwnerDecision.rawValue
                 )
-            )
+            }
+            for forbidden in [
+                "pico-t-Q8_0.gguf", "pico-t-tokenizer.json", "tokenizer.json",
+                "pico-t-derivation-record.prequal.json",
+            ] {
+                #expect(
+                    !FileManager.default.fileExists(
+                        atPath: outDir.appendingPathComponent(forbidden).path
+                    )
+                )
+            }
         }
 
         @Test(
@@ -214,6 +227,9 @@ import Testing
             tempRoot: URL
         ) throws {
             let rec1URL = outDir.appendingPathComponent("pico-t-derivation-record.prequal.json")
+            let contractCopy = try makeContractDirRegisteringBase(
+                parentGGUF: parentGGUF, parentSHA: rec1.parentBaseSHA256, under: tempRoot
+            )
             let releaseDir = tempRoot.appendingPathComponent("derived-release", isDirectory: true)
             let manifestURL = try writeDerivedReleaseManifest(
                 derivedDir: outDir, record: rec1, into: releaseDir
@@ -222,8 +238,7 @@ import Testing
                 decisionsBin,
                 arguments: [
                     "check", "--manifest", manifestURL.path,
-                    "--contract-dir",
-                    RepositoryFixture.repoRoot.appendingPathComponent("contract").path,
+                    "--contract-dir", contractCopy.path,
                     "--derivation-record", rec1URL.path,
                     "--parent-model", parentGGUF.path,
                 ],
@@ -246,6 +261,93 @@ import Testing
             let corpus = try #require(m05["corpus_divergence"] as? [String: Any])
             let expectedStatus = CorpusDivergenceReportStatus.reportedForOwnerDecision.rawValue
             #expect(corpus["status"] as? String == expectedStatus)
+
+            try assertTupleBindingRefusals(
+                TupleBindingRequest(
+                    decisionsBin: decisionsBin,
+                    manifestURL: manifestURL,
+                    contractDir: contractCopy,
+                    rec1URL: rec1URL,
+                    rec1: rec1,
+                    parentGGUF: parentGGUF,
+                    derivedGGUF: outDir.appendingPathComponent("pico-t-Q8_0.gguf"),
+                    tempRoot: tempRoot
+                )
+            )
+        }
+
+        private struct TupleBindingRequest {
+            let decisionsBin: String
+            let manifestURL: URL
+            let contractDir: URL
+            let rec1URL: URL
+            let rec1: DerivationRecord
+            let parentGGUF: URL
+            let derivedGGUF: URL
+            let tempRoot: URL
+        }
+
+        private func assertTupleBindingRefusals(_ req: TupleBindingRequest) throws {
+            let badParentRun = try RepositoryFixture.run(
+                req.decisionsBin,
+                arguments: [
+                    "check", "--manifest", req.manifestURL.path,
+                    "--contract-dir", req.contractDir.path,
+                    "--derivation-record", req.rec1URL.path,
+                    "--parent-model", req.derivedGGUF.path,
+                ],
+                in: RepositoryFixture.repoRoot
+            )
+            #expect(badParentRun.status != 0 && badParentRun.combinedOutput.contains("MODEL-04"))
+
+            let wrongRecURL = req.tempRoot.appendingPathComponent("wrong-record.json")
+            try mutateJSON(req.rec1URL) { $0["kept_merges"] = req.rec1.keptMerges - 1 }.write(
+                to: wrongRecURL
+            )
+            let badRecRun = try RepositoryFixture.run(
+                req.decisionsBin,
+                arguments: [
+                    "check", "--manifest", req.manifestURL.path,
+                    "--contract-dir", req.contractDir.path,
+                    "--derivation-record", wrongRecURL.path,
+                    "--parent-model", req.parentGGUF.path,
+                ],
+                in: RepositoryFixture.repoRoot
+            )
+            #expect(badRecRun.status != 0 && badRecRun.combinedOutput.contains("MODEL-04"))
+        }
+
+        private func makeContractDirRegisteringBase(
+            parentGGUF: URL,
+            parentSHA: SHA256Digest,
+            under tempRoot: URL
+        ) throws -> URL {
+            let srcContract = RepositoryFixture.repoRoot.appendingPathComponent("contract")
+            let dstContract = tempRoot.appendingPathComponent("contract-copy", isDirectory: true)
+            try FileManager.default.copyItem(at: srcContract, to: dstContract)
+            let regURL = dstContract.appendingPathComponent("basal-register.json")
+            var regObj = try parseJSONObject(try Data(contentsOf: regURL))
+            var entries = (regObj["entries"] as? [[String: Any]]) ?? []
+            let parentBytes = try Data(contentsOf: parentGGUF).count
+            entries.append([
+                "id": "synthetic-parent-fixture",
+                "source": "https://example.invalid/synthetic-parent",
+                "revision": "0000000000000000000000000000000000000000",
+                "filename": parentGGUF.lastPathComponent,
+                "sha256": parentSHA.rawValue,
+                "bytes": parentBytes,
+                "architecture": "qwen35",
+                "prompt_format": 2,
+                "option_codes": 255,
+                "license": "Apache-2.0",
+                "allowed_profiles": ["macos-decision", "ios-decision"],
+            ])
+            regObj["entries"] = entries
+            let regData = try JSONSerialization.data(
+                withJSONObject: regObj, options: [.prettyPrinted, .sortedKeys]
+            )
+            try regData.write(to: regURL, options: .atomic)
+            return dstContract
         }
 
         private func assertSeededDeviationsFail(
@@ -394,7 +496,7 @@ import Testing
             record: DerivationRecord
         ) -> ProfileArtifactManifest {
             let spec = ProfileContractSpec.defaultR1Spec(for: .iosDecision)
-            let baseSHA = BasalBaseRegister.defaultR1.entries[0].sha256
+            let baseSHA = record.parentBaseSHA256
             let derivedFrom = PureSHA256.hashUTF8("mac-parent-prequal")
             func makeProfile(_ tupleSHA: SHA256Digest) -> ProfileArtifactManifest {
                 ProfileArtifactManifest(
@@ -511,6 +613,8 @@ import Testing
                     exactPiecesPromptCount: 6,
                     corpusDivergenceMaxAbsDiff: "0.1842000",
                     corpusDivergenceMeanAbsDiff: "0.0412000",
+                    corpusDivergenceEnMaxAbsDiff: "0.1100000",
+                    corpusDivergencePlMaxAbsDiff: "0.1842000",
                     corpusDivergencePromptCount: 6
                 )
             )
