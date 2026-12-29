@@ -104,7 +104,6 @@ class GGUFFile:
     """Parsed GGUF v3 header metadata and tensor table."""
 
     path: Path
-    version: int
     alignment: int
     data_offset: int
     kv_entries: tuple[GGUFKVEntry, ...]
@@ -229,7 +228,6 @@ def read_gguf(path: Path) -> GGUFFile:
 
     return GGUFFile(
         path=path,
-        version=version,
         alignment=alignment,
         data_offset=data_offset,
         kv_entries=tuple(kv_entries),

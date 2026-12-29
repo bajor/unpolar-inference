@@ -10,7 +10,6 @@
     ///    strictly as `reported_for_owner_decision` and never labeled within tolerance.
     enum ReferenceDerivationCompare {
         struct PromptCase {
-            let id: String
             let lang: String
             let fullPrompt: String
             let optionCount: Int
@@ -29,7 +28,6 @@
         }
 
         private struct DerivedEvalSnapshot {
-            let caseTokens: [[Int32]]
             let casePieces: [[String]]
             let probs: [[Float]]
         }
@@ -140,7 +138,6 @@
                     nBatch: input.nBatch,
                     nCtx: input.nCtx
                 )
-                var allTokens: [[Int32]] = []
                 var allPieces: [[String]] = []
                 var allProbs: [[Float]] = []
                 for item in input.cases {
@@ -149,13 +146,10 @@
                     )
                     let pieces = try extractPieces(vocab: vocab, tokens: tokens)
                     let probs = try decodeAndReadProbs(evalCtx, tokens: tokens, item: item)
-                    allTokens.append(tokens)
                     allPieces.append(pieces)
                     allProbs.append(probs)
                 }
-                return DerivedEvalSnapshot(
-                    caseTokens: allTokens, casePieces: allPieces, probs: allProbs
-                )
+                return DerivedEvalSnapshot(casePieces: allPieces, probs: allProbs)
             }
         }
 
@@ -452,8 +446,7 @@
             }
             var parsed: [PromptCase] = []
             for row in rawCases {
-                guard let id = row["id"] as? String,
-                    let lang = row["lang"] as? String,
+                guard let lang = row["lang"] as? String,
                     let prompt = row["full_prompt"] as? String,
                     let optCount = StrictJSON.int(row["option_count"]),
                     let tempNum = row["temperature"] as? NSNumber
@@ -463,7 +456,6 @@
                 }
                 parsed.append(
                     PromptCase(
-                        id: id,
                         lang: lang,
                         fullPrompt: prompt,
                         optionCount: optCount,

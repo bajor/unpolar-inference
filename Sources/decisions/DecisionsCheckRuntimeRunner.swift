@@ -87,7 +87,7 @@ enum DecisionsCheckRuntimeRunner {
             let peakBytes: UInt64
         }
 
-        private struct ProcessOutput {
+        struct ProcessOutput {
             let status: Int32
             let stdout: String
             let stderr: String
@@ -153,7 +153,7 @@ enum DecisionsCheckRuntimeRunner {
             )
         }
 
-        private static func resolveReferenceBinary(explicit: String?) throws -> String {
+        static func resolveReferenceBinary(explicit: String?) throws -> String {
             if let explicit {
                 guard FileManager.default.isExecutableFile(atPath: explicit) else {
                     throw CheckError(
@@ -501,7 +501,7 @@ enum DecisionsCheckRuntimeRunner {
             return try parseReferenceOutput(output.stdout)
         }
 
-        private static func spawnProcess(
+        static func spawnProcess(
             executable: String,
             arguments: [String]
         ) throws -> ProcessOutput {

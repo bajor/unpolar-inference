@@ -252,37 +252,14 @@ def _download_and_verify(dest: Path, item: PinnedModelFile) -> None:
         raise
 
 
-def fetch_pinned_model(
-    repo_root: Path,
+def _fetch_spec_files(
+    selected_files: tuple[PinnedModelFile, ...],
     dest_dir: Path,
-    model_id: str = STOCK_PICO_SPEC.model_id,
+    *,
     source_dirs: list[Path] | None = None,
     verify_only: bool = False,
     offline: bool = False,
-    gguf_only: bool = False,
-) -> tuple[int, dict[str, Any]]:
-    """Fetch or verify a digest-pinned stock model directory outside the git repository."""
-    spec = PINNED_MODELS.get(model_id)
-    if spec is None:
-        return 2, {"error": f"Unknown model id '{model_id}'. Supported: {sorted(PINNED_MODELS)}"}
-
-    if _is_inside_directory(dest_dir, repo_root):
-        return 1, {
-            "error": (
-                f"HYG-01: refusing to write model files inside repository root '{repo_root}'. "
-                f"Choose an external path (for example under apple-dev storage)."
-            )
-        }
-
-    reg_errors = verify_register_alignment(repo_root=repo_root, spec=spec)
-    if reg_errors:
-        return 1, {"error": "; ".join(reg_errors)}
-
-    selected_files = (
-        tuple(f for f in spec.files if f.filename == spec.gguf_filename)
-        if gguf_only
-        else spec.files
-    )
+) -> tuple[list[dict[str, Any]], list[str]]:
     resolved_sources = [d.resolve() for d in (source_dirs or []) if d.is_dir()]
     results: list[dict[str, Any]] = []
     errors: list[str] = []
@@ -346,6 +323,48 @@ def fetch_pinned_model(
             )
         except (urllib.error.URLError, OSError, ValueError) as exc:
             errors.append(f"download failed for '{item.filename}': {exc}")
+
+    return results, errors
+
+
+def fetch_pinned_model(
+    repo_root: Path,
+    dest_dir: Path,
+    model_id: str = STOCK_PICO_SPEC.model_id,
+    source_dirs: list[Path] | None = None,
+    verify_only: bool = False,
+    offline: bool = False,
+    gguf_only: bool = False,
+) -> tuple[int, dict[str, Any]]:
+    """Fetch or verify a digest-pinned stock model directory outside the git repository."""
+    spec = PINNED_MODELS.get(model_id)
+    if spec is None:
+        return 2, {"error": f"Unknown model id '{model_id}'. Supported: {sorted(PINNED_MODELS)}"}
+
+    if _is_inside_directory(dest_dir, repo_root):
+        return 1, {
+            "error": (
+                f"HYG-01: refusing to write model files inside repository root '{repo_root}'. "
+                f"Choose an external path (for example under apple-dev storage)."
+            )
+        }
+
+    reg_errors = verify_register_alignment(repo_root=repo_root, spec=spec)
+    if reg_errors:
+        return 1, {"error": "; ".join(reg_errors)}
+
+    selected_files = (
+        tuple(f for f in spec.files if f.filename == spec.gguf_filename)
+        if gguf_only
+        else spec.files
+    )
+    results, errors = _fetch_spec_files(
+        selected_files,
+        dest_dir,
+        source_dirs=source_dirs,
+        verify_only=verify_only,
+        offline=offline,
+    )
 
     summary = {
         "model_id": spec.model_id,
@@ -444,7 +463,6 @@ def build_picot_release_spec(
     if gguf_filename is None:
         errors.append("fetch-model: pico-t release manifest missing a '.gguf' asset")
 
-    metadata_base_urls = raw.get("stock_metadata_urls") if allow_local_test_urls else None
     stock_metadata_overrides = raw.get("stock_metadata_files") if allow_local_test_urls else None
     if isinstance(stock_metadata_overrides, list):
         for entry in stock_metadata_overrides:
@@ -462,22 +480,7 @@ def build_picot_release_spec(
         for stock_item in STOCK_PICO_SPEC.files:
             if stock_item.filename in (STOCK_PICO_SPEC.gguf_filename, "tokenizer.json"):
                 continue
-            override_url = (
-                str(metadata_base_urls[stock_item.filename])
-                if isinstance(metadata_base_urls, dict) and stock_item.filename in metadata_base_urls
-                else None
-            )
-            pinned_files.append(
-                PinnedModelFile(
-                    filename=stock_item.filename,
-                    repo_id=stock_item.repo_id,
-                    revision=stock_item.revision,
-                    expected_bytes=stock_item.expected_bytes,
-                    sha256=stock_item.sha256,
-                    aliases=stock_item.aliases,
-                    url=override_url,
-                )
-            )
+            pinned_files.append(stock_item)
 
     if errors:
         return None, errors
@@ -516,73 +519,18 @@ def fetch_picot_release(
     if spec_errors or spec is None:
         return 1, {"error": "; ".join(spec_errors)}
 
-    resolved_sources = [d.resolve() for d in (source_dirs or []) if d.is_dir()]
-    results: list[dict[str, Any]] = []
-    errors: list[str] = []
-
-    for item in spec.files:
-        target = dest_dir / item.filename
-        if _matches_spec(target, item):
-            results.append(
-                {
-                    "filename": item.filename,
-                    "status": "verified_existing",
-                    "bytes": item.expected_bytes,
-                    "sha256": item.sha256,
-                }
-            )
-            continue
-
-        if verify_only:
-            if not target.is_file():
-                errors.append(f"missing: {item.filename}")
-            else:
-                actual_bytes, actual_sha = sha256_file(target)
-                errors.append(
-                    f"mismatch: {item.filename} (expected {item.expected_bytes} B / {item.sha256}, "
-                    f"got {actual_bytes} B / {actual_sha})"
-                )
-            continue
-
-        cached = _find_cached_candidate(item, resolved_sources)
-        if cached is not None:
-            try:
-                _copy_and_verify(source=cached, dest=target, item=item)
-                results.append(
-                    {
-                        "filename": item.filename,
-                        "status": "copied_local_cache",
-                        "bytes": item.expected_bytes,
-                        "sha256": item.sha256,
-                    }
-                )
-                continue
-            except ValueError as exc:
-                errors.append(str(exc))
-                continue
-
-        if offline:
-            errors.append(f"offline: '{item.filename}' not present in destination or --source-dir")
-            continue
-
-        try:
-            _download_and_verify(dest=target, item=item)
-            results.append(
-                {
-                    "filename": item.filename,
-                    "status": "downloaded",
-                    "bytes": item.expected_bytes,
-                    "sha256": item.sha256,
-                }
-            )
-        except (urllib.error.URLError, OSError, ValueError) as exc:
-            errors.append(f"download failed for '{item.filename}': {exc}")
-
+    results, errors = _fetch_spec_files(
+        spec.files,
+        dest_dir,
+        source_dirs=source_dirs,
+        verify_only=verify_only,
+        offline=offline,
+    )
     summary = {
         "model_id": spec.model_id,
         "gguf_filename": spec.gguf_filename,
-        "base_repo": f"{BASE_MODEL_REPO}@{BASE_MODEL_REVISION}",
-        "gguf_repo": f"{GGUF_MODEL_REPO}@{GGUF_MODEL_REVISION}",
+        "picot_release_repo": "github.com/bajor/unpolar-inference",
+        "stock_metadata_repo": f"{BASE_MODEL_REPO}@{BASE_MODEL_REVISION}",
         "file_count": len(spec.files),
         "verified_count": len(results),
         "files": results,

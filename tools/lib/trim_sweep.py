@@ -214,6 +214,27 @@ def build_337_eval_texts() -> dict[str, Any]:
     }
 
 
+def _rejected_sweep_row(
+    quota: int,
+    *,
+    fits_target: bool,
+    sel: Any | None = None,
+) -> dict[str, Any]:
+    return {
+        "polish_quota": quota,
+        "fits_target": fits_target,
+        "kept_tokens": len(sel.kept_ids) if sel is not None else 0,
+        "kept_merges": len(sel.new_merges) if sel is not None else 0,
+        "cutoff_merge_rank": sel.cutoff_merge_rank if sel is not None else 0,
+        "polish_diacritic_tokens_kept": sel.polish_diacritic_tokens_kept if sel is not None else 0,
+        "ascii_tokens_kept": sel.ascii_tokens_kept if sel is not None else 0,
+        "fits_337": False,
+        "option_codes_single_token": False,
+        "passed": False,
+        "selected": False,
+    }
+
+
 def evaluate_quota_sweep(
     *,
     select_fn: Callable[[int], Any],
@@ -249,21 +270,7 @@ def evaluate_quota_sweep(
         for quota in quotas:
             sel = select_fn(quota)
             if not sel.fits_target:
-                sweep_rows.append(
-                    {
-                        "polish_quota": quota,
-                        "fits_target": False,
-                        "kept_tokens": 0,
-                        "kept_merges": 0,
-                        "cutoff_merge_rank": 0,
-                        "polish_diacritic_tokens_kept": 0,
-                        "ascii_tokens_kept": 0,
-                        "fits_337": False,
-                        "option_codes_single_token": False,
-                        "passed": False,
-                        "selected": False,
-                    }
-                )
+                sweep_rows.append(_rejected_sweep_row(quota, fits_target=False))
                 continue
 
             cand_tok_obj = build_tok_fn(sel)
@@ -275,21 +282,7 @@ def evaluate_quota_sweep(
                 cand_tok_path, cand_tok_obj, ordered_texts, decisions_bin
             )
             if not cand_batch:
-                sweep_rows.append(
-                    {
-                        "polish_quota": quota,
-                        "fits_target": True,
-                        "kept_tokens": len(sel.kept_ids),
-                        "kept_merges": len(sel.new_merges),
-                        "cutoff_merge_rank": sel.cutoff_merge_rank,
-                        "polish_diacritic_tokens_kept": sel.polish_diacritic_tokens_kept,
-                        "ascii_tokens_kept": sel.ascii_tokens_kept,
-                        "fits_337": False,
-                        "option_codes_single_token": False,
-                        "passed": False,
-                        "selected": False,
-                    }
-                )
+                sweep_rows.append(_rejected_sweep_row(quota, fits_target=True, sel=sel))
                 continue
 
             pl_full_n, en_full_n, pl_empty_n, en_empty_n = (len(cand_batch[i]) for i in range(4))
