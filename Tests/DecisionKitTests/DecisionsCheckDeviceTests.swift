@@ -414,7 +414,11 @@ import Testing
             for name in fileNames {
                 let src = picoDir.appendingPathComponent(name)
                 let dst = macDir.appendingPathComponent(name)
-                try FileManager.default.linkItem(at: src, to: dst)
+                do {
+                    try FileManager.default.linkItem(at: src, to: dst)
+                } catch {
+                    try FileManager.default.copyItem(at: src, to: dst)
+                }
                 let snap = try streamHash(url: dst)
                 blobs.append(BlobEntry(path: "macos/\(name)", bytes: snap.bytes, sha256: snap.sha))
             }
@@ -432,8 +436,7 @@ import Testing
                 prefix: "macos",
                 blobs: blobs,
                 modelName: "basal-omni-pico-Q8_0.gguf",
-                calibrationName: "CALIBRATION.gguf.json",
-                loadIncrement: 323_624_632
+                calibrationName: "CALIBRATION.gguf.json"
             )
             let manifestURL = releaseDir.appendingPathComponent("release.json")
             try writeManifestJSON(profile: profile, blobs: blobs, to: manifestURL)

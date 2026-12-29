@@ -45,6 +45,14 @@ class BundledManifestGeneratorTests(unittest.TestCase):
         register["entries"][0]["bytes"] = len(mac_gguf)
         register_path.write_text(json.dumps(register, indent=2), encoding="utf-8")
 
+        profiles_path = contract_copy / "profiles.yaml"
+        profiles_text = profiles_path.read_text(encoding="utf-8").replace(
+            "ba99856d723aa132568e8959fef94f52ba60a7cce51042c0b255d2c2ef3dd89e",
+            ios_sha,
+            1,
+        )
+        profiles_path.write_text(profiles_text, encoding="utf-8")
+
         shared_files = {
             "basal.json": b'{"prompt":2,"architecture":"qwen35","readout":{"kind":"code logits","codes":255,"prefill":"{\\"answer\\": \\""}}\n',
             "chat_template.jinja": b"{{ messages }}\n",
@@ -176,6 +184,14 @@ class BundledManifestGeneratorTests(unittest.TestCase):
             self.assertEqual(mac_prof["derivation"], "none")
             self.assertEqual(mac_prof["min_os_versions"], {"macos": "26.0"})
             self.assertEqual(mac_prof["ledger_load_increment"], 252707776)
+            self.assertEqual(
+                mac_prof["input_contract_sha256"],
+                "6439a3c49460fda70d6a791b82e41ba47430b372e81751fd1b949aaddcd62f38",
+            )
+            self.assertEqual(
+                mac_prof["runtime_envelope_sha256"],
+                "fdd34c1732b35e958c1ee40eeea6572ba77178b66044ee1279f982bcc5ba2e6f",
+            )
             self.assertNotIn("derived_from", mac_prof)
             self.assertNotIn("derivation_recipe_sha256", mac_prof)
             self.assertNotIn("derivation_record_sha256", mac_prof)
@@ -190,6 +206,14 @@ class BundledManifestGeneratorTests(unittest.TestCase):
             self.assertEqual(ios_prof["derivation"], "trim")
             self.assertEqual(ios_prof["min_os_versions"], {"ios": "26.0", "ipados": "26.0"})
             self.assertEqual(ios_prof["ledger_load_increment"], 110690856)
+            self.assertEqual(
+                ios_prof["input_contract_sha256"],
+                "47458fb23ace9ac5dd6e7946f96090ed9d8f766fdeccda8a71eafc9c7356ccbb",
+            )
+            self.assertEqual(
+                ios_prof["runtime_envelope_sha256"],
+                "90b7108b7d7a4d7f7a6af9bfe9044ef2f46b1f09c312c670277201b3dda8de38",
+            )
             self.assertEqual(ios_prof["derived_from"], mac_prof["tuple_sha256"])
             self.assertEqual(ios_prof["derivation_record_sha256"], record_file_sha)
             self.assertEqual(ios_prof["derivation_recipe_sha256"], record["recipe_sha256"])
@@ -210,6 +234,51 @@ class BundledManifestGeneratorTests(unittest.TestCase):
                     prequal_record_path=prequal_path,
                     measurement_report_path=QUAL_REPORT,
                     measurement_rel="docs/measurements/2026-12-29-decision-runtime-qualification/report.json",
+                    out_dir=root / "out",
+                )
+
+    def test_rejects_mismatched_ios_digest_tampered_recipe_and_bad_revision(self) -> None:
+        """Generator fails closed on iOS model drift, tampered recipe_sha256, or revision < 1."""
+        rel = "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        with tempfile.TemporaryDirectory(prefix="078-manifests-neg-") as tmp:
+            root = Path(tmp)
+            contract_copy, mac_dir, ios_dir, prequal_path = self._build_fixture_dirs(root)
+            with self.assertRaisesRegex(ValueError, "revision"):
+                generate_bundled_manifests(
+                    contract_dir=contract_copy,
+                    mac_model_dir=mac_dir,
+                    ios_model_dir=ios_dir,
+                    prequal_record_path=prequal_path,
+                    measurement_report_path=QUAL_REPORT,
+                    measurement_rel=rel,
+                    out_dir=root / "out",
+                    revision=0,
+                )
+
+            tampered = json.loads(prequal_path.read_text(encoding="utf-8"))
+            tampered["recipe_sha256"] = "0" * 64
+            bad_record = root / "bad-record.json"
+            bad_record.write_bytes(canonical_json_bytes(tampered))
+            with self.assertRaisesRegex(ValueError, "recipe_sha256"):
+                generate_bundled_manifests(
+                    contract_dir=contract_copy,
+                    mac_model_dir=mac_dir,
+                    ios_model_dir=ios_dir,
+                    prequal_record_path=bad_record,
+                    measurement_report_path=QUAL_REPORT,
+                    measurement_rel=rel,
+                    out_dir=root / "out",
+                )
+
+            (ios_dir / "pico-t-Q8_0.gguf").write_bytes(b"tampered-ios-gguf")
+            with self.assertRaisesRegex(ValueError, "ios-decision.model.sha256"):
+                generate_bundled_manifests(
+                    contract_dir=contract_copy,
+                    mac_model_dir=mac_dir,
+                    ios_model_dir=ios_dir,
+                    prequal_record_path=prequal_path,
+                    measurement_report_path=QUAL_REPORT,
+                    measurement_rel=rel,
                     out_dir=root / "out",
                 )
 

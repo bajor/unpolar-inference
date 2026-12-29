@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -25,12 +26,12 @@ TOOLS_DIR = Path(__file__).resolve().parent
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
-from lib.contract_checks import _load_yaml_text
+from lib.contract_checks import MIB_BYTES, _load_yaml_text
 
 DEFAULT_MIN_APP_VERSION = "1.0.0"
+SEMVER_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 STOCK_METADATA_SOURCE = "https://huggingface.co/Remek/basal-omni-pico"
-STOCK_METADATA_REVISION = "f5984597"
-PICOT_RELEASE_TAG = "picot-f13a8cd5-e2c70b02ac52-r1"
+STOCK_METADATA_REVISION = "f598459767ba6c7a1a911ba839011fe49f10957f"
 
 MAC_REQUIRED_FILES = (
     "basal-omni-pico-Q8_0.gguf",
@@ -52,9 +53,13 @@ IOS_REQUIRED_FILES = (
 
 def canonical_json_bytes(value: Any) -> bytes:
     """Serialize JSON in RFC 8785 canonical compact UTF-8 form (sorted ASCII keys)."""
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(
-        "utf-8"
-    )
+    return json.dumps(
+        value,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -235,6 +240,7 @@ def _build_ios_provenance(
     mac_tuple_sha256: str,
     derivation_record: dict[str, Any],
     derivation_record_sha256: str,
+    picot_release_tag: str,
     measurement_rel: str,
     measurement_sha256: str,
 ) -> dict[str, Any]:
@@ -253,7 +259,7 @@ def _build_ios_provenance(
             "parent_base_sha256": derivation_record["parent_base_sha256"],
             "parent_tuple_sha256": mac_tuple_sha256,
             "recipe_sha256": derivation_record["recipe_sha256"],
-            "release_tag": PICOT_RELEASE_TAG,
+            "release_tag": picot_release_tag,
         },
         "kind": "release-provenance",
         "metadata_source": {
@@ -270,7 +276,7 @@ def _build_ios_provenance(
             "filename": "pico-t-Q8_0.gguf",
             "id": "pico-t-q8_0",
             "license": base_entry["license"],
-            "release_tag": PICOT_RELEASE_TAG,
+            "release_tag": picot_release_tag,
             "sha256": blobs_by_path["pico-t-Q8_0.gguf"]["sha256"],
         },
         "profile": "ios-decision",
@@ -290,7 +296,7 @@ def _build_ios_provenance(
         "tokenizer": {
             "bytes": blobs_by_path["pico-t-tokenizer.json"]["bytes"],
             "filename": "pico-t-tokenizer.json",
-            "release_tag": PICOT_RELEASE_TAG,
+            "release_tag": picot_release_tag,
             "sha256": blobs_by_path["pico-t-tokenizer.json"]["sha256"],
         },
     }
@@ -301,25 +307,41 @@ def _finalize_derivation_record(
     *,
     mac_tuple_sha256: str,
     base_sha256: str,
+    mac_blobs: dict[str, dict[str, Any]],
     ios_blobs: dict[str, dict[str, Any]],
 ) -> tuple[dict[str, Any], bytes, str]:
     record = dict(prequal_record)
     if record.get("parent_base_sha256") != base_sha256:
         raise ValueError("prequal derivation record parent_base_sha256 mismatches basal register")
-    if record.get("artifact_sha256") != ios_blobs["pico-t-Q8_0.gguf"]["sha256"]:
-        raise ValueError("prequal derivation record artifact_sha256 mismatches pico-t-Q8_0.gguf")
-    if record.get("tokenizer_sha256") != ios_blobs["pico-t-tokenizer.json"]["sha256"]:
-        raise ValueError(
-            "prequal derivation record tokenizer_sha256 mismatches pico-t-tokenizer.json"
-        )
-    if record.get("calibration_sha256") != ios_blobs["CALIBRATION.gguf.json"]["sha256"]:
-        raise ValueError(
-            "prequal derivation record calibration_sha256 mismatches CALIBRATION.gguf.json"
-        )
+    recipe = record.get("recipe")
+    if not isinstance(recipe, dict):
+        raise ValueError("prequal derivation record missing recipe object")
+    expected_recipe_sha = sha256_bytes(canonical_json_bytes(recipe))
+    if record.get("recipe_sha256") != expected_recipe_sha:
+        raise ValueError("prequal derivation record recipe_sha256 mismatches canonical recipe")
+    _check_blob_pair(record, "artifact", ios_blobs["pico-t-Q8_0.gguf"])
+    _check_blob_pair(record, "tokenizer", ios_blobs["pico-t-tokenizer.json"])
+    _check_blob_pair(record, "calibration", ios_blobs["CALIBRATION.gguf.json"])
+    stock_digests = record.get("parent_stock_digests")
+    if not isinstance(stock_digests, dict):
+        raise ValueError("prequal derivation record missing parent_stock_digests")
+    for name in ("basal.json", "chat_template.jinja", "CALIBRATION.gguf.json", "tokenizer_config.json"):
+        expected = stock_digests.get(name)
+        if expected != mac_blobs[name]["sha256"] or expected != ios_blobs[name]["sha256"]:
+            raise ValueError(f"prequal derivation record parent_stock_digests[{name}] mismatch")
+    if stock_digests.get("tokenizer.json") != mac_blobs["tokenizer.json"]["sha256"]:
+        raise ValueError("prequal derivation record parent_stock_digests[tokenizer.json] mismatch")
     record["stage"] = "qualified"
     record["parent_tuple_sha256"] = mac_tuple_sha256
     record_bytes = canonical_json_bytes(record)
     return record, record_bytes, sha256_bytes(record_bytes)
+
+
+def _check_blob_pair(record: dict[str, Any], prefix: str, blob: dict[str, Any]) -> None:
+    if record.get(f"{prefix}_sha256") != blob["sha256"]:
+        raise ValueError(f"prequal derivation record {prefix}_sha256 mismatches {blob['path']}")
+    if record.get(f"{prefix}_bytes") != blob["bytes"]:
+        raise ValueError(f"prequal derivation record {prefix}_bytes mismatches {blob['path']}")
 
 
 def _assemble_release_manifest(
@@ -424,9 +446,20 @@ def generate_bundled_manifests(
     out_dir: Path,
     revision: int = 1,
     min_app_version: str = DEFAULT_MIN_APP_VERSION,
+    picot_release_tag: str | None = None,
     created_at: str | None = None,
 ) -> dict[str, Any]:
+    if revision < 1 or revision > 9007199254740991:
+        raise ValueError(f"revision must be in 1..9007199254740991, got {revision}")
+    if not SEMVER_RE.match(min_app_version):
+        raise ValueError(f"min_app_version must match X.Y.Z, got '{min_app_version}'")
+
     contract_version, profiles_doc, register_doc = load_contract_inputs(contract_dir)
+    if profiles_doc.get("contract_version") != contract_version:
+        raise ValueError(
+            f"contract/profiles.yaml contract_version ({profiles_doc.get('contract_version')}) "
+            f"mismatches contract/VERSION ({contract_version})"
+        )
     base_entry = register_doc["entries"][0]
     base_sha256 = str(base_entry["sha256"])
     _, measurement_sha256 = sha256_file(measurement_report_path)
@@ -436,8 +469,10 @@ def generate_bundled_manifests(
     }
     if mac_blobs_by_path["basal-omni-pico-Q8_0.gguf"]["sha256"] != base_sha256:
         raise ValueError("macOS model GGUF digest does not match contract/basal-register.json")
-
     mac_prof_doc = profiles_doc["profiles"]["macos-decision"]
+    mac_cap_bytes = int(mac_prof_doc["model_artifact_mib"]) * MIB_BYTES
+    if mac_blobs_by_path["basal-omni-pico-Q8_0.gguf"]["bytes"] > mac_cap_bytes:
+        raise ValueError("macOS model GGUF exceeds model_artifact_mib cap")
     mac_prov = _build_macos_provenance(
         contract_version=contract_version,
         profile_doc=mac_prof_doc,
@@ -481,15 +516,30 @@ def generate_bundled_manifests(
     ios_blobs_by_path = {
         name: _blob_entry(name, ios_model_dir / name) for name in IOS_REQUIRED_FILES
     }
+    ios_prof_doc = profiles_doc["profiles"]["ios-decision"]
+    ios_cap_bytes = int(ios_prof_doc["model_artifact_mib"]) * MIB_BYTES
+    if ios_blobs_by_path["pico-t-Q8_0.gguf"]["bytes"] > ios_cap_bytes:
+        raise ValueError("iOS model GGUF exceeds model_artifact_mib cap")
+    expected_ios_model_sha = ios_prof_doc.get("model", {}).get("sha256")
+    if expected_ios_model_sha and ios_blobs_by_path["pico-t-Q8_0.gguf"]["sha256"] != expected_ios_model_sha:
+        raise ValueError(
+            "iOS model GGUF digest does not match contract/profiles.yaml ios-decision.model.sha256"
+        )
     prequal_record = json.loads(prequal_record_path.read_text(encoding="utf-8"))
     final_record, final_record_bytes, final_record_sha256 = _finalize_derivation_record(
         prequal_record,
         mac_tuple_sha256=mac_tuple_sha256,
         base_sha256=base_sha256,
+        mac_blobs=mac_blobs_by_path,
         ios_blobs=ios_blobs_by_path,
     )
+    expected_picot_prefix = f"picot-{base_entry['revision'][:8]}-{final_record['recipe_sha256'][:12]}-r"
+    resolved_picot_tag = picot_release_tag or f"{expected_picot_prefix}1"
+    if not resolved_picot_tag.startswith(expected_picot_prefix):
+        raise ValueError(
+            f"picot_release_tag '{resolved_picot_tag}' must start with '{expected_picot_prefix}'"
+        )
 
-    ios_prof_doc = profiles_doc["profiles"]["ios-decision"]
     ios_prov = _build_ios_provenance(
         contract_version=contract_version,
         profile_doc=ios_prof_doc,
@@ -498,6 +548,7 @@ def generate_bundled_manifests(
         mac_tuple_sha256=mac_tuple_sha256,
         derivation_record=final_record,
         derivation_record_sha256=final_record_sha256,
+        picot_release_tag=resolved_picot_tag,
         measurement_rel=measurement_rel,
         measurement_sha256=measurement_sha256,
     )
@@ -576,6 +627,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--revision", type=int, default=1)
     parser.add_argument("--min-app-version", default=DEFAULT_MIN_APP_VERSION)
+    parser.add_argument("--picot-release-tag", default=None)
     parser.add_argument("--created-at", default=None)
     return parser.parse_args(argv)
 
@@ -597,6 +649,7 @@ def main(argv: list[str] | None = None) -> int:
         out_dir=args.out_dir,
         revision=args.revision,
         min_app_version=args.min_app_version,
+        picot_release_tag=args.picot_release_tag,
         created_at=args.created_at,
     )
     print(json.dumps(summary, indent=2, sort_keys=True))

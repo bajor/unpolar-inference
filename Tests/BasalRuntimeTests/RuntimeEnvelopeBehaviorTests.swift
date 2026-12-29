@@ -260,9 +260,35 @@ struct RuntimeSettingsBehaviorTests {
         #expect(qualifiedMac.nThreads == 4 && qualifiedMac.stateReuse == .sequenceCopy)
     }
 
+    private func preQualificationMacOSEnvelope() -> RuntimeEnvelope {
+        let baseMac = ProfileContractSpec.defaultR1Spec(for: .macosDecision).envelope
+        return RuntimeEnvelope(
+            runtime: baseMac.runtime,
+            runtimeVersion: baseMac.runtimeVersion,
+            buildBinarySHA256: baseMac.buildBinarySHA256,
+            backend: baseMac.backend,
+            metal: baseMac.metal,
+            gpuOffload: baseMac.gpuOffload,
+            loadMode: baseMac.loadMode,
+            useExtraBufts: baseMac.useExtraBufts,
+            kvUnified: baseMac.kvUnified,
+            flashAttnType: baseMac.flashAttnType,
+            lazyMode: baseMac.lazyMode,
+            sequencesPerDecode: baseMac.sequencesPerDecode,
+            nRsSeq: baseMac.nRsSeq,
+            nSeqMax: nil,
+            nCtx: nil,
+            nBatch: nil,
+            nUbatch: nil,
+            nOutputsMax: nil,
+            nThreads: nil,
+            stateReuse: nil
+        )
+    }
+
     @Test("@task-069 B5 ExperimentalEnvelopeOverride honors pre-qualification and experiment flag")
     func experimentalOverrideResolvesPreQualificationAndRejectsUnflaggedExperiment() throws {
-        let preQualEnvelope = ProfileContractSpec.defaultR1Spec(for: .macosDecision).envelope
+        let preQualEnvelope = preQualificationMacOSEnvelope()
         let preQual = ExperimentalEnvelopeOverride.preQualificationDefaults(for: .macosDecision)
         let resolved = try preQual.resolveSettings(
             for: .macosDecision,

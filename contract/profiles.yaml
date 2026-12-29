@@ -346,7 +346,7 @@ profiles:
         charge: steady
         load: pico
         max_bytes: 76000000
-        source: measured M-2026-11-24 and confirmed docs/measurements/2026-12-29-decision-runtime-qualification/report.json (74.14 to 74.69 MiB after unload)
+        source: measured M-2026-11-24 and confirmed docs/measurements/2026-12-29-decision-runtime-qualification/bundle.json (74.14 to 74.69 MiB after unload)
       - id: pico-weights-metal-resident
         owner: BasalRuntime
         kind: buffer
@@ -388,7 +388,7 @@ profiles:
         charge: steady
         load: pico
         max_bytes: 54000000
-        source: reconciled to 195.24 MiB after-load Metal footprint in docs/measurements/2026-12-29-decision-runtime-qualification/report.json (248,320 tokens)
+        source: reconciled to 195.24 MiB after-load Metal footprint in docs/measurements/2026-12-29-decision-runtime-qualification/bundle.json (248,320 tokens)
       - id: llama-compute-and-runtime-ubatch128
         owner: BasalRuntime
         kind: runtime

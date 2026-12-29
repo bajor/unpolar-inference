@@ -65,6 +65,45 @@ class Test078QualificationArchitecture(unittest.TestCase):
                 f"Expected BUDGET-03 failure for missing local record, got: {errors}",
             )
 
+    def test_a1_budget03_rejects_path_traversal_and_ledger_over_peak(self) -> None:
+        """@task-078 A1: path traversal outside docs/measurements and ledger over peak fail BUDGET-03."""
+        with tempfile.TemporaryDirectory(prefix="078-a1-bounds-") as tmp:
+            copy_root = Path(tmp) / "repo"
+            shutil.copytree(REPO_ROOT / "contract", copy_root / "contract")
+            shutil.copytree(REPO_ROOT / "docs" / "measurements", copy_root / "docs" / "measurements")
+            (copy_root / "AGENTS.md").write_text("# test\n", encoding="utf-8")
+            profiles_path = copy_root / "contract" / "profiles.yaml"
+            original = profiles_path.read_text(encoding="utf-8")
+
+            traversal = original.replace(
+                "cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json",
+                "cites: docs/measurements/../../AGENTS.md",
+                1,
+            )
+            profiles_path.write_text(traversal, encoding="utf-8")
+            errors = check_contract_package(copy_root)
+            self.assertTrue(
+                any("BUDGET-03" in err and "AGENTS.md" in err for err in errors),
+                f"Expected BUDGET-03 traversal refusal, got: {errors}",
+            )
+
+            over_peak = original.replace("max_bytes: 7897746", "max_bytes: 17897746", 1)
+            self.assertNotEqual(over_peak, original)
+            profiles_path.write_text(over_peak, encoding="utf-8")
+            errors = check_contract_package(copy_root)
+            self.assertTrue(
+                any("BUDGET-03" in err and "exceeds engine_peak_mib.value" in err for err in errors),
+                f"Expected BUDGET-03 ledger-over-peak refusal, got: {errors}",
+            )
+
+            neg_bytes = original.replace("max_bytes: 7897746", "max_bytes: -1", 1)
+            profiles_path.write_text(neg_bytes, encoding="utf-8")
+            errors = check_contract_package(copy_root)
+            self.assertTrue(
+                any("BUDGET-03" in err and "max_bytes" in err for err in errors),
+                f"Expected BUDGET-03 negative max_bytes refusal, got: {errors}",
+            )
+
     def test_a3_shared_per_device_os_lockfile_serializes_concurrent_runs(self) -> None:
         """@task-078 A3: concurrent bench/ and canary steps targeting same floor device serialize."""
         with tempfile.TemporaryDirectory(prefix="078-a3-") as tmp:
