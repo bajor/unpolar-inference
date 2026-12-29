@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01K8zrhyxr8n8KvQNzW6yvtF",
+  "agent_id": "a473a4b93c7035d84",
+  "subagent_type": "general-purpose",
+  "task_description": "Simplify pass: tokenizer Swift",
+  "token_usage": {
+    "input_tokens": 16,
+    "cache_creation_tokens": 108287,
+    "cache_read_tokens": 550209,
+    "output_tokens": 14178,
+    "api_call_count": 8
+  },
+  "started_at": "2026-12-27T18:33:46.823089+01:00",
+  "completed_at": "2026-12-27T18:35:52.391239+01:00"
+}

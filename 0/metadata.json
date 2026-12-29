@@ -1,0 +1,79 @@
+{
+  "cli_version": "0.12.2",
+  "checkpoint_id": "01MAW9AFP56Z4NEKX3G30G6BJ2",
+  "session_id": "6a853880-975e-454c-b86c-afb59d0845a5",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-29T07:46:17.76957Z",
+  "branch": "r1/068-tokenizer-binding",
+  "checkpoints_count": 2,
+  "files_touched": null,
+  "agent": "Claude Code",
+  "model": "claude-opus-5-5",
+  "turn_id": "28591e630e11",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 18,
+    "cache_creation_tokens": 60952,
+    "cache_read_tokens": 354003,
+    "output_tokens": 9050,
+    "api_call_count": 7,
+    "subagent_tokens": {
+      "input_tokens": 64,
+      "cache_creation_tokens": 287296,
+      "cache_read_tokens": 2096621,
+      "output_tokens": 39323,
+      "api_call_count": 32
+    }
+  },
+  "redaction": {
+    "replacements": 8,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 8,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "skill_events_version": 1,
+  "skill_events": [
+    {
+      "id": "claude-skill-toolu_01FhVogV7iFTHZyFfpctC3iQ",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "simplify-hashimoto"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "28591e630e11",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 32,
+        "end": 33,
+        "entry_ids": [
+          "6da17f7f-3b9c-4eb8-9205-a04a422cd8df"
+        ],
+        "tool_use_id": "toolu_01FhVogV7iFTHZyFfpctC3iQ"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01FhVogV7iFTHZyFfpctC3iQ"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: simplify-hashimoto",
+        "default_collapsed": true
+      }
+    }
+  ],
+  "session_metrics": {
+    "turn_count": 2
+  }
+}
