@@ -61,7 +61,6 @@ def _write_synthetic_q8_gguf(
     ]
 
     # Q8_0 row for embd=32 is 34 bytes; encode distinct deterministic byte pattern per token row.
-    row_bytes = 34
     embd_payload = b"".join(
         struct.pack("<H", row_id & 0xFFFF) + bytes((row_id + j) & 0xFF for j in range(32))
         for row_id in range(count)
@@ -135,8 +134,6 @@ class DerivationTrimAndFetchTests(unittest.TestCase):
 
             rec1 = json.loads((out1 / "pico-t-derivation-record.prequal.json").read_text(encoding="utf-8"))
             rec2 = json.loads((out2 / "pico-t-derivation-record.prequal.json").read_text(encoding="utf-8"))
-            self.assertEqual(rec1["artifact_sha256"], rec2["artifact_sha256"])
-            self.assertEqual(rec1["tokenizer_sha256"], rec2["tokenizer_sha256"])
             self.assertEqual(rec1, rec2)
             self.assertLessEqual(rec1["kept_tokens"], 655)
             self.assertEqual(rec1["byte_tokens_kept"], 256)

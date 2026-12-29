@@ -65,7 +65,7 @@ enum DecisionsDeriveCommand {
                 if let inputJSON = opts.inputJSONPath {
                     try validateInputJSON(at: inputJSON)
                 }
-                let input = try buildTypedInput(opts)
+                let input = buildTypedInput(opts)
                 let scriptURL = try resolveTrimScript(explicit: opts.scriptPath)
                 let repoRoot = scriptURL.deletingLastPathComponent().deletingLastPathComponent()
                 let trimOut = try runTrimScript(
@@ -107,10 +107,13 @@ enum DecisionsDeriveCommand {
                     record: record,
                     referenceBin: opts.referenceBin
                 )
-                record = withModel05(record, report: outcome.report)
-                try (record.canonicalJSON().canonicalString() + "\n")
+                guard case .object(var entries) = record.canonicalJSON() else {
+                    throw DeriveFailure(exitCode: 1, description: "invalid canonical record JSON")
+                }
+                entries["model_05"] = outcome.report.canonicalJSON()
+                try (CanonicalJSONValue.object(entries).canonicalString() + "\n")
                     .write(to: recordURL, atomically: true, encoding: .utf8)
-                _ = try loadAndValidateRecord(
+                record = try loadAndValidateRecord(
                     at: recordURL,
                     contractDir: opts.contractDir,
                     requireRegisteredBase: opts.requireRegisteredBase
@@ -235,33 +238,15 @@ enum DecisionsDeriveCommand {
             }
         }
 
-        private static func buildTypedInput(_ opts: Options) throws -> DerivationInput {
-            let sourcePath = opts.sourcePath ?? ""
-            let sourceSHA = try sha256OfFile(atPath: sourcePath)
-            return DerivationInput(
+        private static func buildTypedInput(_ opts: Options) -> DerivationInput {
+            DerivationInput(
                 parentModelID: opts.parentModelID,
-                parentBaseSHA256: sourceSHA,
-                sourceGGUFPath: sourcePath,
+                sourceGGUFPath: opts.sourcePath ?? "",
                 referenceDirPath: opts.referenceDir ?? "",
                 outputDirPath: opts.outDir ?? "",
                 targetTokens: opts.targetTokens,
                 polishQuotaSweep: opts.quotaSweep
             )
-        }
-
-        private static func sha256OfFile(atPath path: String) throws -> SHA256Digest {
-            let output = try DecisionsCheckDerivationRunner.runProcess(
-                executable: "/usr/bin/shasum",
-                arguments: ["-a", "256", path]
-            )
-            guard output.status == 0 else {
-                throw DeriveFailure(
-                    exitCode: 1, description: "failed hashing '\(path)': \(output.stderr)")
-            }
-            guard let digest = SHA256Digest(rawValue: String(output.stdout.prefix(64))) else {
-                throw DeriveFailure(exitCode: 1, description: "invalid shasum output for '\(path)'")
-            }
-            return digest
         }
 
         private static func resolveTrimScript(explicit: String?) throws -> URL {
@@ -311,7 +296,7 @@ enum DecisionsDeriveCommand {
                 "--repo-root", repoRoot.path,
             ]
             appendOptionalScriptArgs(opts, to: &pyArgs)
-            let proc = try DecisionsCheckDerivationRunner.runProcess(
+            let proc = try DecisionsCheckRuntimeRunner.spawnProcess(
                 executable: "/usr/bin/env",
                 arguments: ["python3"] + pyArgs
             )
@@ -378,7 +363,9 @@ enum DecisionsDeriveCommand {
             record: DerivationRecord,
             referenceBin: String?
         ) throws -> DecisionsCheckDerivationRunner.ComparisonOutcome {
-            let refExec = try resolveReferenceBinary(explicit: referenceBin)
+            let refExec = try DecisionsCheckRuntimeRunner.resolveReferenceBinary(
+                explicit: referenceBin
+            )
             let binding = TokenizerDigestBinding(
                 path: "tokenizer.json",
                 bytes: record.tokenizerBytes,
@@ -400,45 +387,6 @@ enum DecisionsDeriveCommand {
                 modelDir: modelDir,
                 renderer: renderer,
                 referenceBin: refExec
-            )
-        }
-
-        private static func withModel05(
-            _ record: DerivationRecord,
-            report: DerivationModel05Report
-        ) -> DerivationRecord {
-            DerivationRecord(
-                schema: record.schema,
-                kind: record.kind,
-                stage: record.stage,
-                derivation: record.derivation,
-                parentModelID: record.parentModelID,
-                parentBaseSHA256: record.parentBaseSHA256,
-                parentTupleSHA256: record.parentTupleSHA256,
-                parentArchitecture: record.parentArchitecture,
-                derivedArchitecture: record.derivedArchitecture,
-                parentStockDigests: record.parentStockDigests,
-                recipe: record.recipe,
-                recipeSHA256: record.recipeSHA256,
-                cutoffMergeRank: record.cutoffMergeRank,
-                sourceTokens: record.sourceTokens,
-                keptTokens: record.keptTokens,
-                sourceMerges: record.sourceMerges,
-                keptMerges: record.keptMerges,
-                byteTokensKept: record.byteTokensKept,
-                controlTokensKept: record.controlTokensKept,
-                optionCodesKept: record.optionCodesKept,
-                polishDiacriticTokensKept: record.polishDiacriticTokensKept,
-                asciiTokensKept: record.asciiTokensKept,
-                tokenEmbdBytesBefore: record.tokenEmbdBytesBefore,
-                tokenEmbdBytesAfter: record.tokenEmbdBytesAfter,
-                artifactBytes: record.artifactBytes,
-                artifactSHA256: record.artifactSHA256,
-                tokenizerBytes: record.tokenizerBytes,
-                tokenizerSHA256: record.tokenizerSHA256,
-                calibrationBytes: record.calibrationBytes,
-                calibrationSHA256: record.calibrationSHA256,
-                model05: report
             )
         }
 
@@ -467,30 +415,6 @@ enum DecisionsDeriveCommand {
             if let enMaxDiff { dict["corpus_divergence_en_max_abs_diff"] = .string(enMaxDiff) }
             if let plMaxDiff { dict["corpus_divergence_pl_max_abs_diff"] = .string(plMaxDiff) }
             print(CanonicalJSONValue.object(dict).canonicalString())
-        }
-
-        private static func resolveReferenceBinary(explicit: String?) throws -> String {
-            if let explicit {
-                guard FileManager.default.isExecutableFile(atPath: explicit) else {
-                    throw DeriveFailure(
-                        exitCode: 2,
-                        description: "PERF-08: --reference-bin '\(explicit)' is not executable"
-                    )
-                }
-                return explicit
-            }
-            let selfURL = URL(fileURLWithPath: CommandLine.arguments[0])
-                .resolvingSymlinksInPath()
-                .standardizedFileURL
-            let sibling = selfURL.deletingLastPathComponent()
-                .appendingPathComponent("decisions-reference")
-            guard FileManager.default.isExecutableFile(atPath: sibling.path) else {
-                throw DeriveFailure(
-                    exitCode: 2,
-                    description: "PERF-08: missing sibling Metal-free 'decisions-reference'"
-                )
-            }
-            return sibling.path
         }
     }
 #endif

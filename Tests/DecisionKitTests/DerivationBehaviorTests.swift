@@ -141,10 +141,9 @@ import Testing
             let snippet = """
                 import DecisionContract
 
-                func forbiddenCall(_ digest: SHA256Digest) -> DerivationInput {
+                func forbiddenCall() -> DerivationInput {
                     DerivationInput(
                         parentModelID: "basal-omni-pico-q8_0",
-                        parentBaseSHA256: digest,
                         sourceGGUFPath: "/tmp/p.gguf",
                         referenceDirPath: "/tmp",
                         outputDirPath: "/tmp/out",
@@ -182,8 +181,6 @@ import Testing
             outDir: URL,
             targetTokens: Int
         ) throws {
-            #expect(rec1.artifactSHA256 == rec2.artifactSHA256)
-            #expect(rec1.tokenizerSHA256 == rec2.tokenizerSHA256)
             #expect(rec1.recordSHA256() == rec2.recordSHA256())
             #expect(rec1.recipeSHA256 == rec1.recipe.recipeSHA256())
 
@@ -249,7 +246,6 @@ import Testing
             let corpus = try #require(m05["corpus_divergence"] as? [String: Any])
             let expectedStatus = CorpusDivergenceReportStatus.reportedForOwnerDecision.rawValue
             #expect(corpus["status"] as? String == expectedStatus)
-            #expect(corpus["status"] as? String != "within_tolerance")
         }
 
         private func assertSeededDeviationsFail(

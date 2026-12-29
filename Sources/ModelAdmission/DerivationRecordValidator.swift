@@ -69,17 +69,6 @@ public enum DerivationRecordValidator: Sendable {
         "within_tolerance",
     ]
 
-    public static let forbiddenToleranceStatusValues: Set<String> = [
-        "within_tolerance",
-        "within-tolerance",
-        "within tolerance",
-        "pass",
-        "passed",
-        "ok",
-        "accepted",
-        "tolerated",
-    ]
-
     /// Rejects any forbidden dataset/gold-answer keys or tolerance labels in raw JSON objects.
     public static func validateRawKeyNames(
         _ keys: [String],
@@ -97,9 +86,8 @@ public enum DerivationRecordValidator: Sendable {
             }
         }
         if let statusRaw = corpusDivergenceStatusRaw {
-            let normalized = statusRaw.lowercased()
             let expected = CorpusDivergenceReportStatus.reportedForOwnerDecision.rawValue
-            if forbiddenToleranceStatusValues.contains(normalized) || statusRaw != expected {
+            if statusRaw != expected {
                 errors.append(
                     .corpusDivergenceLabeledWithinTolerance(
                         detail: "corpus_divergence_status='\(statusRaw)' (expected '\(expected)')"
@@ -113,13 +101,11 @@ public enum DerivationRecordValidator: Sendable {
     /// Validates a typed `DerivationRecord` against section 8.10, `MODEL-01`, `MODEL-04`, and `MODEL-05`.
     public static func validate(
         _ record: DerivationRecord,
-        basalRegister: BasalBaseRegister? = nil,
-        artifactCapBytes: UInt64 = ProfileMemoryBudget.defaultR1(for: .iosDecision)
-            .modelArtifactCapBytes
+        basalRegister: BasalBaseRegister? = nil
     ) -> [DerivationValidationError] {
         var errors: [DerivationValidationError] = []
         validateHeaderAndLineage(record, basalRegister: basalRegister, into: &errors)
-        validateTokenAndSizeBounds(record, artifactCapBytes: artifactCapBytes, into: &errors)
+        validateTokenAndSizeBounds(record, into: &errors)
         if let model05 = record.model05 {
             validateModel05(model05, into: &errors)
         }
@@ -164,9 +150,10 @@ public enum DerivationRecordValidator: Sendable {
 
     private static func validateTokenAndSizeBounds(
         _ record: DerivationRecord,
-        artifactCapBytes: UInt64,
         into errors: inout [DerivationValidationError]
     ) {
+        let artifactCapBytes = ProfileMemoryBudget.defaultR1(for: .iosDecision)
+            .modelArtifactCapBytes
         let target = record.recipe.enPlQuotaParams.targetTokens
         if target <= 0 || record.keptTokens <= 0 {
             errors.append(.invalidField(field: "kept_tokens", detail: "must be positive"))

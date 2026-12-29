@@ -26,12 +26,6 @@
             let plMaxAbsDiff: String
         }
 
-        struct ProcessOutput {
-            let status: Int32
-            let stdout: String
-            let stderr: String
-        }
-
         private struct CorpusFixture {
             let id: String
             let lang: String
@@ -139,7 +133,7 @@
             try JSONSerialization.data(withJSONObject: payload, options: [])
                 .write(to: inputURL, options: .atomic)
 
-            let proc = try runProcess(
+            let proc = try DecisionsCheckRuntimeRunner.spawnProcess(
                 executable: referenceBin,
                 arguments: [
                     "compare-derivation",
@@ -153,37 +147,6 @@
                 throw DerivationError(description: "MODEL-05 compare-derivation failed: \(detail)")
             }
             return try parseComparisonOutput(proc.stdout)
-        }
-
-        static func runProcess(executable: String, arguments: [String]) throws -> ProcessOutput {
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: executable)
-            proc.arguments = arguments
-
-            let tempDir = FileManager.default.temporaryDirectory
-                .appendingPathComponent("decisions-proc-\(UUID().uuidString)", isDirectory: true)
-            try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-            defer { try? FileManager.default.removeItem(at: tempDir) }
-
-            let outURL = tempDir.appendingPathComponent("stdout")
-            let errURL = tempDir.appendingPathComponent("stderr")
-            FileManager.default.createFile(atPath: outURL.path, contents: nil)
-            FileManager.default.createFile(atPath: errURL.path, contents: nil)
-            let outHandle = try FileHandle(forWritingTo: outURL)
-            let errHandle = try FileHandle(forWritingTo: errURL)
-            proc.standardOutput = outHandle
-            proc.standardError = errHandle
-
-            try proc.run()
-            proc.waitUntilExit()
-            try outHandle.close()
-            try errHandle.close()
-
-            let stdout =
-                String(data: (try? Data(contentsOf: outURL)) ?? Data(), encoding: .utf8) ?? ""
-            let stderr =
-                String(data: (try? Data(contentsOf: errURL)) ?? Data(), encoding: .utf8) ?? ""
-            return ProcessOutput(status: proc.terminationStatus, stdout: stdout, stderr: stderr)
         }
 
         private static func validateRecordFile(
@@ -234,7 +197,6 @@
                 let rendered = try renderer.render(state: row.state, question: f2Q)
                 let temp = calibration.temperature(for: .choice, optionCount: row.answers.count)
                 return [
-                    "id": row.id,
                     "lang": row.lang,
                     "full_prompt": rendered.prompt,
                     "option_count": row.answers.count,

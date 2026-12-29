@@ -83,7 +83,6 @@ public struct DerivationRecipeDescriptor: Equatable, Hashable, Sendable {
 /// any attempt to pass training data into R1 derivation at compile time.
 public struct DerivationInput: Equatable, Hashable, Sendable {
     public let parentModelID: String
-    public let parentBaseSHA256: SHA256Digest
     public let sourceGGUFPath: String
     public let referenceDirPath: String
     public let outputDirPath: String
@@ -92,7 +91,6 @@ public struct DerivationInput: Equatable, Hashable, Sendable {
 
     public init(
         parentModelID: String,
-        parentBaseSHA256: SHA256Digest,
         sourceGGUFPath: String,
         referenceDirPath: String,
         outputDirPath: String,
@@ -100,7 +98,6 @@ public struct DerivationInput: Equatable, Hashable, Sendable {
         polishQuotaSweep: [Int] = EnPlQuotaParameters.defaultQuotaSweep
     ) {
         self.parentModelID = parentModelID
-        self.parentBaseSHA256 = parentBaseSHA256
         self.sourceGGUFPath = sourceGGUFPath
         self.referenceDirPath = referenceDirPath
         self.outputDirPath = outputDirPath
@@ -295,11 +292,7 @@ public struct DerivationRecord: Equatable, Hashable, Sendable {
             "tokenizer_bytes": .uint(tokenizerBytes),
             "tokenizer_sha256": .string(tokenizerSHA256.rawValue),
         ]
-        if let parentTupleSHA256 {
-            entries["parent_tuple_sha256"] = .string(parentTupleSHA256.rawValue)
-        } else {
-            entries["parent_tuple_sha256"] = .null
-        }
+        entries["parent_tuple_sha256"] = parentTupleSHA256.map { .string($0.rawValue) } ?? .null
         if let model05 {
             entries["model_05"] = model05.canonicalJSON()
         }
