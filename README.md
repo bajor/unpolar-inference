@@ -23,14 +23,13 @@ Consumers resolve `DecisionKit` over public HTTPS directly from this repository 
 
 - Canonical HTTPS source: `https://github.com/bajor/unpolar-inference.git`
 
-## R2, R3 & R4 Modular Engine Roadmap (`ADR-0071`, `ADR-0074`, `ADR-0075`, `ADR-0084`)
+## Modular engine roadmap
 
 R1 runs only bundled `basal` defaults (`basal-omni-pico` on macOS, `pico-t` on
-iOS/iPadOS) on Swift 6 `DecisionKit` over `llama.cpp b12110`. Post-R1 delivery
-is split across three releases
-([ADR-0084](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0084-r2-engine-first-type-design-and-hardening.md)):
+iOS/iPadOS) on Swift 6 `DecisionKit` over `llama.cpp b12110`. The [release plan](https://github.com/bajor/unpolar-architecture/blob/main/docs/25-roadmap.md#254-releases-after-bootstrap)
+sets the following targets for the engine.
 
-- **R2 (Engine-first, before DSS June 2027, unblocked from `BYOM-01`):**
+- **R2 (target before mid-2027):**
   evolves `unpolar-inference` into a shared Rust core with pragmatic type-level
   design (`ENG-02a`), Static Arena + `TCB-01` + correctness-first `FORM-01`/`FORM-02`,
   compile-time-selectable Apple CPU/Accelerate and macOS Metal adapters over
@@ -39,15 +38,16 @@ is split across three releases
   and declarative `cargo xtask` build configurator (`BUILD-01`), gated by the
   physical `floor-ipad` Rust memory spike (`ENG-01`). `ENG-05` removes
   `llama.cpp` and `BasalRuntime` in R2
-  ([ADR-0075](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0075-r2-before-the-talk-and-one-rust-engine.md)).
+  ([ADR-0075](https://github.com/bajor/unpolar-architecture/blob/main/docs/adr/0075-r2-rust-engine.md)).
   See [docs/r2-engine-architecture.md](docs/r2-engine-architecture.md).
-- **R3 (BYOM & Core ML ANE, gated by `BYOM-01`):** adds **any compliant
-  user-imported dense model** (`BYOM-01`..`BYOM-06`, `ADR-0071`, `ADR-0082`)
-  and optional Core ML / ANE (`ANE-01`). See
-  [docs/r2-model-requirements.md](docs/r2-model-requirements.md) for the six
-  open R3 BYOM design questions that block R3 implementation.
-- **R4 (Full CUDA builds & open model tuning):** activates full
-  `windows-cuda`/`linux-cuda` engine builds and CI CUDA runners (`ENG-R4-01`).
+- **R3:** optimize the engine on Mac and iPad, with initial screening on Linux.
+- **R4:** expand support to desktop Chrome and Firefox and plan for Firefox
+  on Android. Android delivery can follow the desktop release.
+- **R5:** after `R4-08` and `BYOM-01`, support compliant user-imported models,
+  optional Core ML / ANE and imported sites. See the
+  [model import design prerequisites](docs/r2-model-requirements.md).
+- **R6:** add full `windows-cuda` and `linux-cuda` builds (`ENG-R6-01`) and
+  open model tuning.
 
 ## Commands
 
