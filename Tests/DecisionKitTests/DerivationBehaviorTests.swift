@@ -292,6 +292,14 @@ import Testing
                 in: RepositoryFixture.repoRoot
             )
             #expect(deriveBad.status != 0 && deriveBad.stderr.contains("MODEL-04"))
+
+            let missingM05URL = tempRoot.appendingPathComponent("missing-model05.json")
+            try mutateJSON(validURL) { $0.removeValue(forKey: "model_05") }.write(to: missingM05URL)
+            let m05Check = try RepositoryFixture.run(
+                decisionsBin, arguments: ["check", "--derivation-record", missingM05URL.path],
+                in: RepositoryFixture.repoRoot
+            )
+            #expect(m05Check.status != 0 && m05Check.stderr.contains("model_05"))
         }
 
         private func runDerive(_ req: DeriveRunRequest) throws -> CommandResult {

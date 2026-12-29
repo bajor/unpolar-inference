@@ -503,6 +503,18 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _compute_derivation_closure_sha256() -> str:
+    """Hash the full derivation script closure (trim_vocab.py + helper libs) for MODEL-04 reproducibility."""
+    closure_files = (
+        Path(__file__).resolve(),
+        SCRIPT_DIR / "lib" / "trim_sweep.py",
+        SCRIPT_DIR / "lib" / "gguf_rw.py",
+        SCRIPT_DIR / "lib" / "tok01_fixtures.py",
+    )
+    digests = {path.name: sha256_file(path)[1] for path in closure_files}
+    return canonical_sha256(digests)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args, unknown = parser.parse_known_args(argv)
@@ -607,7 +619,7 @@ def main(argv: list[str] | None = None) -> int:
     tok_named_path.write_text(trimmed_tok_text, encoding="utf-8")
     tok_bytes, tok_sha = sha256_file(tok_named_path)
 
-    _, script_sha = sha256_file(Path(__file__).resolve())
+    script_sha = _compute_derivation_closure_sha256()
     _, source_sha = sha256_file(args.source)
     protected_sha = canonical_sha256(sorted(vocab.always_kept))
     recipe_obj = {
