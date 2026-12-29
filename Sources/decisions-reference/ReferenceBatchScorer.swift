@@ -51,22 +51,28 @@
                     }
                     return (allProbs, allTokenCounts)
                 }
-                let payload: [String: Any] = [
-                    "count": probs.count,
-                    "probabilities": probs.map { row in row.map(Double.init) },
-                    "prompt_tokens": tokenCounts,
-                ]
-                let data = try JSONSerialization.data(
-                    withJSONObject: payload,
-                    options: [.sortedKeys]
-                )
-                if let text = String(data: data, encoding: .utf8) {
-                    print(text)
-                }
+                try emitResult(probs: probs, tokenCounts: tokenCounts)
                 return 0
             } catch {
                 writeError("decisions-reference score-batch: \(error)")
                 return 1
+            }
+        }
+
+        private static func emitResult(probs: [[Float]], tokenCounts: [Int]) throws {
+            guard probs.allSatisfy({ row in row.allSatisfy(\.isFinite) }) else {
+                throw ReferenceLlamaSupport.SupportError(
+                    description: "model produced non-finite probability"
+                )
+            }
+            let payload: [String: Any] = [
+                "count": probs.count,
+                "probabilities": probs.map { row in row.map(Double.init) },
+                "prompt_tokens": tokenCounts,
+            ]
+            let data = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
+            if let text = String(data: data, encoding: .utf8) {
+                print(text)
             }
         }
 

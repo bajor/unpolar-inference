@@ -202,6 +202,12 @@
             guard let logitsPtr = llama_get_logits_ith(evalCtx.ctx, -1) else {
                 throw SupportError(description: "llama_get_logits_ith returned nil")
             }
+            guard optionCount > 0 && optionCount <= evalCtx.codeIDs.count else {
+                throw SupportError(
+                    description: "optionCount \(optionCount) out of range "
+                        + "1...\(evalCtx.codeIDs.count)"
+                )
+            }
             var logits: [Float] = []
             logits.reserveCapacity(optionCount)
             for idx in 0..<optionCount {

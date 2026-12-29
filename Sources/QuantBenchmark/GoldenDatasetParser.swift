@@ -411,6 +411,10 @@ extension GoldenDatasetParser {
             guard let first = peek(), (0x30...0x39).contains(first) else {
                 throw .syntaxError(line: line, detail: "invalid integer")
             }
+            pos += 1
+            if first == 0x30, let next = peek(), (0x30...0x39).contains(next) {
+                throw .syntaxError(line: line, detail: "leading zero forbidden in JSON integer")
+            }
             while let byte = peek(), (0x30...0x39).contains(byte) {
                 pos += 1
             }

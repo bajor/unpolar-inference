@@ -206,6 +206,9 @@ public enum PolishTokenizerMetrics: Sendable {
         else {
             throw .invalidPolishTokenInputs("reference and candidate PL sample counts must match")
         }
+        guard referencePLTokenCounts.allSatisfy({ $0 >= 0 }) else {
+            throw .invalidPolishTokenInputs("reference PL token counts must be non-negative")
+        }
         let refTotal = referencePLTokenCounts.reduce(0, +)
         let candTotal = candidatePLTokenIDs.reduce(0) { $0 + $1.count }
         guard refTotal > 0, candTotal > 0 else {
@@ -394,6 +397,12 @@ public enum QuantBenchmarkEvaluator: Sendable {
             optionProbs: input.picotQ8.optionProbabilities,
             records: input.records
         )
+        guard input.referencePLTokenCounts.count == counts.polish else {
+            throw .invalidPolishTokenInputs(
+                "reference PL token count list (\(input.referencePLTokenCounts.count)) "
+                    + "must match PL record count (\(counts.polish))"
+            )
+        }
         let tokMetrics = try PolishTokenizerMetrics.compute(
             referencePLTokenCounts: input.referencePLTokenCounts,
             candidatePLTokenIDs: input.picotPLTokenIDs,
