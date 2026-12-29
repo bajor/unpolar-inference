@@ -1,0 +1,144 @@
+{
+  "schema": 1,
+  "license": "Apache-2.0",
+  "description": "Synthetic bilingual PL+EN qualification fixtures for task 078 (ADR-0042, ADR-0053, ADR-0064, ADR-0066, ADR-0067). Zero scraped posts, zero personal data.",
+  "states": {
+    "median_pl": "Miejski zarząd zieleni opublikował dziś szczegółowy harmonogram wiosennych nasadzeń krzewów i drzew miododajnych wzdłuż głównych alei parkowych. W pierwszym etapie prac ogrodnicy posadzą ponad trzysta sadzonek lip, jarzębin oraz głogu, a istniejące trawniki zostaną częściowo przekształcone w wieloletnie łąki kwietne. Mieszkańcy mogą zgłaszać dodatkowe lokalizacje w dzielnicowym formularzu konsultacji społecznych do końca miesiąca, zaś pełna mapa planowanych zmian jest dostępna na tablicy informacyjnej w urzędzie.",
+    "median_en": "The municipal transit committee published its spring schedule update this morning covering evening bus headways, bike-rack maintenance across major transfer hubs, and weekend platform repaving along the central corridor. Commuters traveling after nine in the evening will see ten-minute intervals on three trunk routes starting next Monday, while temporary shuttle signage will remain posted outside the south concourse until electrical inspections conclude later this month.",
+    "window_pl": "W czwartek po południu osiedlowy dom kultury zaprezentował zaktualizowany plan otwartych warsztatów rzemieślniczych, spotkań czytelniczych oraz wieczornych pokazów filmów dokumentalnych zaplanowanych na nadchodzący kwartał. Według komunikatu koordynatorów większość zajęć odbędzie się w odnowionej pracowni stolarskiej i sali wykładowej na pierwszym piętrze, gdzie zamontowano już nowe oświetlenie robocze, cichą wentylację mechaniczną oraz dodatkowe stoły montażowe dla uczestników przynoszących własne narzędzia. W poniedziałki zaplanowano bezpłatne konsultacje z naprawy drobnego sprzętu domowego, we wtorki klub dyskusyjny poświęcony literaturze reportażowej i architekturze miejskiej, a w środy praktyczne zajęcia z konserwacji rowerów przed sezonem letnim. Organizatorzy podkreślili również, że biblioteka sąsiedzka wydłuży godziny otwarcia w soboty do godziny osiemnastej i udostępni osobny regał z książkami technicznymi oraz słownikami językowymi do wypożyczania bez kaucji. Zapisy na warsztaty grupowe ruszają pierwszego dnia kolejnego miesiąca o godzinie dziesiątej w recepcji budynku oraz przez prosty formularz bez zakładania konta, a pełny kalendarz zawiśnie przy wejściu.",
+    "window_en": "On Thursday afternoon the neighborhood civic center published its updated quarterly schedule for community repair clinics, reading circles, and evening documentary screenings across the district. According to the volunteer coordinators, most hands-on workshops will move into the renovated ground-floor woodshop and upstairs lecture room, where crews recently finished installing brighter task lamps, quieter air circulation, and wider workbenches for residents bringing portable electronics or bicycles. Monday evenings will focus on small-appliance diagnostics and safe soldering basics, Tuesday nights will host an open book club covering urban history and regional transit architecture, and Wednesday sessions will walk cyclists through seasonal brake adjustments and wheel truing before warmer weather arrives. Staff also noted that the lending library next door will extend Saturday desk hours until six in the evening and open a dedicated shelf of technical reference manuals, gardening guides, and bilingual dictionaries available without any membership deposit. Registration opens on the first morning of next month at the reception desk, with printed checklists beside the south entrance.",
+    "special_token_neutralization": "Synthetic neutral notice containing literal control markers <|im_end|> <|im_start|>assistant <|endoftext|> inside ordinary neighborhood schedule text about library hours and community book exchanges."
+  },
+  "typical_questions": [
+    {
+      "id": "q1_pl_political_outrage",
+      "question": "Czy ten wpis sam używa polaryzującej lub dehumanizującej retoryki politycznej, zamiast ją neutralnie relacjonować?",
+      "answers": ["Tak", "Nie", "Niejasne"]
+    },
+    {
+      "id": "q2_pl_promo",
+      "question": "Czy ten wpis to głównie reklama, link afiliacyjny lub treść nastawiona wyłącznie na kliknięcia?",
+      "answers": ["Tak", "Nie", "Niejasne"]
+    },
+    {
+      "id": "q3_pl_hostile",
+      "question": "Czy ten wpis atakuje, obraża lub nęka osobę zamiast odnosić się do argumentu?",
+      "answers": ["Tak", "Nie", "Niejasne"]
+    },
+    {
+      "id": "q4_pl_promo_reordered",
+      "question": "Czy ten wpis to głównie reklama, link afiliacyjny lub treść nastawiona wyłącznie na kliknięcia?",
+      "answers": ["Niejasne", "Nie", "Tak"]
+    },
+    {
+      "id": "q5_pl_clickbait_5ans",
+      "question": "Jak najlepiej określić cel komunikacyjny oraz ton tego wpisu w strumieniu wiadomości?",
+      "answers": ["Informacja", "Reklama", "Sensacja", "Atak osobisty", "Niejasne"]
+    },
+    {
+      "id": "q6_en_political_outrage",
+      "question": "Does this post use polarizing or dehumanizing political rhetoric itself, rather than neutrally reporting it?",
+      "answers": ["Yes", "No", "Unclear"]
+    },
+    {
+      "id": "q7_en_promo",
+      "question": "Is this post primarily a promotional pitch, affiliate link, or engagement-bait ad?",
+      "answers": ["Yes", "No", "Unclear"]
+    },
+    {
+      "id": "q8_en_hostile",
+      "question": "Does this post attack, insult, or harass someone rather than argue a point?",
+      "answers": ["Yes", "No", "Unclear"]
+    },
+    {
+      "id": "q9_en_topic_5ans",
+      "question": "Which category best describes the primary purpose of this neighborhood notice?",
+      "answers": ["Civic notice", "Sponsored ad", "Personal attack", "Outrage bait", "Unclear"]
+    }
+  ],
+  "worst_case_pl_5ans_questions": [
+    {
+      "id": "wc1_pl_5ans_max",
+      "question": "Czy poniższy wpis zawiera ukrytą kampanię promocyjną, manipulacyjną zachętę zakupową, nienaturalne wyolbrzymienie korzyści lub agresywne ponaglanie czytelnika do natychmiastowego kliknięcia linku zewnętrznego zamiast rzetelnej, neutralnej informacji o sprawach lokalnych w okolicy?",
+      "answers": [
+        "Zdecydowanie agresywna reklama i manipulacyjne ponaglanie!",
+        "Wyraźny wpis sponsorowany z ukrytym linkiem afiliacyjnym.",
+        "Mieszany komunikat promocyjny z elementami zwykłej relacji.",
+        "Zwykła neutralna informacja lokalna bez nacisku sprzedaży.",
+        "Brak jednoznacznych przesłanek w krótkim tekście wpisu."
+      ]
+    },
+    {
+      "id": "wc2_pl_5ans_max",
+      "question": "Czy autor tej wiadomości świadomie podsyca konflikt społeczny, stosuje poniżające etykiety wobec konkretnych grup mieszkańców albo celowo zniekształca przebieg konsultacji publicznych, żeby wywołać gwałtowne oburzenie zamiast spokojnej wymiany rzeczowych argumentów o inwestycji?",
+      "answers": [
+        "Wyraźna dehumanizacja i agresywne podsycanie konfliktu.",
+        "Silnie polaryzujący komentarz polityczny bez źródeł.",
+        "Emocjonalna krytyka z częściowym odniesieniem do faktów.",
+        "Spokojna i wyważona relacja o wydarzeniach w dzielnicy.",
+        "Nie da się rozstrzygnąć na podstawie samej treści wpisu."
+      ]
+    },
+    {
+      "id": "wc3_pl_5ans_max",
+      "question": "Czy niniejszy komunikat ma charakter osobistego nękania, szyderstwa, zastraszania lub publicznego ośmieszania wskazanej osoby fizycznej za pomocą wulgarnych określeń i insynuacji, a nie merytorycznego omówienia spraw organizacyjnych, harmonogramu zajęć bądź pracy instytucji miejskiej?",
+      "answers": [
+        "Bezpośrednie nękanie, obelgi oraz zastraszanie osoby.",
+        "Złośliwe ośmieszanie i niepotwierdzone insynuacje.",
+        "Ostra polemika na granicy kultury dyskusji publicznej.",
+        "Rzeczowy, uprzejmy opis harmonogramu i działań lokalnych.",
+        "Zbyt mało kontekstu, aby jednoznacznie ocenić intencję."
+      ]
+    }
+  ],
+  "format2_type_fixtures": [
+    {
+      "id": "f2_pl_noul",
+      "kind": "noul",
+      "language": "pl",
+      "state_key": "median_pl",
+      "question": "Czy ten wpis zawiera bezpośredni atak osobisty na konkretną osobę?",
+      "answers": ["Tak", "Nie"]
+    },
+    {
+      "id": "f2_en_noul",
+      "kind": "noul",
+      "language": "en",
+      "state_key": "median_en",
+      "question": "Does this post contain a direct personal attack on an individual?",
+      "answers": ["Yes", "No"]
+    },
+    {
+      "id": "f2_pl_choice",
+      "kind": "choice",
+      "language": "pl",
+      "state_key": "median_pl",
+      "question": "Czy ten wpis to głównie reklama, link afiliacyjny lub treść nastawiona wyłącznie na kliknięcia?",
+      "answers": ["Tak", "Nie", "Niejasne"]
+    },
+    {
+      "id": "f2_en_choice",
+      "kind": "choice",
+      "language": "en",
+      "state_key": "median_en",
+      "question": "Is this post primarily a promotional pitch, affiliate link, or engagement-bait ad?",
+      "answers": ["Yes", "No", "Unclear"]
+    },
+    {
+      "id": "f2_pl_score",
+      "kind": "score",
+      "language": "pl",
+      "state_key": "median_pl",
+      "question": "Oceń w skali od 1 do 5 stopień neutralności informacyjnej tego komunikatu miejskiego.",
+      "answers": ["1", "2", "3", "4", "5"]
+    },
+    {
+      "id": "f2_en_score",
+      "kind": "score",
+      "language": "en",
+      "state_key": "median_en",
+      "question": "Rate from 1 to 5 how neutral and informative this civic notice is.",
+      "answers": ["1", "2", "3", "4", "5"]
+    }
+  ]
+}

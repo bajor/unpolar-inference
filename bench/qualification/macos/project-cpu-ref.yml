@@ -1,0 +1,109 @@
+name: MacOSMetalProbe
+options:
+  bundleIdPrefix: org.unpolar
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+
+packages:
+  DecisionKit:
+    path: $(UNPOLAR_INFERENCE_REPO_ROOT)
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: "Apple Development"
+    DEVELOPMENT_TEAM: $(UNPOLAR_DEVELOPMENT_TEAM)
+    MACOSX_DEPLOYMENT_TARGET: "26.0"
+    ENABLE_HARDENED_RUNTIME: NO
+
+targets:
+  MacOSMetalProbe:
+    type: application
+    platform: macOS
+    sources:
+      - path: App
+      - path: Shared/QualificationXPCProtocol.swift
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: MacOS Metal Probe
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        LSMinimumSystemVersion: "26.0"
+        NSPrincipalClass: NSApplication
+    entitlements:
+      path: Shared/Sandbox.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.unpolar.MacOSMetalProbe
+    dependencies:
+      - target: MacOSMetalProbeExtension
+        embed: true
+
+  MacOSMetalProbeExtXPC:
+    type: xpc-service
+    platform: macOS
+    sources:
+      - path: XPC-CPU
+      - path: Shared/QualificationXPCProtocol.swift
+      - path: ../shared/QualificationKernelMetrics.swift
+    info:
+      path: XPC-CPU/ExtXPC-Info.plist
+      properties:
+        CFBundleDisplayName: MacOS Metal Probe Extension XPC
+        CFBundlePackageType: XPC!
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        XPCService:
+          ServiceType: Application
+    entitlements:
+      path: Shared/Sandbox.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.unpolar.MacOSMetalProbe.ExtXPC
+        OTHER_LDFLAGS:
+          - $(inherited)
+          - -lc++
+          - -framework
+          - Accelerate
+    dependencies:
+      - package: DecisionKit
+        product: DecisionContract
+      - framework: $(UNPOLAR_LLAMA_REFERENCE_XCFRAMEWORK)
+        embed: false
+
+  MacOSMetalProbeExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Extension
+      - path: Shared/QualificationXPCProtocol.swift
+      - path: WebExtension
+        buildPhase: resources
+    info:
+      path: Extension/Info.plist
+      properties:
+        CFBundleDisplayName: MacOS Metal Probe Extension
+        CFBundlePackageType: XPC!
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.Safari.web-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler
+    entitlements:
+      path: Shared/Sandbox.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.unpolar.MacOSMetalProbe.Extension
+    dependencies:
+      - target: MacOSMetalProbeExtXPC
+        embed: true
