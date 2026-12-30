@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -18,6 +19,15 @@ from lib.contract_checks import check_contract_package, check_contract_version
 from lib.fetch_model import STOCK_PICO_SPEC, fetch_picot_release, fetch_pinned_model
 from lib.format2_golden import check_format2_golden, write_golden_fixtures
 from lib.governance_checks import check_hygiene, check_licenses, check_open_source
+from lib.metrics_history import check_metrics_history
+from lib.metrics_history_git import resolve_effective_measured_commit
+from lib.metrics_history_record import (
+    build_blocked_device_values,
+    extract_decisions_check_values,
+    extract_ios_real_load_values,
+    run_decisions_check_with_provenance,
+    write_history_entry,
+)
 from lib.policy_and_release import run_plan, run_policy_gate, run_tag_contract_version
 from lib.r2_doc_guards import check_r2_doc_guards
 from lib.runtime_checks import (
@@ -148,6 +158,83 @@ def _build_parser() -> argparse.ArgumentParser:
     tok_cmd.add_argument("--require-shipped-3way", action="store_true")
     tok_cmd.add_argument("--generate", action="store_true")
 
+    hist_check_cmd = sub.add_parser("check-metrics-history")
+    hist_check_cmd.add_argument("--require-fresh", action="store_true")
+    hist_check_cmd.add_argument("--head", default="HEAD")
+    hist_check_cmd.add_argument("--committed-only", action="store_true")
+
+    run_dc_cmd = sub.add_parser("run-decisions-check")
+    run_dc_cmd.add_argument("--profile", required=True)
+    run_dc_cmd.add_argument("--manifest", type=Path, required=True)
+    run_dc_cmd.add_argument("--report", type=Path, required=True)
+    run_dc_cmd.add_argument("--derivation-record", type=Path, default=None)
+    run_dc_cmd.add_argument("--parent-model", type=Path, default=None)
+
+    hist_rec_cmd = sub.add_parser("record-metrics-history")
+    hist_rec_cmd.add_argument("--measured-commit", default="HEAD")
+    hist_rec_cmd.add_argument("--device-or-host", required=True)
+    hist_rec_cmd.add_argument("--hardware-model", default=None)
+    hist_rec_cmd.add_argument("--os-name", default=None)
+    hist_rec_cmd.add_argument("--os-version", default=None)
+    hist_rec_cmd.add_argument("--os-build", default=None)
+    hist_rec_cmd.add_argument(
+        "--decisions-check-report",
+        action="append",
+        default=[],
+        metavar="PROFILE=PATH",
+        help="Path to decisions check --report JSON paired with profile name",
+    )
+    hist_rec_cmd.add_argument(
+        "--decisions-check-command",
+        action="append",
+        default=[],
+        metavar="PROFILE=CMD",
+        help="Reproducible command string for the matching --decisions-check-report profile",
+    )
+    hist_rec_cmd.add_argument(
+        "--ios-real-load-report",
+        type=Path,
+        default=None,
+        help="Path to 078p bench evaluate-ios-real-load report.json",
+    )
+    hist_rec_cmd.add_argument(
+        "--ios-real-load-command",
+        default=None,
+        help="Optional override command; defaults to command derived from the report's tabs/posts/filters",
+    )
+    hist_rec_cmd.add_argument(
+        "--causes-json",
+        type=Path,
+        default=None,
+        help="Optional JSON mapping of metric (or metric:statistic:workload) to P01a cause for imported rows",
+    )
+    hist_rec_cmd.add_argument(
+        "--values-json",
+        type=Path,
+        default=None,
+        help="Optional JSON file containing a list of pre-formatted HIST-01 value dicts",
+    )
+    hist_rec_cmd.add_argument(
+        "--blocked-device",
+        default=None,
+        metavar="REASON",
+        help="Record blocked device values with null value and no invented number (B5)",
+    )
+    hist_rec_cmd.add_argument(
+        "--blocked-command",
+        default=None,
+    )
+    hist_rec_cmd.add_argument(
+        "--blocked-workload",
+        choices=("ios-real-load", "decisions-check", "bench"),
+        default=None,
+    )
+    hist_rec_cmd.add_argument(
+        "--stop-on-blocked",
+        action="store_true",
+        help="Exit with code 3 after writing a blocked entry so callers stop cleanly (B5)",
+    )
+
     return parser
 
 
@@ -210,6 +297,7 @@ def main(argv: list[str] | None = None) -> int:
             *check_tokenizer_parity(root, corpus_only=True),
             *check_runtime_build(root, require_binaries=False),
             *check_r2_doc_guards(root),
+            *check_metrics_history(root, require_fresh=False),
         ]
         return _print_result("check-fast-portable", all_errors)
     if args.command == "run-swift-tool":
@@ -381,7 +469,190 @@ def main(argv: list[str] | None = None) -> int:
                 require_shipped_3way=args.require_shipped_3way,
             ),
         )
+    if args.command == "check-metrics-history":
+        return _print_result(
+            "check-metrics-history",
+            check_metrics_history(
+                root,
+                require_fresh=args.require_fresh,
+                head=args.head,
+                committed_only=args.committed_only,
+            ),
+        )
+    if args.command == "run-decisions-check":
+        try:
+            out_file, commit_sha, gate_exit = run_decisions_check_with_provenance(
+                root,
+                profile=args.profile,
+                manifest=args.manifest,
+                report_out=args.report,
+                derivation_record=args.derivation_record,
+                parent_model=args.parent_model,
+            )
+        except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        print(f"run-decisions-check: wrote {out_file} (source_commit={commit_sha}, gate_exit={gate_exit})")
+        return gate_exit
+
+    if args.command == "record-metrics-history":
+        return _run_record_metrics_history(root, args)
     return 1
+
+
+def _run_record_metrics_history(root: Path, args: argparse.Namespace) -> int:
+    resolved_commit, walk_err = resolve_effective_measured_commit(root, head=args.measured_commit)
+    if walk_err is not None or resolved_commit is None:
+        print(walk_err or f"HIST-01: cannot resolve --measured-commit '{args.measured_commit}'", file=sys.stderr)
+        return 2
+    values: list[dict[str, object]] = []
+    report_hw: str | None = args.hardware_model
+    report_os: dict[str, str] | None = None
+    cmd_by_profile: dict[str, str] = {}
+    for pair in args.decisions_check_command:
+        if "=" not in pair:
+            print(f"HIST-01: invalid --decisions-check-command '{pair}' (expected PROFILE=CMD)", file=sys.stderr)
+            return 2
+        prof, cmd = pair.split("=", 1)
+        cmd_by_profile[prof.strip()] = cmd.strip()
+
+    try:
+        for pair in args.decisions_check_report:
+            if "=" not in pair:
+                print(f"HIST-01: invalid --decisions-check-report '{pair}' (expected PROFILE=PATH)", file=sys.stderr)
+                return 2
+            prof, raw_path = pair.split("=", 1)
+            prof = prof.strip()
+            report_data = json.loads(Path(raw_path.strip()).read_text(encoding="utf-8"))
+            stamped_cmd = str(report_data.get("reproducible_command") or "").strip()
+            override_cmd = cmd_by_profile.get(prof, "").strip()
+            if stamped_cmd and override_cmd and override_cmd != stamped_cmd:
+                print(
+                    f"HIST-01: --decisions-check-command for '{prof}' conflicts with report's stamped reproducible_command",
+                    file=sys.stderr,
+                )
+                return 2
+            cmd = stamped_cmd or override_cmd
+            if not cmd:
+                print(
+                    f"HIST-01: --decisions-check-report '{prof}' requires a matching runnable --decisions-check-command",
+                    file=sys.stderr,
+                )
+                return 2
+            values.extend(
+                extract_decisions_check_values(
+                    prof, report_data, cmd, expected_commit=resolved_commit
+                )
+            )
+
+        if args.ios_real_load_report is not None:
+            report_data = json.loads(args.ios_real_load_report.read_text(encoding="utf-8"))
+            real_vals, hw_model, os_ver = extract_ios_real_load_values(
+                report_data,
+                args.ios_real_load_command,
+                expected_commit=resolved_commit,
+                expected_device_or_host=args.device_or_host,
+                root=root,
+            )
+            values.extend(real_vals)
+            report_hw = args.hardware_model or hw_model
+            report_os = os_ver
+    except (OSError, json.JSONDecodeError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+    if args.values_json is not None:
+        try:
+            extra = json.loads(args.values_json.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"HIST-01: failed to read --values-json: {exc}", file=sys.stderr)
+            return 2
+        if not isinstance(extra, list):
+            print("HIST-01: --values-json must contain a JSON array", file=sys.stderr)
+            return 2
+        values.extend(extra)
+
+    if args.causes_json is not None:
+        try:
+            causes_map = json.loads(args.causes_json.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"HIST-01: failed to read --causes-json: {exc}", file=sys.stderr)
+            return 2
+        if not isinstance(causes_map, dict):
+            print("HIST-01: --causes-json must contain a JSON object mapping metric key to cause", file=sys.stderr)
+            return 2
+        matched_keys: set[str] = set()
+        for row in values:
+            full_key = f"{row.get('metric')}:{row.get('statistic')}:{row.get('workload')}"
+            metric_key = str(row.get("metric") or "")
+            if full_key in causes_map:
+                row["cause"] = causes_map[full_key]
+                matched_keys.add(full_key)
+            elif metric_key in causes_map:
+                row["cause"] = causes_map[metric_key]
+                matched_keys.add(metric_key)
+        unmatched = sorted(set(causes_map.keys()) - matched_keys)
+        if unmatched:
+            print(f"HIST-01: --causes-json key(s) did not match any recorded value: {', '.join(unmatched)}", file=sys.stderr)
+            return 2
+
+    if args.blocked_device is not None:
+        if args.decisions_check_report or args.ios_real_load_report is not None or args.values_json is not None:
+            print(
+                "HIST-01: --blocked-device must be recorded in its own unavailable-device entry, "
+                "not combined with measured reports or --values-json",
+                file=sys.stderr,
+            )
+            return 2
+        if args.os_version is not None or args.os_build is not None:
+            print(
+                "HIST-01: cannot pass --os-version or --os-build when --blocked-device is set; "
+                "unavailable target OS version/build must remain 'unknown'",
+                file=sys.stderr,
+            )
+            return 2
+        values.extend(
+            build_blocked_device_values(
+                device_class=args.device_or_host,
+                reason=args.blocked_device,
+                command=args.blocked_command,
+                blocked_workload=args.blocked_workload,
+            )
+        )
+
+    if not values:
+        print(
+            "HIST-01: pass at least one of --decisions-check-report, --ios-real-load-report, "
+            "--values-json, or --blocked-device",
+            file=sys.stderr,
+        )
+        return 2
+
+    if any(v is not None for v in (args.os_name, args.os_version, args.os_build)):
+        report_os = {
+            "name": (args.os_name or (report_os or {}).get("name") or "unknown").strip(),
+            "version": (args.os_version or (report_os or {}).get("version") or "unknown").strip(),
+            "build": (args.os_build or (report_os or {}).get("build") or "unknown").strip(),
+        }
+
+    try:
+        out_path = write_history_entry(
+            root,
+            measured_commit=resolved_commit,
+            device_or_host=args.device_or_host,
+            values=values,
+            hardware_model=report_hw,
+            os_version=report_os,
+        )
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    rel_out = out_path.relative_to(root).as_posix()
+    if args.blocked_device is not None and args.stop_on_blocked:
+        print(f"record-metrics-history: BLOCKED ({rel_out}: {args.blocked_device})", file=sys.stderr)
+        return 3
+    print(f"record-metrics-history: wrote {rel_out} ({len(values)} values)")
+    return 0
 
 
 if __name__ == "__main__":

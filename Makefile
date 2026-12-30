@@ -6,11 +6,12 @@ REF ?=
 SKILLS_SOURCE ?=
 PERF_REPO ?= $(UNPOLAR_PERFORMANCE_REPO)
 REPORT_COMMIT ?= HEAD
+PERF_HEAD ?= HEAD
 
-.PHONY: help install-hooks skills-sync check-skills gen-arch-diagram check-arch-diagram check-perf-reports check-contract-version check-runtime-build check-tokenizer-parity check-tokenizer-parity-3way check-fast-portable check-fast-staged check-hygiene check-format-swift check-lint-swift check-fast check-swift check test
+.PHONY: help install-hooks skills-sync check-skills gen-arch-diagram check-arch-diagram check-perf-reports check-metrics-history check-device-perf check-contract-version check-runtime-build check-tokenizer-parity check-tokenizer-parity-3way check-fast-portable check-fast-staged check-hygiene check-format-swift check-lint-swift check-fast check-swift check test
 
 help:
-	@echo "Targets: install-hooks, skills-sync REF=<commit>, check-skills, gen-arch-diagram, check-arch-diagram, check-perf-reports, check-contract-version, check-tokenizer-parity, check-fast, check-fast-portable, check-swift, check, test"
+	@echo "Targets: install-hooks, skills-sync REF=<commit>, check-skills, gen-arch-diagram, check-arch-diagram, check-perf-reports, check-metrics-history, check-device-perf, check-contract-version, check-tokenizer-parity, check-fast, check-fast-portable, check-swift, check, test"
 
 install-hooks:
 	@sh tools/install-hooks.sh
@@ -62,6 +63,14 @@ check-perf-reports:
 	fi; \
 	target_sha="$$(git rev-parse --verify "$(REPORT_COMMIT)^{commit}")"; \
 	$(PYTHON) "$$perf_repo/scripts/check_reports.py" --covers unpolar-inference "$$target_sha" --source .
+
+check-metrics-history:
+	@$(PYTHON) tools/inference check-metrics-history
+
+# Commit-freshness HIST-01 gate (069a; extended with PERF-11 in 078a).
+# Kept out of host-safe local pre-push `make check` by design (ADR-0064).
+check-device-perf:
+	@$(PYTHON) tools/inference check-metrics-history --require-fresh --head "$(PERF_HEAD)"
 
 check-contract-version:
 	@if [ "$(STAGED)" = "1" ]; then \

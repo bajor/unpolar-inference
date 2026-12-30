@@ -84,7 +84,8 @@ def _create_sandbox(tmp_root: Path) -> None:
     for rel_dir in ("tools", "Sources", ".agents", "contract", "docs/measurements"):
         dst = tmp_root / rel_dir
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(ROOT / rel_dir, dst, symlinks=True)
+        ignore = shutil.ignore_patterns("history") if rel_dir == "docs/measurements" else None
+        shutil.copytree(ROOT / rel_dir, dst, symlinks=True, ignore=ignore)
     (tmp_root / ".claude").mkdir()
     os.symlink("../.agents/skills", tmp_root / ".claude" / "skills")
     _init_git_repo(tmp_root)
