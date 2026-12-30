@@ -79,17 +79,23 @@ def diff_crash_logs(
     return sorted(rel for rel, sig in after.items() if before.get(rel) != sig)
 
 
-def _decode_ips_objects(content: str) -> tuple[list[dict[str, Any]], bool]:
-    """Decode concatenated JSON objects from an Apple .ips file and flag trailing corruption."""
+def _decode_ips_objects(content: str) -> tuple[list[dict[str, Any]], bool, str]:
+    """Decode JSON objects from an Apple .ips file, distinguishing plain-text bodies from corruption."""
     decoder = json.JSONDecoder()
     idx = 0
     length = len(content)
     objs: list[dict[str, Any]] = []
     parse_error = False
+    trailing_text = ""
     while idx < length:
         while idx < length and content[idx].isspace():
             idx += 1
         if idx >= length:
+            break
+        if objs and content[idx] != "{":
+            # Apple .ips v1 diagnostic reports (e.g. bug_type 145 diskwrites_resource) use a
+            # JSON metadata header line followed by a plain-text diagnostic report body.
+            trailing_text = content[idx:]
             break
         try:
             parsed, next_idx = decoder.raw_decode(content, idx)
@@ -99,7 +105,7 @@ def _decode_ips_objects(content: str) -> tuple[list[dict[str, Any]], bool]:
         if isinstance(parsed, dict):
             objs.append(parsed)
         idx = next_idx
-    return objs, parse_error
+    return objs, parse_error, trailing_text
 
 
 def _matches_target_process(name: Any, pid: Any, measured_pids: set[int]) -> bool:
@@ -117,7 +123,7 @@ def inspect_crash_log_text(
 ) -> tuple[bool, bool, bool]:
     """Return (is_jetsam_kill, is_unmatched_termination, parse_failed)."""
     pids = measured_pids or set()
-    objs, parse_error = _decode_ips_objects(content)
+    objs, parse_error, trailing_text = _decode_ips_objects(content)
     if objs:
         is_jetsam_doc = "JetsamEvent" in filename or any(
             obj.get("bug_type") == "298" or "processes" in obj for obj in objs
@@ -157,6 +163,13 @@ def inspect_crash_log_text(
                 reason = str(obj.get("termination", {})).lower()
                 is_jetsam = any(r in reason for r in JETSAM_REASONS)
                 return is_jetsam, True, False
+        if trailing_text:
+            for name in EXT_PROCESS_NAMES:
+                if re.search(rf"^(?:Command|Process):\s*{re.escape(name)}\b", trailing_text, re.M):
+                    return False, True, False
+            for pid in pids:
+                if re.search(rf"^PID:\s*{pid}\b", trailing_text, re.M):
+                    return False, True, False
         if parse_error:
             return False, True, True
         return False, False, False
