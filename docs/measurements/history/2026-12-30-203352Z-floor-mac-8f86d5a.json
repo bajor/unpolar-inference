@@ -1,0 +1,192 @@
+{
+  "schema": 1,
+  "record_id": "2026-12-30-203352Z-floor-mac-8f86d5a",
+  "recorded_at_utc": "2026-12-30T20:33:52Z",
+  "measured_commit": "8f86d5a7758bf7010a259885e260d9d09621c9d5",
+  "baseline_main_commit": "3c6fe28bee81e6827ad79dcd2cb023d654b0dbf1",
+  "code_tree_hash": "sha256:4d63730d4345b96fe20fd9e2d57b4d2fc314aa8018799e0d01c4fa3381ac31c7",
+  "device_or_host": "floor-mac",
+  "os_version": {
+    "name": "macOS",
+    "version": "26.5.2",
+    "build": "25F84"
+  },
+  "tool_versions": {
+    "swift": "Apple Swift version 6.3.3",
+    "xcode": "Xcode 26.6 Build version 17F113",
+    "python": "3.14.6"
+  },
+  "workload": "inference-metrics-history",
+  "outcome": "pass",
+  "envelope_snapshot": {
+    "contract_version": 6,
+    "profiles": {
+      "ios-decision": {
+        "engine_peak_mib": {
+          "value": 108.41,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "engine_load_increment_bytes": {
+          "value": 110690856,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "model": {
+          "value": "pico-t",
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "envelope": {
+          "build": {
+            "xcframework_release_tag": "llamacpp-b12110-54c34245c6b8",
+            "binary_sha256": {
+              "ios-arm64": "05b1df33d1a5803a510b80b69fd70a79ff8d0a28875d138f4b7147e4ce9411a4",
+              "ios-arm64-simulator": "cb3a381cc2da7e8b9daac9b60148c22ac6fcf6934dfa340c8e3b2fb6fbbf5faa"
+            },
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_seq_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ctx": {
+            "value": 1024,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_batch": {
+            "value": 512,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ubatch": {
+            "value": 64,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_outputs_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_threads": {
+            "value": 4,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "state_reuse": {
+            "value": "sequence_copy",
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          }
+        }
+      },
+      "macos-decision": {
+        "engine_peak_mib": {
+          "value": 245.19,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "engine_load_increment_bytes": {
+          "value": 252707776,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "model": {
+          "value": "basal-omni-pico-Q8_0",
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "envelope": {
+          "build": {
+            "xcframework_release_tag": "llamacpp-b12110-54c34245c6b8",
+            "binary_sha256": {
+              "macos-arm64": "882fe2687f5ad4d146ccb81687f11232a88b7a5ed2ff5020a94a511b1680b6c6"
+            },
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_seq_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ctx": {
+            "value": 2048,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_batch": {
+            "value": 512,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ubatch": {
+            "value": 128,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_outputs_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_threads": {
+            "value": 4,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "state_reuse": {
+            "value": "sequence_copy",
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          }
+        }
+      }
+    }
+  },
+  "values": [
+    {
+      "metric": "readout_all_finite",
+      "statistic": "exact",
+      "unit": "boolean",
+      "value": true,
+      "workload": "decisions-check:macos-decision",
+      "command": "swift build --disable-keychain --product decisions && swift build --disable-keychain --product decisions-reference && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$MAC_MODEL_DIR/macos-decision.release.json\" --profile macos-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\"",
+      "threshold_pct": 0,
+      "outcome": "pass"
+    },
+    {
+      "metric": "state_reuse_delta",
+      "statistic": "max",
+      "unit": "prob",
+      "value": 0.0,
+      "workload": "decisions-check:macos-decision",
+      "command": "swift build --disable-keychain --product decisions && swift build --disable-keychain --product decisions-reference && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$MAC_MODEL_DIR/macos-decision.release.json\" --profile macos-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\"",
+      "threshold_pct": 0,
+      "outcome": "pass"
+    },
+    {
+      "metric": "reference_delta",
+      "statistic": "max",
+      "unit": "prob",
+      "value": 0.0001867,
+      "workload": "decisions-check:macos-decision",
+      "command": "swift build --disable-keychain --product decisions && swift build --disable-keychain --product decisions-reference && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$MAC_MODEL_DIR/macos-decision.release.json\" --profile macos-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\"",
+      "threshold_pct": 0,
+      "outcome": "pass"
+    },
+    {
+      "metric": "readout_all_finite",
+      "statistic": "exact",
+      "unit": "boolean",
+      "value": true,
+      "workload": "decisions-check:ios-decision",
+      "command": "swift build --disable-keychain --product decisions && swift build --disable-keychain --product decisions-reference && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$IOS_MODEL_DIR/ios-decision.release.json\" --profile ios-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\" --derivation-record \"$MANIFESTS_DIR/pico-t-derivation-record.json\" --parent-model \"$MAC_MODEL_DIR/basal-omni-pico-Q8_0.gguf\"",
+      "threshold_pct": 0,
+      "outcome": "pass"
+    },
+    {
+      "metric": "state_reuse_delta",
+      "statistic": "max",
+      "unit": "prob",
+      "value": 0.0010084,
+      "workload": "decisions-check:ios-decision",
+      "command": "swift build --disable-keychain --product decisions && swift build --disable-keychain --product decisions-reference && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$IOS_MODEL_DIR/ios-decision.release.json\" --profile ios-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\" --derivation-record \"$MANIFESTS_DIR/pico-t-derivation-record.json\" --parent-model \"$MAC_MODEL_DIR/basal-omni-pico-Q8_0.gguf\"",
+      "threshold_pct": 0,
+      "outcome": "pass"
+    },
+    {
+      "metric": "trim_divergence",
+      "statistic": "max",
+      "unit": "prob",
+      "value": 0.0,
+      "workload": "decisions-check:ios-decision",
+      "command": "swift build --disable-keychain --product decisions && swift build --disable-keychain --product decisions-reference && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$IOS_MODEL_DIR/ios-decision.release.json\" --profile ios-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\" --derivation-record \"$MANIFESTS_DIR/pico-t-derivation-record.json\" --parent-model \"$MAC_MODEL_DIR/basal-omni-pico-Q8_0.gguf\"",
+      "threshold_pct": 0,
+      "outcome": "pass"
+    }
+  ],
+  "hardware_model": "Mac16,12"
+}
