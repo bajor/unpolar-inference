@@ -5,7 +5,14 @@
   "branch": "r1/069a-inference-metrics-history",
   "checkpoints_count": 1,
   "files_touched": [
-    "docs/measurements/history/2026-12-30-180936Z-floor-mac-8be70b2.json"
+    "Makefile",
+    "docs/measurements/history/README.md",
+    "tools/inference",
+    "tools/lib/governance_checks.py",
+    "tools/lib/metrics_history.py",
+    "tools/lib/metrics_history_record.py",
+    "tools/lib/metrics_history_schema.py",
+    "tools/tests/test_069a_metrics_history.py"
   ],
   "sessions": [
     {
