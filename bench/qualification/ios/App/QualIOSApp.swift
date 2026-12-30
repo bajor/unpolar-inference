@@ -38,22 +38,24 @@ final class QualIOSAppDelegate: UIResponder, UIApplicationDelegate {
         ) else {
             return ["error:missing_app_group"]
         }
-        let srcDir = groupURL.appendingPathComponent("Library/Caches/qualify-078", isDirectory: true)
         guard let docsURL = fm.urls(for: .documentDirectory, in: .userDomainMask).first else {
             return ["error:missing_documents"]
         }
-        let dstDir = docsURL.appendingPathComponent("export/qualify-078", isDirectory: true)
-        try? fm.createDirectory(at: dstDir, withIntermediateDirectories: true)
-        guard let items = try? fm.contentsOfDirectory(atPath: srcDir.path) else {
-            return []
-        }
         var copied: [String] = []
-        for name in items.sorted() where name.hasSuffix(".json") {
-            let src = srcDir.appendingPathComponent(name)
-            let dst = dstDir.appendingPathComponent(name)
-            try? fm.removeItem(at: dst)
-            if (try? fm.copyItem(at: src, to: dst)) != nil {
-                copied.append(name)
+        for subdir in ["qualify-078", "qualify-078p"] {
+            let srcDir = groupURL.appendingPathComponent("Library/Caches/\(subdir)", isDirectory: true)
+            let dstDir = docsURL.appendingPathComponent("export/\(subdir)", isDirectory: true)
+            try? fm.createDirectory(at: dstDir, withIntermediateDirectories: true)
+            guard let items = try? fm.contentsOfDirectory(atPath: srcDir.path) else {
+                continue
+            }
+            for name in items.sorted() where name.hasSuffix(".json") {
+                let src = srcDir.appendingPathComponent(name)
+                let dst = dstDir.appendingPathComponent(name)
+                try? fm.removeItem(at: dst)
+                if (try? fm.copyItem(at: src, to: dst)) != nil {
+                    copied.append("\(subdir)/\(name)")
+                }
             }
         }
         return copied

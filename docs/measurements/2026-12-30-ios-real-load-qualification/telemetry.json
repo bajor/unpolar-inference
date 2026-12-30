@@ -1,0 +1,443 @@
+{
+  "after_load_bytes": 73287736,
+  "after_unload_bytes": 6407816,
+  "cap_mib": 124.0,
+  "crash_log_audit": {
+    "in_flight_marker_cleared": true,
+    "jetsam_kills": 0,
+    "new_crash_logs": [],
+    "post_run_log_count": 72,
+    "pre_run_log_count": 72,
+    "unmatched_terminations": 0
+  },
+  "device_class": "floor-mobile",
+  "device_ram_gib": 8,
+  "during_posts_ru_majflt_delta": 1151,
+  "during_posts_task_pageins_delta": 1151,
+  "hardware_model": "iPad15,3",
+  "idle_baseline_bytes": 3065432,
+  "items": [
+    {
+      "all_finite": true,
+      "filter_count": 3,
+      "item_index": 1,
+      "item_total_ms": 1312.03,
+      "per_question_ms": [
+        204.44,
+        205.74
+      ],
+      "phys_footprint_bytes": 113461376,
+      "phys_footprint_mib": 108.21,
+      "phys_footprint_peak_bytes": 113608832,
+      "phys_footprint_peak_mib": 108.35,
+      "prefill_ms": 697.06,
+      "ru_majflt_delta": 1150,
+      "state_key": "median_pl",
+      "state_reuse_hits": 3,
+      "task_pageins_delta": 1150
+    },
+    {
+      "all_finite": true,
+      "filter_count": 4,
+      "item_index": 2,
+      "item_total_ms": 2100.03,
+      "per_question_ms": [
+        200.01,
+        201.45,
+        201.75
+      ],
+      "phys_footprint_bytes": 113608832,
+      "phys_footprint_mib": 108.35,
+      "phys_footprint_peak_bytes": 113805440,
+      "phys_footprint_peak_mib": 108.53,
+      "prefill_ms": 1294.79,
+      "ru_majflt_delta": 0,
+      "state_key": "window_pl",
+      "state_reuse_hits": 4,
+      "task_pageins_delta": 0
+    },
+    {
+      "all_finite": true,
+      "filter_count": 5,
+      "item_index": 3,
+      "item_total_ms": 1156.47,
+      "per_question_ms": [
+        160.75,
+        156.42,
+        169.52,
+        158.09
+      ],
+      "phys_footprint_bytes": 113477760,
+      "phys_footprint_mib": 108.22,
+      "phys_footprint_peak_bytes": 113805440,
+      "phys_footprint_peak_mib": 108.53,
+      "prefill_ms": 353.32,
+      "ru_majflt_delta": 1,
+      "state_key": "median_en",
+      "state_reuse_hits": 5,
+      "task_pageins_delta": 1
+    },
+    {
+      "all_finite": true,
+      "filter_count": 3,
+      "item_index": 4,
+      "item_total_ms": 1104.84,
+      "per_question_ms": [
+        156.8,
+        151.38
+      ],
+      "phys_footprint_bytes": 113477760,
+      "phys_footprint_mib": 108.22,
+      "phys_footprint_peak_bytes": 113805440,
+      "phys_footprint_peak_mib": 108.53,
+      "prefill_ms": 644.75,
+      "ru_majflt_delta": 0,
+      "state_key": "window_en",
+      "state_reuse_hits": 3,
+      "task_pageins_delta": 0
+    },
+    {
+      "all_finite": true,
+      "filter_count": 4,
+      "item_index": 5,
+      "item_total_ms": 1299.23,
+      "per_question_ms": [
+        186.98,
+        180.92,
+        177.35
+      ],
+      "phys_footprint_bytes": 113461376,
+      "phys_footprint_mib": 108.21,
+      "phys_footprint_peak_bytes": 113805440,
+      "phys_footprint_peak_mib": 108.53,
+      "prefill_ms": 572.71,
+      "ru_majflt_delta": 0,
+      "state_key": "median_pl",
+      "state_reuse_hits": 4,
+      "task_pageins_delta": 0
+    },
+    {
+      "all_finite": true,
+      "filter_count": 5,
+      "item_index": 6,
+      "item_total_ms": 2121.33,
+      "per_question_ms": [
+        181.14,
+        184.85,
+        184.36,
+        221.74
+      ],
+      "phys_footprint_bytes": 113510528,
+      "phys_footprint_mib": 108.25,
+      "phys_footprint_peak_bytes": 113805440,
+      "phys_footprint_peak_mib": 108.53,
+      "prefill_ms": 1164.33,
+      "ru_majflt_delta": 0,
+      "state_key": "window_pl",
+      "state_reuse_hits": 5,
+      "task_pageins_delta": 0
+    },
+    {
+      "all_finite": true,
+      "filter_count": 3,
+      "item_index": 7,
+      "item_total_ms": 780.43,
+      "per_question_ms": [
+        153.22,
+        152.96
+      ],
+      "phys_footprint_bytes": 113444992,
+      "phys_footprint_mib": 108.19,
+      "phys_footprint_peak_bytes": 113805440,
+      "phys_footprint_peak_mib": 108.53,
+      "prefill_ms": 321.01,
+      "ru_majflt_delta": 0,
+      "state_key": "median_en",
+      "state_reuse_hits": 3,
+      "task_pageins_delta": 0
+    },
+    {
+      "all_finite": true,
+      "filter_count": 4,
+      "item_index": 8,
+      "item_total_ms": 1291.36,
+      "per_question_ms": [
+        156.13,
+        149.33,
+        163.35
+      ],
+      "phys_footprint_bytes": 113412224,
+      "phys_footprint_mib": 108.16,
+      "phys_footprint_peak_bytes": 113805440,
+      "phys_footprint_peak_mib": 108.53,
+      "prefill_ms": 665.85,
+      "ru_majflt_delta": 0,
+      "state_key": "window_en",
+      "state_reuse_hits": 4,
+      "task_pageins_delta": 0
+    },
+    {
+      "all_finite": true,
+      "filter_count": 5,
+      "item_index": 9,
+      "item_total_ms": 1519.61,
+      "per_question_ms": [
+        190.76,
+        185.91,
+        175.22,
+        215.32
+      ],
+      "phys_footprint_bytes": 113412224,
+      "phys_footprint_mib": 108.16,
+      "phys_footprint_peak_bytes": 113805440,
+      "phys_footprint_peak_mib": 108.53,
+      "prefill_ms": 566.2,
+      "ru_majflt_delta": 0,
+      "state_key": "median_pl",
+      "state_reuse_hits": 5,
+      "task_pageins_delta": 0
+    },
+    {
+      "all_finite": true,
+      "filter_count": 3,
+      "item_index": 10,
+      "item_total_ms": 1680.93,
+      "per_question_ms": [
+        175.68,
+        179.19
+      ],
+      "phys_footprint_bytes": 113412224,
+      "phys_footprint_mib": 108.16,
+      "phys_footprint_peak_bytes": 113805440,
+      "phys_footprint_peak_mib": 108.53,
+      "prefill_ms": 1149.78,
+      "ru_majflt_delta": 0,
+      "state_key": "window_pl",
+      "state_reuse_hits": 3,
+      "task_pageins_delta": 0
+    },
+    {
+      "all_finite": true,
+      "filter_count": 4,
+      "item_index": 11,
+      "item_total_ms": 917.66,
+      "per_question_ms": [
+        152.43,
+        148.41,
+        155.82
+      ],
+      "phys_footprint_bytes": 113428608,
+      "phys_footprint_mib": 108.17,
+      "phys_footprint_peak_bytes": 113805440,
+      "phys_footprint_peak_mib": 108.53,
+      "prefill_ms": 308.3,
+      "ru_majflt_delta": 0,
+      "state_key": "median_en",
+      "state_reuse_hits": 4,
+      "task_pageins_delta": 0
+    },
+    {
+      "all_finite": true,
+      "filter_count": 5,
+      "item_index": 12,
+      "item_total_ms": 1403.11,
+      "per_question_ms": [
+        154.89,
+        148.85,
+        157.9,
+        157.72
+      ],
+      "phys_footprint_bytes": 113428608,
+      "phys_footprint_mib": 108.17,
+      "phys_footprint_peak_bytes": 113805440,
+      "phys_footprint_peak_mib": 108.53,
+      "prefill_ms": 628.34,
+      "ru_majflt_delta": 0,
+      "state_key": "window_en",
+      "state_reuse_hits": 5,
+      "task_pageins_delta": 0
+    },
+    {
+      "all_finite": true,
+      "filter_count": 3,
+      "item_index": 13,
+      "item_total_ms": 1075.87,
+      "per_question_ms": [
+        173.27,
+        176.18
+      ],
+      "phys_footprint_bytes": 113363072,
+      "phys_footprint_mib": 108.11,
+      "phys_footprint_peak_bytes": 113805440,
+      "phys_footprint_peak_mib": 108.53,
+      "prefill_ms": 552.83,
+      "ru_majflt_delta": 0,
+      "state_key": "median_pl",
+      "state_reuse_hits": 3,
+      "task_pageins_delta": 0
+    },
+    {
+      "all_finite": true,
+      "filter_count": 4,
+      "item_index": 14,
+      "item_total_ms": 1853.08,
+      "per_question_ms": [
+        174.61,
+        177.95,
+        180.51
+      ],
+      "phys_footprint_bytes": 113363072,
+      "phys_footprint_mib": 108.11,
+      "phys_footprint_peak_bytes": 113805440,
+      "phys_footprint_peak_mib": 108.53,
+      "prefill_ms": 1141.5,
+      "ru_majflt_delta": 0,
+      "state_key": "window_pl",
+      "state_reuse_hits": 4,
+      "task_pageins_delta": 0
+    },
+    {
+      "all_finite": true,
+      "filter_count": 5,
+      "item_index": 15,
+      "item_total_ms": 1110.52,
+      "per_question_ms": [
+        160.05,
+        161.58,
+        169.26,
+        158.86
+      ],
+      "phys_footprint_bytes": 113363072,
+      "phys_footprint_mib": 108.11,
+      "phys_footprint_peak_bytes": 113805440,
+      "phys_footprint_peak_mib": 108.53,
+      "prefill_ms": 300.43,
+      "ru_majflt_delta": 0,
+      "state_key": "median_en",
+      "state_reuse_hits": 5,
+      "task_pageins_delta": 0
+    },
+    {
+      "all_finite": true,
+      "filter_count": 3,
+      "item_index": 16,
+      "item_total_ms": 1088.73,
+      "per_question_ms": [
+        151.2,
+        152.46
+      ],
+      "phys_footprint_bytes": 113363072,
+      "phys_footprint_mib": 108.11,
+      "phys_footprint_peak_bytes": 113805440,
+      "phys_footprint_peak_mib": 108.53,
+      "prefill_ms": 633.35,
+      "ru_majflt_delta": 0,
+      "state_key": "window_en",
+      "state_reuse_hits": 3,
+      "task_pageins_delta": 0
+    },
+    {
+      "all_finite": true,
+      "filter_count": 4,
+      "item_index": 17,
+      "item_total_ms": 1266.07,
+      "per_question_ms": [
+        174.76,
+        181.84,
+        173.74
+      ],
+      "phys_footprint_bytes": 113363072,
+      "phys_footprint_mib": 108.11,
+      "phys_footprint_peak_bytes": 113805440,
+      "phys_footprint_peak_mib": 108.53,
+      "prefill_ms": 560.66,
+      "ru_majflt_delta": 0,
+      "state_key": "median_pl",
+      "state_reuse_hits": 4,
+      "task_pageins_delta": 0
+    },
+    {
+      "all_finite": true,
+      "filter_count": 5,
+      "item_index": 18,
+      "item_total_ms": 2117.69,
+      "per_question_ms": [
+        181.86,
+        179.3,
+        175.09,
+        233.92
+      ],
+      "phys_footprint_bytes": 113363072,
+      "phys_footprint_mib": 108.11,
+      "phys_footprint_peak_bytes": 113805440,
+      "phys_footprint_peak_mib": 108.53,
+      "prefill_ms": 1167.62,
+      "ru_majflt_delta": 0,
+      "state_key": "window_pl",
+      "state_reuse_hits": 5,
+      "task_pageins_delta": 0
+    },
+    {
+      "all_finite": true,
+      "filter_count": 3,
+      "item_index": 19,
+      "item_total_ms": 759.54,
+      "per_question_ms": [
+        153.26,
+        149.13
+      ],
+      "phys_footprint_bytes": 113363072,
+      "phys_footprint_mib": 108.11,
+      "phys_footprint_peak_bytes": 113805440,
+      "phys_footprint_peak_mib": 108.53,
+      "prefill_ms": 307.73,
+      "ru_majflt_delta": 0,
+      "state_key": "median_en",
+      "state_reuse_hits": 3,
+      "task_pageins_delta": 0
+    },
+    {
+      "all_finite": true,
+      "filter_count": 4,
+      "item_index": 20,
+      "item_total_ms": 1239.69,
+      "per_question_ms": [
+        154.69,
+        149.51,
+        158.82
+      ],
+      "phys_footprint_bytes": 113363072,
+      "phys_footprint_mib": 108.11,
+      "phys_footprint_peak_bytes": 113805440,
+      "phys_footprint_peak_mib": 108.53,
+      "prefill_ms": 621.45,
+      "ru_majflt_delta": 0,
+      "state_key": "window_en",
+      "state_reuse_hits": 4,
+      "task_pageins_delta": 0
+    }
+  ],
+  "kernel_limit_mib": 180.0,
+  "load_ms": 757.79,
+  "marketing_name": "iPad Air 11-inch (M3)",
+  "max_filter_count": 5,
+  "measured_at_utc": "2026-12-30T12:08:58Z",
+  "memory_unit": "MiB",
+  "min_filter_count": 3,
+  "os_build": "24B156",
+  "os_version": "27.2.1",
+  "per_question_p50_ms": 173.27,
+  "per_question_p95_ms": 215.32,
+  "phys_footprint_peak_bytes": 113805440,
+  "phys_footprint_peak_mib": 108.53,
+  "pid": 1597,
+  "post_count": 20,
+  "prefill_p50_ms": 621.45,
+  "prefill_p95_ms": 1167.62,
+  "process_role": "safari_web_extension_handler",
+  "profile": "ios-decision",
+  "ru_majflt_delta": 35201,
+  "safari_tabs_open": 14,
+  "schema": 1,
+  "task_pageins_delta": 35201
+}

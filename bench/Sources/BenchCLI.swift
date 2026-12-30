@@ -47,13 +47,15 @@ struct BenchCLI {
             exit(runValidateFixtures(Array(args.dropFirst())))
         case "evaluate-qualification":
             exit(runEvaluateQualification(Array(args.dropFirst())))
+        case "evaluate-ios-real-load":
+            exit(IOSRealLoadCLICommand.run(Array(args.dropFirst()), writeError: writeError))
         case "render-qual-prompts":
             exit(runRenderQualPrompts(Array(args.dropFirst())))
         default:
             writeError(
                 "Unsupported subcommand '\(subcommand)'. Expected: "
                     + "report, validate-golden, validate-fixtures, "
-                    + "evaluate-qualification, render-qual-prompts"
+                    + "evaluate-qualification, evaluate-ios-real-load, render-qual-prompts"
             )
             exit(2)
         }
