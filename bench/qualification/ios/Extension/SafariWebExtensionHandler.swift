@@ -20,6 +20,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         let repetitions = (message["repetitions"] as? NSNumber)?.intValue ?? 3
         let freshPIDExit = (message["fresh_pid_exit"] as? Bool) ?? false
         let resultFile = message["result_file"] as? String
+        let resultDir = sanitizeSubdir(message["result_dir"] as? String)
         let executor = Self.sharedExecutor
 
         let processRole = "safari_web_extension_handler"
@@ -28,6 +29,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             finish(
                 context: context,
                 payload: ["status": "error", "error": "missing_bundled_model_framework_resources"],
+                resultDir: resultDir,
                 resultFile: resultFile,
                 freshPIDExit: false
             )
@@ -81,6 +83,31 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             output = executor.runTokenizerMismatchCheck(config: config)
         case "state_reuse_check":
             output = executor.runStateReuseCheck(config: config)
+        case "real_load_start":
+            let posts = (message["posts"] as? NSNumber)?.intValue ?? 20
+            let minFilters = (message["min_filters"] as? NSNumber)?.intValue ?? 3
+            let maxFilters = (message["max_filters"] as? NSNumber)?.intValue ?? 5
+            let tabs = (message["tabs"] as? NSNumber)?.intValue ?? 14
+            output = executor.runRealLoadStart(
+                config: config,
+                postCount: posts,
+                minFilters: minFilters,
+                maxFilters: maxFilters,
+                safariTabsOpen: tabs,
+                inFlightMarkerURL: appGroupFileURL(subdir: resultDir, filename: "in-flight.json")
+            )
+        case "real_load_post":
+            let itemIndex = (message["item_index"] as? NSNumber)?.intValue ?? 1
+            let stateKey = message["state_key"] as? String ?? "median_pl"
+            let filterCount = (message["filter_count"] as? NSNumber)?.intValue ?? 3
+            output = executor.runRealLoadPost(
+                itemIndex: itemIndex,
+                stateKey: stateKey,
+                filterCount: filterCount
+            )
+        case "real_load_finish":
+            let tabs = (message["tabs"] as? NSNumber)?.intValue
+            output = executor.runRealLoadFinish(safariTabsOpen: tabs)
         default:
             output = ["status": "error", "error": "unknown_command:\(command)"]
         }
@@ -89,6 +116,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         finish(
             context: context,
             payload: output,
+            resultDir: resultDir,
             resultFile: resultFile,
             freshPIDExit: freshPIDExit
         )
@@ -97,11 +125,12 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
     private func finish(
         context: NSExtensionContext,
         payload: [String: Any],
+        resultDir: String,
         resultFile: String?,
         freshPIDExit: Bool
     ) {
         if let resultFile, !resultFile.isEmpty, !resultFile.contains("/") {
-            writeToAppGroup(filename: resultFile, payload: payload)
+            writeToAppGroup(subdir: resultDir, filename: resultFile, payload: payload)
         }
         let response = NSExtensionItem()
         response.userInfo = [SFExtensionMessageKey: payload]
@@ -114,13 +143,27 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         }
     }
 
-    private func writeToAppGroup(filename: String, payload: [String: Any]) {
+    private func sanitizeSubdir(_ raw: String?) -> String {
+        guard let raw, raw == "qualify-078p" else { return "qualify-078" }
+        return raw
+    }
+
+    private func appGroupFileURL(subdir: String, filename: String) -> URL? {
+        guard let container = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: Self.appGroupID
+        ) else { return nil }
+        return container
+            .appendingPathComponent("Library/Caches/\(subdir)", isDirectory: true)
+            .appendingPathComponent(filename)
+    }
+
+    private func writeToAppGroup(subdir: String, filename: String, payload: [String: Any]) {
+        guard let target = appGroupFileURL(subdir: subdir, filename: filename) else { return }
         let fm = FileManager.default
-        guard let container = fm.containerURL(forSecurityApplicationGroupIdentifier: Self.appGroupID)
-        else { return }
-        let dir = container.appendingPathComponent("Library/Caches/qualify-078", isDirectory: true)
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        let target = dir.appendingPathComponent(filename)
+        try? fm.createDirectory(
+            at: target.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
         if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]) {
             try? data.write(to: target, options: .atomic)
         }

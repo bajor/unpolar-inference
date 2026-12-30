@@ -54,6 +54,71 @@ final class QualificationIOSUITests: XCTestCase {
         )
     }
 
+    /// `078p`: opens 12–15 active Mobile Safari tabs to create real WebKit background memory
+    /// pressure, then runs 20 sequential posts x 3–5 filters inside `SafariWebExtensionHandler`.
+    @MainActor
+    func test05RealLoadSafariTabPressure() async throws {
+        let env = ProcessInfo.processInfo.environment
+        let targetTabs = max(12, min(15, Int(env["UNPOLAR_078P_TABS"] ?? "14") ?? 14))
+        let posts = max(20, Int(env["UNPOLAR_078P_POSTS"] ?? "20") ?? 20)
+        let minFilters = max(3, Int(env["UNPOLAR_078P_MIN_FILTERS"] ?? "3") ?? 3)
+        let maxFilters = max(minFilters, Int(env["UNPOLAR_078P_MAX_FILTERS"] ?? "5") ?? 5)
+
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        safari.terminate()
+        try await Task.sleep(for: .seconds(2))
+
+        // Open (targetTabs - 1) distinct real public pages in separate Safari tabs so WebKit
+        // WebContent/GPU/Networking processes hold genuine background memory pressure.
+        let backgroundURLs = [
+            "https://www.apple.com/",
+            "https://developer.apple.com/",
+            "https://webkit.org/",
+            "https://www.swift.org/",
+            "https://en.wikipedia.org/wiki/WebKit",
+            "https://en.wikipedia.org/wiki/Safari_(web_browser)",
+            "https://en.wikipedia.org/wiki/Swift_(programming_language)",
+            "https://en.wikipedia.org/wiki/Memory-mapped_file",
+            "https://www.w3.org/TR/",
+            "https://www.iana.org/domains/reserved",
+            "https://www.rfc-editor.org/",
+            "https://httpbin.org/html",
+            "https://www.gnu.org/",
+            "https://www.kernel.org/",
+        ]
+        let bgCount = targetTabs - 1
+        for idx in 0..<bgCount {
+            let urlString = backgroundURLs[idx % backgroundURLs.count]
+            guard let bgURL = URL(string: urlString) else { continue }
+            safari.open(bgURL)
+            try await Task.sleep(for: .seconds(2))
+        }
+
+        let nonce = "\(Int(Date().timeIntervalSince1970))_078p"
+        let query =
+            "command=real_load_session&posts=\(posts)&min_filters=\(minFilters)"
+            + "&max_filters=\(maxFilters)&tabs=\(targetTabs)"
+            + "&result_dir=qualify-078p&result_file=ios-078p-real-load.json&fresh_pid_exit=1"
+        guard let qualURL = URL(string: "https://example.com/?r=\(nonce)#qualify?\(query)") else {
+            XCTFail("Invalid URL for 078p real-load step")
+            return
+        }
+        safari.open(qualURL)
+
+        let marker = await waitForMarkerText(in: safari, prefix: "QUALIFY_DONE:", timeout: 300)
+        let summary = "078p_real_load(tabs=\(targetTabs),posts=\(posts),filters=\(minFilters)-\(maxFilters)) -> \(marker ?? "TIMEOUT")"
+        let attachment = XCTAttachment(string: summary)
+        attachment.name = "ios-078p-real-load.txt"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        XCTAssertNotNil(marker, "Timed out waiting for Mobile Safari 078p real-load session")
+        XCTAssertTrue(
+            marker?.contains(":ok:") == true,
+            "078p real-load step did not return status=ok: \(marker ?? "nil")"
+        )
+        try await Task.sleep(for: .seconds(2))
+    }
+
     @MainActor
     private func runSafariStep(name: String, query: String, timeout: TimeInterval) async throws {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")

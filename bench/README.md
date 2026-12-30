@@ -58,9 +58,50 @@ breached gate while still writing both `--out-json` and `--out-md`):
 
 ## Device Qualification & Language Notes
 
-- Device harness execution, Safari extension handler targets, and floor-device
-  qualification arrive in task `078` (with architecture-diagram and reporting
-  skills in `066d` and `066g`).
+- Qualifying tier (`078`) runs production Swift `BasalRuntime` inside the real
+  iOS `SafariWebExtensionHandler` on `floor-mobile` (`iPad Air M3`, `iPad15,3`,
+  `GGML_METAL=OFF`) and sandboxed macOS `ExtXPC` on `floor-mac` (`Mac16,12`,
+  Metal + CPU reference). See `bench/qualification/` and
+  `docs/measurements/2026-12-29-decision-runtime-qualification/index.md`.
+- **Mandatory R1 iOS Real-Load Jetsam & `mmap` Thrashing Gate (`078p`,
+  `ADR-0072`, `ADR-0085`):**
+  - Target hardware: tightest owned/admitted `>= 8 GiB` mobile floor
+    (`floor-mobile` `iPad Air M3`, `iPad15,3`, preserving automated `floor-mobile`
+    CI routing per `ADR-0065`).
+  - Background pressure: **12–15 active Mobile Safari tabs** open concurrently
+    with the qualification tab.
+  - Workload: **20 sequential posts x 3–5 filters** (`3` = `ADR-0066`
+    production cap; `4–5` = stress margin) inside `SafariWebExtensionHandler`
+    running `BasalRuntime` + `pico-t-Q8_0.gguf` (`mmap`, zero `mlock`, zero
+    weight repacking, `GGML_METAL=OFF`).
+  - Hard pass criteria enforced by `bench evaluate-ios-real-load` (blocking R1
+    iOS release in `078b` / `079` / `064`; failing restricts R1 TestFlight beta
+    to macOS-only per `ADR-0064` / `ADR-0069`):
+    - **0 Jetsam kills** (`per-process-limit`, `vnode`, or `system` kill audited
+      via `xcrun devicectl device info files --domain-type systemCrashLogs` pre/post
+      diff and atomic in-flight marker).
+    - **Peak `phys_footprint_peak_mib < 115.00 MiB`** strictly in binary MiB
+      (`1 MiB = 1,048,576 B`), ensuring `cap_headroom_mib > 9.00 MiB`
+      (`124.0 - peak_mib`) and `jetsam_headroom_mib > 65.00 MiB`
+      (`180.0 - peak_mib`).
+    - Complete per-item and session telemetry exported to JSON and Markdown:
+      `phys_footprint_peak_mib`, `cap_headroom_mib`, `jetsam_headroom_mib`,
+      `ru_majflt_delta`, `task_pageins_delta`, `prefill_p50_ms`,
+      `prefill_p95_ms`, `per_question_p50_ms`, and `per_question_p95_ms`
+      (strictly after `llama_memory_seq_cp`).
+  - Reproducible run command (taking `device_lock("floor-mobile")`):
+    ```sh
+    bench/scripts/run-ios-real-load-qualification.sh \
+      --tabs 12-15 --posts 20 --filters 3-5 \
+      --model-dir <external-picot-dir>
+    ```
+  - Offline gate evaluation and JSON/Markdown report rendering:
+    ```sh
+    swift run bench evaluate-ios-real-load \
+      --input <telemetry.json> \
+      --out-json <report.json> \
+      --out-md <index.md>
+    ```
 - **Tokenizer impact per language:** the chosen tokenizer for a given language
   determines how many tokens a `storage_char_limit` post consumes, directly
   driving both state prefill latency and how many characters fit inside `n_ctx`

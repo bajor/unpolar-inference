@@ -75,6 +75,63 @@
           });
         }
       }
+    } else if (command === "real_load_session") {
+      const posts = Number.parseInt(params.get("posts") || "20", 10);
+      const minFilters = Number.parseInt(params.get("min_filters") || "3", 10);
+      const maxFilters = Number.parseInt(params.get("max_filters") || "5", 10);
+      const tabs = Number.parseInt(params.get("tabs") || "14", 10);
+      const resultDir = params.get("result_dir") || "qualify-078p";
+      const resultFile = params.get("result_file") || "ios-078p-real-load.json";
+      const freshPIDExit = params.get("fresh_pid_exit") === "1";
+
+      const start = await sendNative({
+        command: "real_load_start",
+        posts,
+        min_filters: minFilters,
+        max_filters: maxFilters,
+        tabs,
+        result_dir: resultDir
+      });
+      if (start.status !== "ok") {
+        response = start;
+      } else {
+        const expectedPid = start.pid;
+        const stateKeys = ["median_pl", "window_pl", "median_en", "window_en"];
+        const filterSpan = Math.max(1, maxFilters - minFilters + 1);
+        let failed = null;
+        for (let idx = 1; idx <= posts; idx += 1) {
+          const stateKey = stateKeys[(idx - 1) % stateKeys.length];
+          const filterCount = minFilters + ((idx - 1) % filterSpan);
+          const postRes = await sendNative({
+            command: "real_load_post",
+            item_index: idx,
+            state_key: stateKey,
+            filter_count: filterCount,
+            result_dir: resultDir
+          });
+          if (postRes.status !== "ok" || postRes.pid !== expectedPid) {
+            failed = {
+              status: "error",
+              error: "real_load_post_failed_or_pid_changed",
+              expectedPid,
+              item_index: idx,
+              postRes
+            };
+            break;
+          }
+        }
+        if (failed) {
+          response = failed;
+        } else {
+          response = await sendNative({
+            command: "real_load_finish",
+            tabs,
+            result_dir: resultDir,
+            result_file: resultFile,
+            fresh_pid_exit: freshPIDExit
+          });
+        }
+      }
     } else {
       const payload = {
         command,
