@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -22,9 +24,6 @@ sys.path.insert(0, str(SCRIPT_DIR.parent))
 from device_lock import device_lock
 
 APP_BUNDLE_ID = "org.unpolar.HandlerMemoryProbe"
-RUNTIME_XCFRAMEWORK_TAG = "llamacpp-b12110-54c34245c6b8"
-IOS_ARM64_BINARY_SHA256 = "05b1df33d1a5803a510b80b69fd70a79ff8d0a28875d138f4b7147e4ce9411a4"
-PICOT_GGUF_SHA256 = "ba99856d723aa132568e8959fef94f52ba60a7cce51042c0b255d2c2ef3dd89e"
 
 # Exact admitted >= 8 GiB mobile floor models (never match by marketing-name substring).
 ADMITTED_MOBILE_FLOOR_MODELS: dict[str, int] = {
@@ -80,12 +79,13 @@ def diff_crash_logs(
     return sorted(rel for rel, sig in after.items() if before.get(rel) != sig)
 
 
-def _decode_ips_objects(content: str) -> list[dict[str, Any]]:
-    """Decode one or two concatenated JSON objects from an Apple .ips file."""
+def _decode_ips_objects(content: str) -> tuple[list[dict[str, Any]], bool]:
+    """Decode concatenated JSON objects from an Apple .ips file and flag trailing corruption."""
     decoder = json.JSONDecoder()
     idx = 0
     length = len(content)
     objs: list[dict[str, Any]] = []
+    parse_error = False
     while idx < length:
         while idx < length and content[idx].isspace():
             idx += 1
@@ -94,11 +94,12 @@ def _decode_ips_objects(content: str) -> list[dict[str, Any]]:
         try:
             parsed, next_idx = decoder.raw_decode(content, idx)
         except json.JSONDecodeError:
+            parse_error = True
             break
         if isinstance(parsed, dict):
             objs.append(parsed)
         idx = next_idx
-    return objs
+    return objs, parse_error
 
 
 def _matches_target_process(name: Any, pid: Any, measured_pids: set[int]) -> bool:
@@ -113,19 +114,22 @@ def inspect_crash_log_text(
     filename: str,
     content: str,
     measured_pids: set[int] | None = None,
-) -> tuple[bool, bool]:
-    """Return (is_jetsam_kill, is_unmatched_termination) matching only actual victims."""
+) -> tuple[bool, bool, bool]:
+    """Return (is_jetsam_kill, is_unmatched_termination, parse_failed)."""
     pids = measured_pids or set()
-    objs = _decode_ips_objects(content)
+    objs, parse_error = _decode_ips_objects(content)
     if objs:
         is_jetsam_doc = "JetsamEvent" in filename or any(
             obj.get("bug_type") == "298" or "processes" in obj for obj in objs
         )
         if is_jetsam_doc:
+            saw_processes_list = False
+            saw_flat_reason = False
             for obj in objs:
                 procs = obj.get("processes")
                 if not isinstance(procs, list):
                     continue
+                saw_processes_list = True
                 for proc in procs:
                     if not isinstance(proc, dict):
                         continue
@@ -133,13 +137,17 @@ def inspect_crash_log_text(
                     if not reason:
                         continue
                     if _matches_target_process(proc.get("name"), proc.get("pid"), pids):
-                        return True, True
+                        return True, True, False
             # Single-object flat Jetsam test format: {"reason": ..., "name": ...}
             for obj in objs:
                 reason = str(obj.get("reason") or "").strip()
-                if reason and _matches_target_process(obj.get("name"), obj.get("pid"), pids):
-                    return True, True
-            return False, False
+                if reason:
+                    saw_flat_reason = True
+                    if _matches_target_process(obj.get("name"), obj.get("pid"), pids):
+                        return True, True, False
+            if parse_error or (not saw_processes_list and not saw_flat_reason):
+                return True, True, True
+            return False, False, False
 
         # Non-Jetsam .ips crash report: match procName/app_name/pid of crashing process.
         for obj in objs:
@@ -148,8 +156,13 @@ def inspect_crash_log_text(
             if _matches_target_process(proc_name, proc_pid, pids):
                 reason = str(obj.get("termination", {})).lower()
                 is_jetsam = any(r in reason for r in JETSAM_REASONS)
-                return is_jetsam, True
-        return False, False
+                return is_jetsam, True, False
+        if parse_error:
+            return False, True, True
+        return False, False, False
+
+    if parse_error and (filename.endswith(".ips") or "JetsamEvent" in filename):
+        return ("jetsam" in filename.lower()), True, True
 
     # Plain-text fallback when the log is not JSON.
     lowered = content.lower()
@@ -157,13 +170,13 @@ def inspect_crash_log_text(
         f"pid {pid}" in lowered or f"[{pid}]" in content for pid in pids
     )
     if not mentions_target:
-        return False, False
+        return False, False, False
     is_jetsam = "JetsamEvent" in filename or any(r in lowered for r in JETSAM_REASONS)
     if is_jetsam:
-        return True, True
+        return True, True, False
     if "Exception Type" in content or "Termination Reason" in content:
-        return False, True
-    return False, False
+        return False, True, False
+    return False, False, False
 
 
 def discover_mobile_floor_device_from_payload(data: dict[str, Any]) -> dict[str, Any]:
@@ -287,7 +300,11 @@ def _audit_new_crash_logs(
                 jetsam_kills += 1
             continue
         content = dest_file.read_text(encoding="utf-8", errors="replace")
-        is_jetsam, is_unmatched = inspect_crash_log_text(rel, content, measured_pids=measured_pids)
+        is_jetsam, is_unmatched, parse_failed = inspect_crash_log_text(
+            rel, content, measured_pids=measured_pids
+        )
+        if parse_failed:
+            unreadable_names.append(rel)
         if is_jetsam:
             jetsam_kills += 1
         if is_unmatched:
@@ -295,7 +312,99 @@ def _audit_new_crash_logs(
     return jetsam_kills, unmatched, audited_names, unreadable_names
 
 
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _load_ios_contract_provenance(repo_root: Path = REPO_ROOT) -> dict[str, str]:
+    """Read authoritative ios-decision runtime and model digests from contract/profiles.yaml."""
+    profiles_text = (repo_root / "contract" / "profiles.yaml").read_text(encoding="utf-8")
+    ios_section = profiles_text.split("  ios-decision:\n", 1)[1].split("  macos-decision:\n", 1)[0]
+
+    def _extract(pattern: str, field: str) -> str:
+        match = re.search(pattern, ios_section, flags=re.MULTILINE)
+        if not match:
+            raise RuntimeError(f"Could not extract {field} from contract/profiles.yaml")
+        return match.group(1).strip()
+
+    tag = _extract(r"^\s+xcframework_release_tag:\s*(\S+)\s*$", "xcframework_release_tag")
+    zip_sha = _extract(r"^\s+xcframework_zip_sha256:\s*([0-9a-f]{64})\s*$", "xcframework_zip_sha256")
+    ios_bin_sha = _extract(r"^\s+ios-arm64:\s*([0-9a-f]{64})\s*$", "binary_sha256.ios-arm64")
+    model_sha = _extract(
+        r"^\s+model:\n(?:\s+.*\n)*?\s+sha256:\s*([0-9a-f]{64})\s*$",
+        "model.sha256",
+    )
+
+    package_text = (repo_root / "Package.swift").read_text(encoding="utf-8")
+    if os.environ.get("UNPOLAR_LOCAL_XCFRAMEWORK") == "1":
+        raise RuntimeError(
+            "UNPOLAR_LOCAL_XCFRAMEWORK=1 is forbidden during 078p qualification"
+        )
+    if tag not in package_text or zip_sha not in package_text:
+        raise RuntimeError(
+            f"Package.swift LlamaRuntime pin does not match contract/profiles.yaml ({tag}, {zip_sha})"
+        )
+    return {
+        "runtime_xcframework_tag": tag,
+        "xcframework_zip_sha256": zip_sha,
+        "runtime_binary_sha256": ios_bin_sha,
+        "model_sha256": model_sha,
+    }
+
+
+def _verify_build_provenance(
+    ios_dir: Path,
+    app_path: Path,
+    expected_commit: str,
+    contract_prov: dict[str, str],
+) -> dict[str, str]:
+    """Verify the installed .app bundle matches current HEAD and the contract GGUF digest."""
+    prov_path = ios_dir / "build-provenance.json"
+    if not prov_path.is_file():
+        raise RuntimeError(
+            f"Missing {prov_path}; rebuild without --skip-build so source_commit is verified"
+        )
+    prov = json.loads(prov_path.read_text(encoding="utf-8"))
+    built_commit = str(prov.get("source_commit") or "").strip()
+    if not built_commit or built_commit != expected_commit:
+        raise RuntimeError(
+            f"Stale iOS qualification bundle: build-provenance.json source_commit={built_commit} "
+            f"!= repo HEAD {expected_commit}. Rebuild without --skip-build."
+        )
+    gguf_path = app_path / "Frameworks" / "BenchBundledModel.framework" / "pico-t-Q8_0.gguf"
+    if not gguf_path.is_file():
+        raise RuntimeError(f"Bundled model missing from app: {gguf_path}")
+    actual_gguf_sha = _sha256_file(gguf_path)
+    recorded_gguf_sha = str(prov.get("gguf_sha256") or "").strip()
+    if recorded_gguf_sha != actual_gguf_sha:
+        raise RuntimeError(
+            f"Bundled GGUF modified since build: provenance={recorded_gguf_sha} "
+            f"!= actual={actual_gguf_sha}"
+        )
+    expected_model_sha = contract_prov["model_sha256"]
+    if actual_gguf_sha != expected_model_sha:
+        raise RuntimeError(
+            f"Bundled GGUF SHA-256 mismatch: actual={actual_gguf_sha} "
+            f"!= contract/profiles.yaml {expected_model_sha}"
+        )
+    return {
+        "source_commit": built_commit,
+        "model_sha256": actual_gguf_sha,
+        "runtime_xcframework_tag": contract_prov["runtime_xcframework_tag"],
+        "runtime_binary_sha256": contract_prov["runtime_binary_sha256"],
+    }
+
+
 def _resolve_bench_binary() -> Path:
+    subprocess.run(
+        ["swift", "build", "--disable-keychain", "--product", "bench"],
+        cwd=REPO_ROOT,
+        check=True,
+    )
     proc = subprocess.run(
         ["swift", "build", "--disable-keychain", "--show-bin-path"],
         cwd=REPO_ROOT,
@@ -303,14 +412,7 @@ def _resolve_bench_binary() -> Path:
         text=True,
         check=True,
     )
-    bin_path = Path(proc.stdout.strip()) / "bench"
-    if not bin_path.is_file():
-        subprocess.run(
-            ["swift", "build", "--disable-keychain", "--product", "bench"],
-            cwd=REPO_ROOT,
-            check=True,
-        )
-    return bin_path
+    return Path(proc.stdout.strip()) / "bench"
 
 
 def _git_head_sha() -> str:
@@ -405,6 +507,14 @@ def main() -> int:
     if not xctestrun_candidates:
         raise RuntimeError(f"Missing .xctestrun under {derived_dir / 'Build/Products'}")
     xctestrun = xctestrun_candidates[-1]
+
+    contract_prov = _load_ios_contract_provenance(REPO_ROOT)
+    verified_prov = _verify_build_provenance(
+        ios_dir=ios_dir,
+        app_path=app_path,
+        expected_commit=_git_head_sha(),
+        contract_prov=contract_prov,
+    )
 
     args.raw_out_dir.mkdir(parents=True, exist_ok=True)
     run_started_epoch = time.time() - 5.0
@@ -595,10 +705,10 @@ def main() -> int:
             peak_run.get("measured_at_utc")
             or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         ),
-        "source_commit": _git_head_sha(),
-        "runtime_xcframework_tag": RUNTIME_XCFRAMEWORK_TAG,
-        "runtime_binary_sha256": IOS_ARM64_BINARY_SHA256,
-        "model_sha256": PICOT_GGUF_SHA256,
+        "source_commit": verified_prov["source_commit"],
+        "runtime_xcframework_tag": verified_prov["runtime_xcframework_tag"],
+        "runtime_binary_sha256": verified_prov["runtime_binary_sha256"],
+        "model_sha256": verified_prov["model_sha256"],
         "profile": str(peak_run.get("profile", "ios-decision")),
         "process_role": str(peak_run.get("process_role", "safari_web_extension_handler")),
         "device_class": "floor-mobile",

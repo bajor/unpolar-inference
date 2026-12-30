@@ -417,7 +417,7 @@ public enum IOSRealLoadGateViolation: Equatable, Hashable, Sendable, CustomStrin
         case .missingRequiredTelemetryField(let field):
             return "B1: missing_telemetry_field: required field '\(field)' is absent"
         case .invalidLatencyMetric(let field, let value):
-            return "B1: invalid_latency_metric: \(field)=\(value) must be finite and >= 0"
+            return "B1: invalid_latency_metric: \(field)=\(value) must be finite and > 0"
         case .itemCountMismatch(let declared, let recorded):
             return "B2: item_count_mismatch: declared \(declared) posts, recorded \(recorded) items"
         case .invalidItemSequence(let expected, let actual):
@@ -542,6 +542,9 @@ public enum IOSRealLoadGateEvaluator: Sendable {
         _ telemetry: IOSRealLoadSessionTelemetry,
         violations: inout [IOSRealLoadGateViolation]
     ) {
+        if telemetry.physFootprintPeakBytes == 0 {
+            violations.append(.missingRequiredTelemetryField(field: "phys_footprint_peak_bytes"))
+        }
         let computedMiB = MiB(bytes: telemetry.physFootprintPeakBytes).rawValue
         let mismatch =
             !telemetry.physFootprintPeakMiB.isFinite
@@ -563,7 +566,13 @@ public enum IOSRealLoadGateEvaluator: Sendable {
                 )
             )
         }
-        let audit = telemetry.crashLogAudit
+        validateCrashAudit(telemetry.crashLogAudit, violations: &violations)
+    }
+
+    private static func validateCrashAudit(
+        _ audit: IOSRealLoadCrashLogAudit,
+        violations: inout [IOSRealLoadGateViolation]
+    ) {
         if !audit.uiTestPassed { violations.append(.uiTestFailed) }
         if audit.jetsamKills != 0 {
             violations.append(.jetsamKillsDetected(count: audit.jetsamKills))
@@ -607,7 +616,7 @@ public enum IOSRealLoadGateEvaluator: Sendable {
                 violations.append(.missingRequiredTelemetryField(field: name))
                 continue
             }
-            if !value.isFinite || value < 0.0 {
+            if !value.isFinite || value <= 0.0 {
                 violations.append(.invalidLatencyMetric(field: name, value: value))
             }
         }
@@ -629,38 +638,48 @@ extension IOSRealLoadGateEvaluator {
         }
         var seenPIDs: Set<Int32> = []
         for run in telemetry.freshPIDRuns {
-            if run.pid <= 0 || !seenPIDs.insert(run.pid).inserted {
-                violations.append(.duplicateOrInvalidPID(runIndex: run.runIndex, pid: run.pid))
-            }
-            if run.physFootprintPeakBytes >= strictPeakLimitBytes {
-                violations.append(
-                    .peakFootprintExceeded(
-                        peakBytes: run.physFootprintPeakBytes,
-                        strictMaxBytes: strictPeakLimitBytes
-                    )
+            validateFreshPIDRun(run, seenPIDs: &seenPIDs, violations: &violations)
+        }
+    }
+
+    fileprivate static func validateFreshPIDRun(
+        _ run: IOSRealLoadFreshPIDRun,
+        seenPIDs: inout Set<Int32>,
+        violations: inout [IOSRealLoadGateViolation]
+    ) {
+        if run.pid <= 0 || !seenPIDs.insert(run.pid).inserted {
+            violations.append(.duplicateOrInvalidPID(runIndex: run.runIndex, pid: run.pid))
+        }
+        if run.physFootprintPeakBytes == 0 {
+            violations.append(.missingRequiredTelemetryField(field: "phys_footprint_peak_bytes"))
+        } else if run.physFootprintPeakBytes >= strictPeakLimitBytes {
+            violations.append(
+                .peakFootprintExceeded(
+                    peakBytes: run.physFootprintPeakBytes,
+                    strictMaxBytes: strictPeakLimitBytes
                 )
-            }
-            if run.postCount < minimumSequentialPosts {
-                violations.append(
-                    .insufficientPosts(actual: run.postCount, minimum: minimumSequentialPosts)
+            )
+        }
+        if run.postCount < minimumSequentialPosts {
+            violations.append(
+                .insufficientPosts(actual: run.postCount, minimum: minimumSequentialPosts)
+            )
+        }
+        if !(minimumSafariTabs...maximumSafariTabs).contains(run.safariTabsOpen) {
+            violations.append(
+                .invalidSafariTabCount(
+                    actual: run.safariTabsOpen,
+                    minTabs: minimumSafariTabs,
+                    maxTabs: maximumSafariTabs
                 )
-            }
-            if !(minimumSafariTabs...maximumSafariTabs).contains(run.safariTabsOpen) {
-                violations.append(
-                    .invalidSafariTabCount(
-                        actual: run.safariTabsOpen,
-                        minTabs: minimumSafariTabs,
-                        maxTabs: maximumSafariTabs
-                    )
-                )
-            }
-            if !run.inFlightMarkerCleared { violations.append(.inFlightMarkerNotCleared) }
-            if run.ruMajfltDelta == nil {
-                violations.append(.missingRequiredTelemetryField(field: "ru_majflt_delta"))
-            }
-            if run.taskPageinsDelta == nil {
-                violations.append(.missingRequiredTelemetryField(field: "task_pageins_delta"))
-            }
+            )
+        }
+        if !run.inFlightMarkerCleared { violations.append(.inFlightMarkerNotCleared) }
+        if run.ruMajfltDelta == nil {
+            violations.append(.missingRequiredTelemetryField(field: "ru_majflt_delta"))
+        }
+        if run.taskPageinsDelta == nil {
+            violations.append(.missingRequiredTelemetryField(field: "task_pageins_delta"))
         }
     }
 
@@ -696,22 +715,53 @@ extension IOSRealLoadGateEvaluator {
             }
             if item.filterCount == minimumProductionFilters { sawProduction = true }
             if item.filterCount >= minimumStressFilters { sawStress = true }
-            if !item.allFinite {
-                violations.append(.nonFiniteOutputDetected(itemIndex: item.itemIndex))
-            }
-            let expectedMinReuse = max(0, item.filterCount - 1)
-            if item.stateReuseHits < expectedMinReuse {
-                violations.append(
-                    .missingSequenceCopyReuse(
-                        itemIndex: item.itemIndex,
-                        expectedMinHits: expectedMinReuse,
-                        actualHits: item.stateReuseHits
-                    )
-                )
-            }
+            validateItemTelemetry(item, violations: &violations)
         }
         if !telemetry.items.isEmpty && (!sawProduction || !sawStress) {
             violations.append(.missingStressFilterCoverage)
+        }
+    }
+
+    fileprivate static func validateItemTelemetry(
+        _ item: IOSRealLoadItemTelemetry,
+        violations: inout [IOSRealLoadGateViolation]
+    ) {
+        if !item.allFinite {
+            violations.append(.nonFiniteOutputDetected(itemIndex: item.itemIndex))
+        }
+        if item.physFootprintPeakBytes == 0 {
+            violations.append(
+                .missingRequiredTelemetryField(
+                    field: "items[\(item.itemIndex)].phys_footprint_peak_bytes"
+                )
+            )
+        }
+        if !item.prefillMS.isFinite || item.prefillMS <= 0.0 {
+            violations.append(
+                .invalidLatencyMetric(
+                    field: "items[\(item.itemIndex)].prefill_ms", value: item.prefillMS
+                )
+            )
+        }
+        if item.perQuestionMS.count != item.filterCount {
+            violations.append(
+                .missingRequiredTelemetryField(field: "items[\(item.itemIndex)].per_question_ms")
+            )
+        } else if let bad = item.perQuestionMS.first(where: { !$0.isFinite || $0 <= 0.0 }) {
+            violations.append(
+                .invalidLatencyMetric(
+                    field: "items[\(item.itemIndex)].per_question_ms", value: bad
+                )
+            )
+        }
+        if item.stateReuseHits < item.filterCount {
+            violations.append(
+                .missingSequenceCopyReuse(
+                    itemIndex: item.itemIndex,
+                    expectedMinHits: item.filterCount,
+                    actualHits: item.stateReuseHits
+                )
+            )
         }
     }
 }

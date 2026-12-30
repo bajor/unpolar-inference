@@ -178,4 +178,22 @@ codesign --verify --deep --strict "$APP_PATH"
 
 # PERF-08 mandatory check on the built iOS .app and .appex (zero Metal frameworks or shaders).
 python3 "$REPO_ROOT/tools/inference" check-no-metal --ios-bundle "$APP_PATH"
+
+# Record build provenance binding this built bundle to source HEAD and installed GGUF digest.
+python3 -c '
+import hashlib, json, subprocess, sys
+from pathlib import Path
+repo, app_path, out_file = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+sha = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+gguf = app_path / "Frameworks" / "BenchBundledModel.framework" / "pico-t-Q8_0.gguf"
+h = hashlib.sha256()
+with gguf.open("rb") as f:
+    for chunk in iter(lambda: f.read(1024 * 1024), b""):
+        h.update(chunk)
+out_file.write_text(json.dumps({
+    "source_commit": sha,
+    "gguf_sha256": h.hexdigest(),
+}, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+' "$REPO_ROOT" "$APP_PATH" "$IOS_DIR/build-provenance.json"
+
 echo "build_ios_qualification: PASS app=$APP_PATH"

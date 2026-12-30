@@ -318,6 +318,25 @@ final class IOSRealLoadExecutor: @unchecked Sendable {
             let after = KernelMetricsSnapshot.capture()
             let timing = run.boundary.recorder.snapshot()
 
+            guard after.vmInfoValid, before.vmInfoValid else {
+                return [
+                    "status": "error",
+                    "error": "task_vm_info_failed",
+                    "pid": Int(getpid()),
+                    "item_index": itemIndex,
+                ]
+            }
+            guard timing.prefillMS > 0.0,
+                timing.seqCopyCount == promptQuestions.count,
+                timing.perQuestionMS.count == promptQuestions.count
+            else {
+                return [
+                    "status": "error",
+                    "error": "missing_boundary_timing_samples",
+                    "pid": Int(getpid()),
+                    "item_index": itemIndex,
+                ]
+            }
             let majfltDelta = validatedDelta(
                 beforeValid: before.majorPageFaultsValid,
                 afterValid: after.majorPageFaultsValid,
@@ -389,6 +408,13 @@ final class IOSRealLoadExecutor: @unchecked Sendable {
         let afterPosts = KernelMetricsSnapshot.capture()
         run.engine.unload()
         let afterUnload = KernelMetricsSnapshot.capture()
+        guard run.idleSnapshot.vmInfoValid, afterPosts.vmInfoValid, afterUnload.vmInfoValid else {
+            return [
+                "status": "error",
+                "error": "task_vm_info_failed",
+                "pid": pid,
+            ]
+        }
 
         let peakBytes = max(afterPosts.physFootprintPeakBytes, afterUnload.physFootprintPeakBytes)
         let peakMiB = KernelMetricsSnapshot.round2(
