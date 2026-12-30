@@ -11,6 +11,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
     private static let picotTokenizerBytes: UInt64 = 1_365_219
     private static let appGroupID = "group.org.unpolar.HandlerMemoryProbe"
     private static let sharedExecutor = QualificationBasalExecutor()
+    private static let realLoadExecutor = IOSRealLoadExecutor()
 
     func beginRequest(with context: NSExtensionContext) {
         let item = context.inputItems.first as? NSExtensionItem
@@ -89,26 +90,30 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             let minFilters = (message["min_filters"] as? NSNumber)?.intValue ?? 3
             let maxFilters = (message["max_filters"] as? NSNumber)?.intValue ?? 5
             let tabs = (message["tabs"] as? NSNumber)?.intValue ?? 14
-            output = executor.runRealLoadStart(
+            output = Self.realLoadExecutor.runRealLoadStart(
                 config: config,
+                runIndex: runIndex,
                 postCount: posts,
                 minFilters: minFilters,
                 maxFilters: maxFilters,
                 safariTabsOpen: tabs,
-                inFlightMarkerURL: appGroupFileURL(subdir: resultDir, filename: "in-flight.json")
+                inFlightMarkerURL: appGroupFileURL(
+                    subdir: resultDir,
+                    filename: "in-flight-run-\(runIndex).json"
+                )
             )
         case "real_load_post":
             let itemIndex = (message["item_index"] as? NSNumber)?.intValue ?? 1
             let stateKey = message["state_key"] as? String ?? "median_pl"
             let filterCount = (message["filter_count"] as? NSNumber)?.intValue ?? 3
-            output = executor.runRealLoadPost(
+            output = Self.realLoadExecutor.runRealLoadPost(
                 itemIndex: itemIndex,
                 stateKey: stateKey,
                 filterCount: filterCount
             )
         case "real_load_finish":
             let tabs = (message["tabs"] as? NSNumber)?.intValue
-            output = executor.runRealLoadFinish(safariTabsOpen: tabs)
+            output = Self.realLoadExecutor.runRealLoadFinish(safariTabsOpen: tabs)
         default:
             output = ["status": "error", "error": "unknown_command:\(command)"]
         }
@@ -131,7 +136,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         freshPIDExit: Bool
     ) {
         if let resultFile, !resultFile.isEmpty, !resultFile.contains("/") {
-            QualificationBasalExecutor.writeJSONAtomically(
+            IOSRealLoadExecutor.writeJSONAtomically(
                 to: appGroupFileURL(subdir: resultDir, filename: resultFile),
                 payload: payload
             )

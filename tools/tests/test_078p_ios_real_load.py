@@ -1,8 +1,9 @@
-"""Task 078p / 078p-bdd Python tests: script CLI parsing, crash-log Jetsam audit, and wrapper."""
+"""Task 078p / 078p-bdd Python tests: script CLI parsing, device match, and Jetsam victim audit."""
 
 from __future__ import annotations
 
 import importlib.util
+import json
 import subprocess
 import sys
 import unittest
@@ -25,7 +26,7 @@ def _load_driver():
 
 
 class Test078pIOSRealLoadRunner(unittest.TestCase):
-    """@task-078p @REQ-EFFICIENCY runner range parsing and systemCrashLogs Jetsam audit."""
+    """@task-078p @REQ-EFFICIENCY runner range parsing, exact hardware match, and crash-log audit."""
 
     def test_parse_range_arg_accepts_ranges_and_rejects_invalid(self) -> None:
         driver = _load_driver()
@@ -37,7 +38,39 @@ class Test078pIOSRealLoadRunner(unittest.TestCase):
         with self.assertRaises(ValueError):
             driver.parse_range_arg("0", "posts")
 
-    def test_crash_log_diff_and_jetsam_detection(self) -> None:
+    def test_exact_admitted_hardware_model_rejects_older_ipad_air(self) -> None:
+        driver = _load_driver()
+        payload = {
+            "result": {
+                "devices": [
+                    {
+                        "identifier": "old-air-id",
+                        "hardwareProperties": {
+                            "productType": "iPad13,1",
+                            "marketingName": "iPad Air (4th generation)",
+                            "udid": "OLD-UDID",
+                        },
+                        "connectionProperties": {"pairingState": "paired"},
+                        "deviceProperties": {"osVersionNumber": "18.0", "osBuildUpdate": "22A"},
+                    },
+                    {
+                        "identifier": "m3-air-id",
+                        "hardwareProperties": {
+                            "productType": "iPad15,3",
+                            "marketingName": "iPad Air 11-inch (M3)",
+                            "udid": "M3-UDID",
+                        },
+                        "connectionProperties": {"pairingState": "paired"},
+                        "deviceProperties": {"osVersionNumber": "27.2.1", "osBuildUpdate": "24B156"},
+                    },
+                ]
+            }
+        }
+        selected = driver.discover_mobile_floor_device_from_payload(payload)
+        self.assertEqual(selected["hardware_model"], "iPad15,3")
+        self.assertEqual(selected["device_ram_gib"], 8)
+
+    def test_crash_log_diff_and_jetsam_victim_vs_bystander(self) -> None:
         driver = _load_driver()
         old_log = {
             "name": "JetsamEvent-old.ips",
@@ -55,19 +88,40 @@ class Test078pIOSRealLoadRunner(unittest.TestCase):
         after = driver.parse_crash_log_snapshot({"result": {"files": [old_log, new_log]}})
         self.assertEqual(driver.diff_crash_logs(before, after), ["JetsamEvent-2026-12-30.ips"])
 
-        # Jetsam kill mentioning HandlerMemoryProbeExtension must register both jetsam & unmatched.
-        jetsam_hit = driver.inspect_crash_log_text(
-            "JetsamEvent-2026-12-30.ips",
-            '{"reason":"per-process-limit","name":"HandlerMemoryProbeExtension"}',
+        # Living handler listed in JetsamEvent where an unrelated app was killed must NOT flag.
+        bystander_ips = json.dumps({"bug_type": "298"}) + "\n" + json.dumps(
+            {
+                "processes": [
+                    {"name": "UnrelatedGame", "pid": 9999, "reason": "vm-pageshortage"},
+                    {"name": "HandlerMemoryProbeExtension", "pid": 1597},
+                ]
+            }
         )
-        self.assertEqual(jetsam_hit, (True, True))
+        self.assertEqual(
+            driver.inspect_crash_log_text(
+                "JetsamEvent-2026-12-30.ips", bystander_ips, measured_pids={1597}
+            ),
+            (False, False),
+        )
 
-        # Unrelated system log must not trigger a false positive.
-        unrelated = driver.inspect_crash_log_text(
-            "WiFiLQMMetrics-2026-12-30.ips",
-            '{"process":"wifid"}',
+        # Handler killed with per-process-limit must flag both jetsam_kills and unmatched.
+        victim_ips = json.dumps({"bug_type": "298"}) + "\n" + json.dumps(
+            {
+                "processes": [
+                    {
+                        "name": "HandlerMemoryProbeExtension",
+                        "pid": 1597,
+                        "reason": "per-process-limit",
+                    }
+                ]
+            }
         )
-        self.assertEqual(unrelated, (False, False))
+        self.assertEqual(
+            driver.inspect_crash_log_text(
+                "JetsamEvent-2026-12-30.ips", victim_ips, measured_pids={1597}
+            ),
+            (True, True),
+        )
 
     def test_shell_wrapper_is_executable_and_supports_help(self) -> None:
         self.assertTrue(SCRIPT_PATH.is_file(), f"Missing {SCRIPT_PATH}")

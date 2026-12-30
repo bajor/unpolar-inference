@@ -94,7 +94,6 @@ targets:
       - path: ../shared/QualificationKernelMetrics.swift
       - path: ../shared/QualificationBasalExecutor.swift
       - path: ../shared/QualificationBasalExecutor+Evaluation.swift
-      - path: ../shared/QualificationBasalExecutor+RealLoad.swift
       - path: WebExtension
         buildPhase: resources
     info:

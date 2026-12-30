@@ -114,7 +114,7 @@ struct QualificationRunConfig: Sendable {
 
 /// Production `BasalRuntime` qualification executor shared by macOS `ExtXPC` and iOS `.appex`.
 final class QualificationBasalExecutor: @unchecked Sendable {
-    let lock = NSLock()
+    private let lock = NSLock()
     private var persistentEngine: BasalRuntime?
     private var persistentTuple: ModelTuple?
     private var sessionBeforeLoadWiredMiB: Double?
@@ -139,7 +139,6 @@ final class QualificationBasalExecutor: @unchecked Sendable {
     }
 
     private var activeQualifyRun: ActiveQualifyRun?
-    var activeRealLoadRun: ActiveRealLoadRun?
 
     func runPing(processRole: String) -> [String: Any] {
         [

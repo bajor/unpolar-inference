@@ -8,7 +8,9 @@ struct KernelMetricsSnapshot: Sendable {
     let limitBytesRemaining: UInt64
     let kernelLimitBytes: UInt64
     let majorPageFaults: UInt64
+    let majorPageFaultsValid: Bool
     let pageins: UInt64
+    let pageinsValid: Bool
     let hostWiredMiB: Double?
 
     static let bytesPerMiB: Double = 1_048_576.0
@@ -66,10 +68,8 @@ struct KernelMetricsSnapshot: Sendable {
         }
 
         var rusageData = rusage()
-        let majflt: UInt64 =
-            getrusage(RUSAGE_SELF, &rusageData) == 0 && rusageData.ru_majflt >= 0
-            ? UInt64(rusageData.ru_majflt)
-            : 0
+        let majfltValid = getrusage(RUSAGE_SELF, &rusageData) == 0 && rusageData.ru_majflt >= 0
+        let majflt: UInt64 = majfltValid ? UInt64(rusageData.ru_majflt) : 0
 
         var events = task_events_info_data_t()
         var eventsCount = mach_msg_type_number_t(
@@ -80,9 +80,8 @@ struct KernelMetricsSnapshot: Sendable {
                 task_info(mach_task_self_, task_flavor_t(TASK_EVENTS_INFO), rawPtr, &eventsCount)
             }
         }
-        let pageins = eventsStatus == KERN_SUCCESS && events.pageins >= 0
-            ? UInt64(events.pageins)
-            : 0
+        let pageinsValid = eventsStatus == KERN_SUCCESS && events.pageins >= 0
+        let pageins = pageinsValid ? UInt64(events.pageins) : 0
 
         return KernelMetricsSnapshot(
             physFootprintBytes: current,
@@ -90,7 +89,9 @@ struct KernelMetricsSnapshot: Sendable {
             limitBytesRemaining: remaining,
             kernelLimitBytes: kernelLimit,
             majorPageFaults: majflt,
+            majorPageFaultsValid: majfltValid,
             pageins: pageins,
+            pageinsValid: pageinsValid,
             hostWiredMiB: readHostWiredMiB()
         )
     }
