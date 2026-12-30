@@ -1,0 +1,1 @@
+Use the simplify-hashimoto skill on git diff origin/main...HEAD: list each candidate with file, line and lines saved, and edit no files.

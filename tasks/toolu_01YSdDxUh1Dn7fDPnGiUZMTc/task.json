@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01YSdDxUh1Dn7fDPnGiUZMTc",
+  "agent_id": "a6ba19de70e6c823e",
+  "subagent_type": "general-purpose",
+  "task_description": "Simplify scan Swift sources",
+  "token_usage": {
+    "input_tokens": 12,
+    "cache_creation_tokens": 95051,
+    "cache_read_tokens": 304914,
+    "output_tokens": 5780,
+    "api_call_count": 7
+  },
+  "started_at": "2026-12-29T15:17:39.543559+01:00",
+  "completed_at": "2026-12-29T15:19:33.285618+01:00"
+}

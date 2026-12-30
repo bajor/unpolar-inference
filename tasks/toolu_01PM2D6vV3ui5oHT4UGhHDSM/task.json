@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01PM2D6vV3ui5oHT4UGhHDSM",
+  "agent_id": "a306a4c4fb82d824b",
+  "subagent_type": "general-purpose",
+  "task_description": "Simplify scan Python tools",
+  "token_usage": {
+    "input_tokens": 28,
+    "cache_creation_tokens": 103554,
+    "cache_read_tokens": 1078681,
+    "output_tokens": 5982,
+    "api_call_count": 15
+  },
+  "started_at": "2026-12-29T15:17:39.545864+01:00",
+  "completed_at": "2026-12-29T15:19:33.299908+01:00"
+}
