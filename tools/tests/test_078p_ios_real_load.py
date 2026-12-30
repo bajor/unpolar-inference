@@ -141,10 +141,26 @@ class Test078pIOSRealLoadRunner(unittest.TestCase):
             (True, True, True),
         )
 
+        # Empty or malformed JetsamEvent logs must fail audit as unreadable.
+        self.assertEqual(
+            driver.inspect_crash_log_text(
+                "JetsamEvent-2026-12-30-empty.ips", "", measured_pids={1597}
+            ),
+            (True, True, True),
+        )
+        null_proc_ips = json.dumps({"bug_type": "298"}) + "\n" + json.dumps({"processes": [None]})
+        self.assertEqual(
+            driver.inspect_crash_log_text(
+                "JetsamEvent-2026-12-30-null.ips", null_proc_ips, measured_pids={1597}
+            ),
+            (True, True, True),
+        )
+
         # Unrelated Apple .ips v1 diagnostic (JSON header + plain-text body) must NOT fail.
         lsd_ips = (
             json.dumps({"bug_type": "145", "app_name": "lsd", "name": "lsd"})
-            + "\nDate/Time: 2026-12-30 15:29:07 +0100\nCommand: lsd\nPID: 119\nEvent: disk writes\n"
+            + "\nDate/Time: 2026-12-30 15:29:07 +0100\nCommand: lsd\nPID: 119\n"
+            + "Event: disk writes\nAction taken: none\n"
         )
         self.assertEqual(
             driver.inspect_crash_log_text(
@@ -153,14 +169,36 @@ class Test078pIOSRealLoadRunner(unittest.TestCase):
             (False, False, False),
         )
 
-        # Plain-text .ips body naming our target PID must still flag unmatched termination.
-        target_text_ips = (
-            json.dumps({"bug_type": "145", "app_name": "Unknown", "name": "Unknown"})
-            + "\nDate/Time: 2026-12-30 15:29:07 +0100\nCommand: Unknown\nPID: 1597\n"
+        # Nonfatal bug_type 145 resource diagnostic for our handler (Action taken: none) is NOT a termination.
+        nonfatal_handler_ips = (
+            json.dumps(
+                {
+                    "bug_type": "145",
+                    "app_name": "HandlerMemoryProbeExtension",
+                    "name": "HandlerMemoryProbeExtension",
+                }
+            )
+            + "\nDate/Time: 2026-12-30 15:29:07 +0100\nCommand: HandlerMemoryProbeExtension\n"
+            + "PID: 1597\nEvent: disk writes\nAction taken:     none\n"
         )
         self.assertEqual(
             driver.inspect_crash_log_text(
-                "target.resource-2026-12-30.ips", target_text_ips, measured_pids={1597}
+                "handler.diskwrites_resource-2026-12-30.ips",
+                nonfatal_handler_ips,
+                measured_pids={1597},
+            ),
+            (False, False, False),
+        )
+
+        # Fatal termination / killed resource report naming our target PID MUST flag unmatched termination.
+        target_killed_ips = (
+            json.dumps({"bug_type": "145", "app_name": "Unknown", "name": "Unknown"})
+            + "\nDate/Time: 2026-12-30 15:29:07 +0100\nCommand: Unknown\nPID: 1597\n"
+            + "Event: cpu usage\nAction taken: Process killed\n"
+        )
+        self.assertEqual(
+            driver.inspect_crash_log_text(
+                "target.resource-2026-12-30.ips", target_killed_ips, measured_pids={1597}
             ),
             (False, True, False),
         )
@@ -185,24 +223,52 @@ class Test078pIOSRealLoadRunner(unittest.TestCase):
             ios_dir = Path(tmp) / "ios-picot"
             app_path = ios_dir / "HandlerMemoryProbe.app"
             fw_dir = app_path / "Frameworks" / "BenchBundledModel.framework"
+            ext_dir = app_path / "PlugIns" / "HandlerMemoryProbeExtension.appex"
             fw_dir.mkdir(parents=True)
+            ext_dir.mkdir(parents=True)
             gguf = fw_dir / "pico-t-Q8_0.gguf"
             gguf.write_bytes(b"fake-gguf-bytes")
+            ext_bin = ext_dir / "HandlerMemoryProbeExtension"
+            ext_bin.write_bytes(b"fake-ext-bin")
+            app_bin = app_path / "HandlerMemoryProbe"
+            app_bin.write_bytes(b"fake-app-bin")
             fake_sha = hashlib.sha256(b"fake-gguf-bytes").hexdigest()
-            (ios_dir / "build-provenance.json").write_text(
-                json.dumps({"source_commit": "abc123", "gguf_sha256": fake_sha}),
-                encoding="utf-8",
-            )
+            ext_sha = hashlib.sha256(b"fake-ext-bin").hexdigest()
+            app_sha = hashlib.sha256(b"fake-app-bin").hexdigest()
+            prov_file = ios_dir / "build-provenance.json"
+            good_prov = {
+                "source_commit": "abc123",
+                "gguf_sha256": fake_sha,
+                "runtime_binary_sha256": prov["runtime_binary_sha256"],
+                "extension_binary_sha256": ext_sha,
+                "app_binary_sha256": app_sha,
+                "no_metal_verified": True,
+            }
+            prov_file.write_text(json.dumps(good_prov), encoding="utf-8")
             fake_contract = dict(prov, model_sha256=fake_sha)
 
             verified = driver._verify_build_provenance(ios_dir, app_path, "abc123", fake_contract)
             self.assertEqual(verified["source_commit"], "abc123")
             self.assertEqual(verified["model_sha256"], fake_sha)
+            self.assertEqual(verified["runtime_binary_sha256"], prov["runtime_binary_sha256"])
 
             with self.assertRaises(RuntimeError):
                 driver._verify_build_provenance(ios_dir, app_path, "def456", fake_contract)
             with self.assertRaises(RuntimeError):
                 driver._verify_build_provenance(ios_dir, app_path, "abc123", prov)
+
+            # Wrong linked runtime digest (e.g. UNPOLAR_LOCAL_XCFRAMEWORK=1) must fail.
+            prov_file.write_text(
+                json.dumps(dict(good_prov, runtime_binary_sha256="0" * 64)), encoding="utf-8"
+            )
+            with self.assertRaises(RuntimeError):
+                driver._verify_build_provenance(ios_dir, app_path, "abc123", fake_contract)
+
+            # Modified extension binary after build must fail.
+            prov_file.write_text(json.dumps(good_prov), encoding="utf-8")
+            ext_bin.write_bytes(b"tampered-ext-bin")
+            with self.assertRaises(RuntimeError):
+                driver._verify_build_provenance(ios_dir, app_path, "abc123", fake_contract)
 
     def test_shell_wrapper_is_executable_and_supports_help(self) -> None:
         self.assertTrue(SCRIPT_PATH.is_file(), f"Missing {SCRIPT_PATH}")

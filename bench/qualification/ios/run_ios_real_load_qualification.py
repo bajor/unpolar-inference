@@ -116,6 +116,29 @@ def _matches_target_process(name: Any, pid: Any, measured_pids: set[int]) -> boo
     return False
 
 
+NONFATAL_RESOURCE_BUG_TYPES = {"145", "202", "290", "292", "302"}
+
+
+def _report_indicates_termination(objs: list[dict[str, Any]], trailing_text: str) -> bool:
+    """Distinguish fatal crash/termination reports from nonfatal resource diagnostics."""
+    for obj in objs:
+        if any(k in obj for k in ("termination", "exception", "fatalDyldError")):
+            return True
+        bug_type = str(obj.get("bug_type") or "").strip()
+        if bug_type in {"109", "309"}:
+            return True
+    if trailing_text:
+        if "Exception Type:" in trailing_text or "Termination Reason:" in trailing_text:
+            return True
+        action_match = re.search(r"^Action taken:\s*(.+)$", trailing_text, flags=re.M | re.I)
+        if action_match:
+            return action_match.group(1).strip().lower() != "none"
+    # If bug_type is a known nonfatal resource diagnostic without termination markers, it's nonfatal.
+    if any(str(obj.get("bug_type") or "").strip() in NONFATAL_RESOURCE_BUG_TYPES for obj in objs):
+        return False
+    return True
+
+
 def inspect_crash_log_text(
     filename: str,
     content: str,
@@ -129,16 +152,21 @@ def inspect_crash_log_text(
             obj.get("bug_type") == "298" or "processes" in obj for obj in objs
         )
         if is_jetsam_doc:
-            saw_processes_list = False
+            saw_valid_processes_list = False
             saw_flat_reason = False
+            malformed_processes = False
             for obj in objs:
-                procs = obj.get("processes")
-                if not isinstance(procs, list):
+                if "processes" not in obj:
                     continue
-                saw_processes_list = True
+                procs = obj.get("processes")
+                if not isinstance(procs, list) or not procs:
+                    malformed_processes = True
+                    continue
+                if any(not isinstance(proc, dict) for proc in procs):
+                    malformed_processes = True
+                    continue
+                saw_valid_processes_list = True
                 for proc in procs:
-                    if not isinstance(proc, dict):
-                        continue
                     reason = str(proc.get("reason") or "").strip()
                     if not reason:
                         continue
@@ -151,31 +179,46 @@ def inspect_crash_log_text(
                     saw_flat_reason = True
                     if _matches_target_process(obj.get("name"), obj.get("pid"), pids):
                         return True, True, False
-            if parse_error or (not saw_processes_list and not saw_flat_reason):
+            if parse_error or malformed_processes or (
+                not saw_valid_processes_list and not saw_flat_reason
+            ):
                 return True, True, True
             return False, False, False
 
-        # Non-Jetsam .ips crash report: match procName/app_name/pid of crashing process.
+        # Non-Jetsam .ips report: require both target process match AND termination evidence.
+        matched_target = False
+        is_jetsam_term = False
         for obj in objs:
             proc_name = obj.get("procName") or obj.get("app_name") or obj.get("name")
             proc_pid = obj.get("pid")
             if _matches_target_process(proc_name, proc_pid, pids):
+                matched_target = True
                 reason = str(obj.get("termination", {})).lower()
-                is_jetsam = any(r in reason for r in JETSAM_REASONS)
-                return is_jetsam, True, False
-        if trailing_text:
+                if any(r in reason for r in JETSAM_REASONS):
+                    is_jetsam_term = True
+        if not matched_target and trailing_text:
             for name in EXT_PROCESS_NAMES:
                 if re.search(rf"^(?:Command|Process):\s*{re.escape(name)}\b", trailing_text, re.M):
-                    return False, True, False
-            for pid in pids:
-                if re.search(rf"^PID:\s*{pid}\b", trailing_text, re.M):
-                    return False, True, False
+                    matched_target = True
+                    break
+            if not matched_target:
+                for pid in pids:
+                    if re.search(rf"^PID:\s*{pid}\b", trailing_text, re.M):
+                        matched_target = True
+                        break
+        if matched_target:
+            if _report_indicates_termination(objs, trailing_text):
+                return is_jetsam_term, True, False
+            return False, False, False
         if parse_error:
             return False, True, True
         return False, False, False
 
-    if parse_error and (filename.endswith(".ips") or "JetsamEvent" in filename):
-        return ("jetsam" in filename.lower()), True, True
+    if "jetsam" in filename.lower():
+        return True, True, True
+
+    if parse_error and filename.endswith(".ips"):
+        return False, True, True
 
     # Plain-text fallback when the log is not JSON.
     lowered = content.lower()
@@ -184,7 +227,7 @@ def inspect_crash_log_text(
     )
     if not mentions_target:
         return False, False, False
-    is_jetsam = "JetsamEvent" in filename or any(r in lowered for r in JETSAM_REASONS)
+    is_jetsam = any(r in lowered for r in JETSAM_REASONS)
     if is_jetsam:
         return True, True, False
     if "Exception Type" in content or "Termination Reason" in content:
@@ -375,11 +418,11 @@ def _verify_build_provenance(
     expected_commit: str,
     contract_prov: dict[str, str],
 ) -> dict[str, str]:
-    """Verify the installed .app bundle matches current HEAD and the contract GGUF digest."""
+    """Verify the installed .app bundle matches HEAD, linked runtime, Metal-free binary, and GGUF."""
     prov_path = ios_dir / "build-provenance.json"
     if not prov_path.is_file():
         raise RuntimeError(
-            f"Missing {prov_path}; rebuild without --skip-build so source_commit is verified"
+            f"Missing {prov_path}; rebuild without --skip-build so provenance is verified"
         )
     prov = json.loads(prov_path.read_text(encoding="utf-8"))
     built_commit = str(prov.get("source_commit") or "").strip()
@@ -388,6 +431,34 @@ def _verify_build_provenance(
             f"Stale iOS qualification bundle: build-provenance.json source_commit={built_commit} "
             f"!= repo HEAD {expected_commit}. Rebuild without --skip-build."
         )
+    if prov.get("no_metal_verified") is not True:
+        raise RuntimeError("build-provenance.json missing no_metal_verified=true")
+
+    linked_runtime_sha = str(prov.get("runtime_binary_sha256") or "").strip()
+    expected_runtime_sha = contract_prov["runtime_binary_sha256"]
+    if linked_runtime_sha != expected_runtime_sha:
+        raise RuntimeError(
+            f"Linked iOS runtime SHA-256 mismatch: built={linked_runtime_sha} "
+            f"!= contract/profiles.yaml {expected_runtime_sha}"
+        )
+
+    ext_bin = app_path / "PlugIns" / "HandlerMemoryProbeExtension.appex" / "HandlerMemoryProbeExtension"
+    app_bin = app_path / "HandlerMemoryProbe"
+    if not ext_bin.is_file() or not app_bin.is_file():
+        raise RuntimeError(f"Signed app/extension binaries missing under {app_path}")
+    actual_ext_sha = _sha256_file(ext_bin)
+    if str(prov.get("extension_binary_sha256") or "").strip() != actual_ext_sha:
+        raise RuntimeError(
+            f"Extension binary modified since build: provenance={prov.get('extension_binary_sha256')} "
+            f"!= actual={actual_ext_sha}"
+        )
+    actual_app_sha = _sha256_file(app_bin)
+    if str(prov.get("app_binary_sha256") or "").strip() != actual_app_sha:
+        raise RuntimeError(
+            f"Host app binary modified since build: provenance={prov.get('app_binary_sha256')} "
+            f"!= actual={actual_app_sha}"
+        )
+
     gguf_path = app_path / "Frameworks" / "BenchBundledModel.framework" / "pico-t-Q8_0.gguf"
     if not gguf_path.is_file():
         raise RuntimeError(f"Bundled model missing from app: {gguf_path}")
@@ -408,7 +479,7 @@ def _verify_build_provenance(
         "source_commit": built_commit,
         "model_sha256": actual_gguf_sha,
         "runtime_xcframework_tag": contract_prov["runtime_xcframework_tag"],
-        "runtime_binary_sha256": contract_prov["runtime_binary_sha256"],
+        "runtime_binary_sha256": linked_runtime_sha,
     }
 
 
@@ -528,6 +599,11 @@ def main() -> int:
         expected_commit=_git_head_sha(),
         contract_prov=contract_prov,
     )
+    # Re-verify PERF-08 zero-Metal directly on the bundle being installed (covers --skip-build).
+    subprocess.run(
+        ["python3", str(REPO_ROOT / "tools" / "inference"), "check-no-metal", "--ios-bundle", str(app_path)],
+        check=True,
+    )
 
     args.raw_out_dir.mkdir(parents=True, exist_ok=True)
     run_started_epoch = time.time() - 5.0
@@ -574,12 +650,19 @@ def main() -> int:
             )
             try:
                 rc = proc.wait(timeout=420)
-            except subprocess.TimeoutExpired as exc:
+            except subprocess.TimeoutExpired:
                 proc.terminate()
-                proc.wait(timeout=10)
-                raise RuntimeError(
-                    f"078p iOS real-load UITest run {run_idx} timed out after 420s"
-                ) from exc
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=5)
+                print(
+                    f"078p iOS real-load UITest run {run_idx} timed out after 420s; "
+                    "collecting in-flight marker and crash-log audit before failing.",
+                    file=sys.stderr,
+                )
+                rc = 124
             run_rcs.append(rc)
             if rc != 0:
                 break
@@ -622,7 +705,7 @@ def main() -> int:
                 "--destination",
                 str(export_dir),
             ],
-            check=True,
+            check=False,
         )
         post_logs = _snapshot_crash_logs(core_id)
         changed_logs = diff_crash_logs(pre_logs, post_logs)
@@ -639,6 +722,12 @@ def main() -> int:
         for run_idx in range(1, max(1, args.runs) + 1):
             raw_file = qual_dir / f"ios-078p-run-{run_idx}.json"
             marker_file = qual_dir / f"in-flight-run-{run_idx}.json"
+            marker_data: dict[str, Any] | None = None
+            if marker_file.is_file() and marker_file.stat().st_mtime >= run_started_epoch:
+                marker_data = json.loads(marker_file.read_text(encoding="utf-8"))
+                marker_pid = marker_data.get("pid")
+                if isinstance(marker_pid, int) and marker_pid > 0:
+                    measured_pids.add(marker_pid)
             if not raw_file.is_file() or raw_file.stat().st_mtime < run_started_epoch:
                 all_markers_cleared = False
                 continue
@@ -647,13 +736,16 @@ def main() -> int:
                 all_markers_cleared = False
                 continue
             pid = int(parsed["pid"])
+            start_micros = parsed.get("process_start_time_micros")
             measured_pids.add(pid)
             marker_ok = False
-            if marker_file.is_file() and marker_file.stat().st_mtime >= run_started_epoch:
-                marker = json.loads(marker_file.read_text(encoding="utf-8"))
-                marker_ok = bool(marker.get("completed") is True) and int(
-                    marker.get("pid", -1)
-                ) == pid
+            if marker_data is not None:
+                marker_ok = (
+                    bool(marker_data.get("completed") is True)
+                    and int(marker_data.get("pid", -1)) == pid
+                    and start_micros is not None
+                    and marker_data.get("process_start_time_micros") == start_micros
+                )
             if not marker_ok:
                 all_markers_cleared = False
             raw_runs.append(parsed)
@@ -661,6 +753,7 @@ def main() -> int:
                 {
                     "run_index": run_idx,
                     "pid": pid,
+                    "process_start_time_micros": start_micros,
                     "safari_tabs_open": int(parsed["safari_tabs_open"]),
                     "post_count": int(parsed["post_count"]),
                     "idle_baseline_bytes": int(parsed["idle_baseline_bytes"]),
@@ -680,6 +773,7 @@ def main() -> int:
                     "per_question_p50_ms": float(parsed["per_question_p50_ms"]),
                     "per_question_p95_ms": float(parsed["per_question_p95_ms"]),
                     "in_flight_marker_cleared": marker_ok,
+                    "items": parsed.get("items", []),
                 }
             )
 
@@ -690,7 +784,9 @@ def main() -> int:
     if not raw_runs:
         raise RuntimeError(
             f"No valid 078p telemetry runs exported (run_rcs={run_rcs}, "
-            f"jetsam_kills={jetsam_kills}, new_crash_logs={audited_logs})"
+            f"jetsam_kills={jetsam_kills}, unmatched_terminations={unmatched_terms}, "
+            f"measured_pids={sorted(measured_pids)}, new_crash_logs={audited_logs}, "
+            f"unreadable_crash_logs={unreadable_logs})"
         )
 
     ui_test_passed = len(run_rcs) == max(1, args.runs) and all(rc == 0 for rc in run_rcs)
@@ -731,6 +827,7 @@ def main() -> int:
         "os_version": device["os_version"],
         "os_build": device["os_build"],
         "pid": int(peak_run["pid"]),
+        "process_start_time_micros": peak_run.get("process_start_time_micros"),
         "memory_unit": str(peak_run.get("memory_unit", "MiB")),
         "cap_mib": float(peak_run.get("cap_mib", 124.0)),
         "kernel_limit_mib": float(peak_run.get("kernel_limit_mib", 180.0)),

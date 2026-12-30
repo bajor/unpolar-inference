@@ -125,6 +125,7 @@
           const expectedPid = start.pid;
           const stateKeys = ["median_pl", "window_pl", "median_en", "window_en"];
           const filterSpan = Math.max(1, maxFilters - minFilters + 1);
+          let minObservedLoadedTabs = observedLoadedTabs;
           for (let idx = 1; idx <= posts; idx += 1) {
             const stateKey = stateKeys[(idx - 1) % stateKeys.length];
             const filterCount = minFilters + ((idx - 1) % filterSpan);
@@ -145,6 +146,31 @@
               };
               break;
             }
+            const midTabInfo = await sendNative({ command: "__query_safari_tabs__" });
+            const midLoadedTabs =
+              midTabInfo && midTabInfo.status === "ok"
+                ? Number(midTabInfo.loaded_non_discarded_tab_count)
+                : 0;
+            const midOpenTabs =
+              midTabInfo && midTabInfo.status === "ok" ? Number(midTabInfo.open_tab_count) : 0;
+            const midTabsValid =
+              midTabInfo &&
+              midTabInfo.status === "ok" &&
+              Number.isInteger(midLoadedTabs) &&
+              midLoadedTabs >= 12 &&
+              midLoadedTabs <= 15 &&
+              midOpenTabs <= 15;
+            if (!midTabsValid) {
+              response = {
+                status: "error",
+                error: "tabs_evicted_during_workload",
+                item_index: idx,
+                observed_tabs: midLoadedTabs,
+                mid_tab_info: midTabInfo
+              };
+              break;
+            }
+            minObservedLoadedTabs = Math.min(minObservedLoadedTabs, midLoadedTabs);
           }
           if (!response) {
             const postTabInfo = await sendNative({ command: "__query_safari_tabs__" });
@@ -171,7 +197,7 @@
             } else {
               response = await sendNative({
                 command: "real_load_finish",
-                tabs: Math.min(observedLoadedTabs, finalLoadedTabs),
+                tabs: Math.min(minObservedLoadedTabs, finalLoadedTabs),
                 result_dir: resultDir,
                 result_file: resultFile,
                 fresh_pid_exit: freshPIDExit

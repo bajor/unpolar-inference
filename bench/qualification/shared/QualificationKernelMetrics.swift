@@ -123,4 +123,17 @@ struct KernelMetricsSnapshot: Sendable {
     static func round2(_ value: Double) -> Double {
         (value * 100.0).rounded() / 100.0
     }
+
+    static func readProcessStartTimeMicros() -> Int64? {
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.size
+        let status = mib.withUnsafeMutableBufferPointer { buf in
+            sysctl(buf.baseAddress, u_int(buf.count), &info, &size, nil, 0)
+        }
+        guard status == 0, size > 0 else { return nil }
+        let tv = info.kp_proc.p_starttime
+        guard tv.tv_sec > 0 else { return nil }
+        return Int64(tv.tv_sec) * 1_000_000 + Int64(tv.tv_usec)
+    }
 }

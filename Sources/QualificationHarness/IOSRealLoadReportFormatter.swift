@@ -19,6 +19,7 @@ public struct IOSRealLoadQualificationReport: Codable, Equatable, Hashable, Send
     public let osVersion: String
     public let osBuild: String
     public let pid: Int32
+    public let processStartTimeMicros: Int64?
     public let memoryUnit: String
     public let peakBytes: UInt64
     public let peakMiB: Double
@@ -74,6 +75,7 @@ public struct IOSRealLoadQualificationReport: Codable, Equatable, Hashable, Send
         case osVersion = "os_version"
         case osBuild = "os_build"
         case pid
+        case processStartTimeMicros = "process_start_time_micros"
         case memoryUnit = "memory_unit"
         case peakBytes = "peak_bytes"
         case peakMiB = "peak_mib"
@@ -131,7 +133,9 @@ public enum IOSRealLoadReportSerializer: Sendable {
             processRole: telemetry.processRole.rawValue, deviceClass: telemetry.deviceClass,
             hardwareModel: telemetry.hardwareModel, marketingName: telemetry.marketingName,
             deviceRAMGiB: telemetry.deviceRAMGiB, osVersion: telemetry.osVersion,
-            osBuild: telemetry.osBuild, pid: telemetry.pid, memoryUnit: telemetry.memoryUnit,
+            osBuild: telemetry.osBuild, pid: telemetry.pid,
+            processStartTimeMicros: telemetry.processStartTimeMicros,
+            memoryUnit: telemetry.memoryUnit,
             peakBytes: telemetry.physFootprintPeakBytes, peakMiB: peakMiB,
             physFootprintPeakMiB: peakMiB, capMiB: round2(telemetry.capMiB),
             kernelLimitMiB: round2(telemetry.kernelLimitMiB),
@@ -254,17 +258,19 @@ public enum IOSRealLoadReportSerializer: Sendable {
         lines.append("## 3. Consecutive Fresh-PID Completions")
         lines.append("")
         lines.append(
-            "| Run | PID | Tabs | Posts | Peak (MiB) | `ru_majflt_delta` | `task_pageins_delta` "
-                + "| Prefill p50/p95 (ms) | Post-`seq_cp` p50/p95 (ms) |"
+            "| Run | PID | Start (us) | Tabs | Posts | Peak (MiB) | `ru_majflt_delta` "
+                + "| `task_pageins_delta` | Prefill p50/p95 (ms) | Post-`seq_cp` p50/p95 (ms) |"
         )
-        lines.append("| ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |")
+        lines.append("| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |")
         for run in report.freshPIDRuns {
             let prefill = "\(fmt(run.prefillP50MS)) / \(fmt(run.prefillP95MS))"
             let perQ = "\(fmt(run.perQuestionP50MS)) / \(fmt(run.perQuestionP95MS))"
+            let startStr = run.processStartTimeMicros.map(String.init) ?? "missing"
             lines.append(
-                "| \(run.runIndex) | `\(run.pid)` | \(run.safariTabsOpen) | \(run.postCount) "
-                    + "| \(fmt(run.physFootprintPeakMiB)) | \(optUInt(run.ruMajfltDelta)) "
-                    + "| \(optUInt(run.taskPageinsDelta)) | \(prefill) | \(perQ) |"
+                "| \(run.runIndex) | `\(run.pid)` | `\(startStr)` | \(run.safariTabsOpen) "
+                    + "| \(run.postCount) | \(fmt(run.physFootprintPeakMiB)) "
+                    + "| \(optUInt(run.ruMajfltDelta)) | \(optUInt(run.taskPageinsDelta)) "
+                    + "| \(prefill) | \(perQ) |"
             )
         }
         lines.append("")
