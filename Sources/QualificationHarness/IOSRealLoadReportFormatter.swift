@@ -166,7 +166,7 @@ public enum IOSRealLoadReportSerializer: Sendable {
 
     public static func renderJSON(_ report: IOSRealLoadQualificationReport) throws -> String {
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(report)
         guard let text = String(bytes: data, encoding: .utf8) else {
             throw NSError(
