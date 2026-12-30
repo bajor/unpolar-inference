@@ -46,8 +46,26 @@ async function cleanupHarnessTabs() {
   return { status: "ok", closed_count: toClose.length };
 }
 
-async function prepareSafariTabs(targetTabs) {
+async function prepareSafariTabs(targetTabs, senderTabId) {
   await cleanupHarnessTabs();
+  const initialTabs = await browser.tabs.query({});
+  const staleTriggerIds = initialTabs
+    .filter(
+      (t) =>
+        t.id !== undefined &&
+        t.id !== senderTabId &&
+        typeof t.url === "string" &&
+        t.url.startsWith("https://example.com/") &&
+        t.url.includes("#qualify?")
+    )
+    .map((t) => t.id);
+  if (staleTriggerIds.length > 0) {
+    try {
+      await browser.tabs.remove(staleTriggerIds);
+    } catch (_err) {
+      // Stale trigger tabs may already have been closed by Safari.
+    }
+  }
   const existing = await browser.tabs.query({});
   if (existing.length > 15) {
     return {
@@ -81,10 +99,11 @@ async function prepareSafariTabs(targetTabs) {
   return summary;
 }
 
-browser.runtime.onMessage.addListener((message) => {
+browser.runtime.onMessage.addListener((message, sender) => {
   if (message && message.command === "__prepare_safari_tabs__") {
     const targetTabs = Number(message.target_tabs) || 14;
-    return prepareSafariTabs(targetTabs);
+    const senderTabId = sender && sender.tab ? sender.tab.id : undefined;
+    return prepareSafariTabs(targetTabs, senderTabId);
   }
   if (message && message.command === "__query_safari_tabs__") {
     return browser.tabs.query({}).then((allTabs) => summarizeTabs(allTabs));
