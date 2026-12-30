@@ -186,7 +186,7 @@ python3 "$REPO_ROOT/tools/inference" check-no-metal --ios-bundle "$APP_PATH"
 
 # Record build provenance binding the signed Metal-free bundle to HEAD, linked runtime, and GGUF.
 python3 -c '
-import hashlib, json, re, subprocess, sys
+import hashlib, json, subprocess, sys
 from pathlib import Path
 
 repo, app_path, derived_dir, out_file = (
@@ -204,24 +204,9 @@ sha = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], tex
 gguf = app_path / "Frameworks" / "BenchBundledModel.framework" / "pico-t-Q8_0.gguf"
 ext_bin = app_path / "PlugIns" / "HandlerMemoryProbeExtension.appex" / "HandlerMemoryProbeExtension"
 app_bin = app_path / "HandlerMemoryProbe"
-
-# Extract exact linked ios-arm64 libLlamaRuntime.a path from Xcode XCBuildData manifest.json.
-linked_runtime = None
-manifests = sorted(
-    (derived_dir / "Build" / "Intermediates.noindex" / "XCBuildData").glob("*/manifest.json"),
-    key=lambda p: p.stat().st_mtime,
-    reverse=True,
-)
-for mf in manifests:
-    text = mf.read_text(encoding="utf-8", errors="replace")
-    m = re.search(r"\"([^\"]+/ios-arm64/libLlamaRuntime\.a)\"", text)
-    if m:
-        cand = Path(m.group(1))
-        if cand.is_file():
-            linked_runtime = cand
-            break
-if linked_runtime is None:
-    raise SystemExit("ERROR: Could not locate linked ios-arm64/libLlamaRuntime.a in XCBuildData")
+linked_runtime = derived_dir / "Build" / "Products" / "Release-iphoneos" / "libLlamaRuntime.a"
+if not linked_runtime.is_file():
+    raise SystemExit(f"ERROR: Missing linked iOS runtime archive at {linked_runtime}")
 
 out_file.write_text(json.dumps({
     "source_commit": sha,
