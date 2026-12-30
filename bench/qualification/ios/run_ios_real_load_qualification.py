@@ -877,7 +877,7 @@ def main() -> int:
 
     telemetry_path = out_dir / "telemetry.json"
     telemetry_path.write_text(
-        json.dumps(telemetry, indent=2, sort_keys=True) + "\n",
+        json.dumps(telemetry, sort_keys=True, separators=(",", ":")) + "\n",
         encoding="utf-8",
     )
 
