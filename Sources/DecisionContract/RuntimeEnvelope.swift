@@ -227,7 +227,7 @@ public struct InputContractDescriptor: Equatable, Hashable, Sendable {
 /// Profile contract binding caps, `engine_load_increment_bytes`, and runtime envelope (`contract/profiles.yaml`).
 public struct ProfileContractSpec: Equatable, Hashable, Sendable {
     public static let bytesPerMiB: UInt64 = MiB.bytesPerMiB
-    public static let currentR1ContractVersion = 6
+    public static let currentR1ContractVersion = 7
     public static let iosQualifiedLoadIncrementBytes: UInt64 = 110_690_856
     public static let macosQualifiedLoadIncrementBytes: UInt64 = 252_707_776
     public static let iosArtifactCapMiB: UInt64 = ProfileMemoryBudget.iosDecision

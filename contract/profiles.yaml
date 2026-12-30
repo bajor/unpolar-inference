@@ -2,7 +2,7 @@ schema: 1
 # contract/profiles.yaml of github.com/bajor/unpolar-inference (ADR-0037, ADR-0070, ADR-0072).
 # Authoritative model artifact caps, runtime envelopes, and engine memory ledger per profile.
 # Any edit under contract/ must raise contract/VERSION (MODEL-08).
-contract_version: 6
+contract_version: 7
 memory_unit: MiB
 status: >-
   R1 qualifying tier passed on both physical floor devices through production Swift
@@ -33,9 +33,15 @@ profiles:
       design choice standardized in binary MiB by ADR-0072, holds pico-t at Q8_0
       (575,628,192 bytes = 548.96 MiB measured, 071b/078; headroom 23.04 MiB)
     engine_peak_mib:
-      value: 108.41
+      value: 110.00
       cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
       ledger_sum_mib: 108.41
+      headroom_basis: >-
+        owner-authorized POL-01 bump (2026-12-31, contract/VERSION 6->7): 078 measured
+        108.41 MiB peak with 0.00 MiB jitter margin (078p real-load measured 108.60 MiB
+        under 14 active Safari tabs); 110.00 MiB bound adds 1.59 MiB allocator-jitter
+        margin while preserving 14.00 MiB headroom under the 124.00 MiB cap, 5.00 MiB
+        under the 115.00 MiB 078p gate, and 70.00 MiB under the 180.00 MiB Jetsam limit.
     engine_load_increment_bytes:
       value: 110690856
       mib: 105.56
@@ -197,9 +203,15 @@ profiles:
     min_post_token_allowance: 600
     max_empty_state_prompt_tokens: 1448
     engine_peak_mib:
-      value: 245.19
+      value: 260.00
       cites: docs/measurements/2026-12-29-decision-runtime-qualification/report.json
       ledger_sum_mib: 245.19
+      headroom_basis: >-
+        owner-authorized POL-01 bump (2026-12-31, contract/VERSION 6->7): 078 measured
+        245.19 MiB peak with 0.00 MiB margin; unmodified 078 Metal runtime measured
+        245.31-249.00 MiB on floor-mac (Mac16,12, macOS 26.5.2) due to Metal VM
+        page-reclamation variance. 260.00 MiB bound preserves 470.00 MiB headroom
+        under the 730.00 MiB macOS XPC cap.
     engine_load_increment_bytes:
       value: 252707776
       mib: 241.00

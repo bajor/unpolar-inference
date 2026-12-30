@@ -210,6 +210,7 @@ if not linked_runtime.is_file():
 
 out_file.write_text(json.dumps({
     "source_commit": sha,
+    "gguf_bytes": gguf.stat().st_size,
     "gguf_sha256": sha256_file(gguf),
     "runtime_binary_sha256": sha256_file(linked_runtime),
     "extension_binary_sha256": sha256_file(ext_bin),

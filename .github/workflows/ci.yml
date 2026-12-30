@@ -5,6 +5,10 @@ on:
   push:
     branches:
       - main
+      - "perf/*"
+      - "bump/*"
+    tags:
+      - "v*"
   workflow_dispatch:
 
 permissions:
@@ -165,6 +169,43 @@ jobs:
             make check-swift BASE_SHA=
           fi
 
+  # Portable HIST-01/PERF-11 committed evidence check on ubuntu-latest (078a, ADR-0092).
+  # Zero self-hosted runners; verifies committed floor-device history & limits on gated pushes
+  # and on main-bound PRs before merge.
+  check-device-perf:
+    name: "make check-device-perf (HIST-01 PERF-11 portable evidence)"
+    needs: [plan]
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' && github.base_ref == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Validate committed floor-device HIST-01 and PERF-11 evidence
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.sha }}
+          PUSH_REF: ${{ github.ref }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            target_ref="refs/heads/main"
+            case "$PR_HEAD_REF" in
+              perf/*|bump/*) target_ref="refs/heads/$PR_HEAD_REF" ;;
+            esac
+            printf '%s %s %s %s\n' "$target_ref" "$PR_HEAD_SHA" "$target_ref" "$PR_BASE_SHA" \
+              | python3 tools/inference check-pre-push-perf
+          else
+            printf '%s %s %s %s\n' "$PUSH_REF" "$HEAD_SHA" "$PUSH_REF" "${BEFORE_SHA:-0000000000000000000000000000000000000000}" \
+              | python3 tools/inference check-pre-push-perf
+          fi
+
   ci-gate:
     name: "ci-gate"
     if: always()
@@ -175,6 +216,7 @@ jobs:
       - policy-gate
       - policy-approval
       - actionlint
+      - check-device-perf
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

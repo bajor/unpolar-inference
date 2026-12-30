@@ -32,7 +32,8 @@ ALLOWED_DEVICE_OR_HOST_CLASSES = frozenset({
 })
 ALLOWED_HISTORY_METRICS = frozenset({
     "readout_all_finite", "state_reuse_delta", "trim_divergence", "reference_delta",
-    "max_prob_delta", "max_dp", "engine_peak_mib", "phys_footprint_peak_mib",
+    "max_prob_delta", "max_dp", "engine_peak_mib", "engine_load_increment_bytes",
+    "phys_footprint_peak_mib",
     "cap_headroom_mib", "jetsam_headroom_mib", "peak_mib", "peak_handler_footprint_mib",
     "peak_service_footprint_mib", "wired_memory_delta_mib", "artifact_bytes",
     "item_latency_ms", "item_latency_p50_ms", "item_latency_p95_ms", "item_latency_p99_ms",
@@ -42,15 +43,17 @@ ALLOWED_HISTORY_METRICS = frozenset({
     "terminations", "memorystatus_terminations",
 })
 VALID_OUTCOMES = frozenset({"pass", "fail", "blocked", "none"})
+ALLOWED_BUILD_KINDS = frozenset({"ios-cpu-blas", "macos-metal", "macos-cpu-ref", "host-check"})
 ALLOWED_TOP_LEVEL_KEYS = frozenset({
     "schema", "record_id", "recorded_at_utc", "measured_commit", "code_tree_hash",
-    "baseline_main_commit", "device_or_host", "hardware_model", "os_version",
-    "tool_versions", "workload", "outcome", "envelope_snapshot", "values", "cause",
+    "baseline_main_commit", "device_or_host", "build", "hardware_model", "os_version",
+    "tool_versions", "workload", "outcome", "experiment", "experiment_envelope",
+    "observed_envelope", "observed_binary_sha256", "envelope_snapshot", "values", "cause",
 })
 ALLOWED_VALUE_KEYS = frozenset({
-    "metric", "statistic", "unit", "value", "workload", "command", "threshold_pct",
-    "threshold_reason", "baseline_record", "baseline_value", "outcome", "status",
-    "blocked_reason", "cause",
+    "metric", "statistic", "unit", "value", "min_value", "max_value", "profile",
+    "workload", "command", "threshold_pct", "threshold_reason", "baseline_record",
+    "baseline_value", "outcome", "status", "blocked_reason", "cause",
 })
 ALLOWED_OS_VERSION_KEYS = frozenset({"name", "version", "build"})
 ALLOWED_ENVELOPE_SNAPSHOT_KEYS = frozenset({"contract_version", "profiles"})
@@ -79,7 +82,8 @@ THREE_LABEL_HOST_RE = re.compile(r"\b[A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9][A-
 WORKLOAD_RE = re.compile(
     r"^(?:"
     r"decisions-check:(?:macos-decision|ios-decision)|"
-    r"bench:(?:ios-real-load(?::[a-z0-9_=,-]+)?|ios-qualification|macos-metal-qualification|"
+    r"bench:(?:ios-real-load(?::[a-z0-9_=,-]+)?|ios-qualification(?::[a-z0-9_=,-]+)?|"
+    r"macos-metal-qualification(?::[a-z0-9_=,-]+)?|macos-cpu-ref-qualification(?::[a-z0-9_=,-]+)?|"
     r"floor-mobile|floor-ipad|floor-iphone|floor-mac|host-mac|host-linux|ci-macos|ci-ubuntu)|"
     r"inference-metrics-history"
     r")$"
@@ -547,7 +551,7 @@ def find_newest_comparable_baseline(
             continue
         if any(
             cand_data.get(field) != entry.get(field)
-            for field in ("device_or_host", "os_version", "tool_versions")
+            for field in ("device_or_host", "build", "os_version", "tool_versions")
         ):
             continue
         cand_commit = resolve_entry_commit(root, cand_rel, cand_data, anchor_ref=anchor_tip)
@@ -628,7 +632,7 @@ def _validate_baseline_and_cause(
         )
         return
 
-    for compat_field in ("device_or_host", "os_version", "tool_versions"):
+    for compat_field in ("device_or_host", "build", "os_version", "tool_versions"):
         if base_data.get(compat_field) != entry.get(compat_field):
             errors.append(
                 f"HIST-01: {value_label}: 'baseline_record' ('{base_rec}') does not match "
@@ -682,14 +686,12 @@ def _validate_baseline_and_cause(
 
     val = item.get("value")
     thr = item.get("threshold_pct")
-    if (
-        _is_finite_number(val)
-        and _is_finite_number(actual_base)
-        and float(actual_base) != 0.0
-        and _is_finite_number(thr)
-    ):
-        delta_pct = abs((float(val) - float(actual_base)) / abs(float(actual_base)) * 100.0)
-        if delta_pct > float(thr):
+    if _is_finite_number(val) and _is_finite_number(actual_base) and _is_finite_number(thr):
+        if float(actual_base) != 0.0:
+            delta_pct = abs((float(val) - float(actual_base)) / abs(float(actual_base)) * 100.0)
+            if delta_pct > float(thr):
+                _validate_cause_evidence(item.get("cause"), value_label, errors)
+        elif float(val) != 0.0 and float(thr) == 0.0:
             _validate_cause_evidence(item.get("cause"), value_label, errors)
 
 
@@ -760,6 +762,11 @@ def _validate_value_item(
 
     if item.get("cause") is not None:
         _validate_cause_evidence(item.get("cause"), value_label, errors)
+    if item.get("profile") is not None and item.get("profile") not in REQUIRED_PROFILES:
+        errors.append(f"HIST-01: {value_label}: invalid field 'profile' ('{item.get('profile')}')")
+    for bound_key in ("min_value", "max_value"):
+        if item.get(bound_key) is not None and not _is_finite_number(item.get(bound_key)):
+            errors.append(f"HIST-01: {value_label}: field '{bound_key}' must be a finite number")
     for opt_str_field in ("status", "outcome", "blocked_reason", "threshold_reason", "baseline_record"):
         opt_val = item.get(opt_str_field)
         if opt_val is not None and not isinstance(opt_val, str):
@@ -840,6 +847,17 @@ def _validate_top_level_metadata(
             f"HIST-01: {entry_label}: field 'device_or_host' ('{device_class}') must be an allowed "
             "host or device class without device identifiers"
         )
+    build_kind = entry.get("build")
+    if build_kind is not None and (
+        not _is_non_empty_str(build_kind) or build_kind not in ALLOWED_BUILD_KINDS
+    ):
+        errors.append(
+            f"HIST-01: {entry_label}: field 'build' ('{build_kind}') must be one of {sorted(ALLOWED_BUILD_KINDS)}"
+        )
+    if entry.get("experiment") is not None and not isinstance(entry.get("experiment"), bool):
+        errors.append(f"HIST-01: {entry_label}: field 'experiment' must be a boolean")
+    if entry.get("experiment_envelope") is not None and not isinstance(entry.get("experiment_envelope"), dict):
+        errors.append(f"HIST-01: {entry_label}: field 'experiment_envelope' must be a mapping")
     hw_model = entry.get("hardware_model")
     if hw_model is not None and (
         not _is_non_empty_str(hw_model) or not HARDWARE_MODEL_RE.match(hw_model.strip())

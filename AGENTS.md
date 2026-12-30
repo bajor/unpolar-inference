@@ -151,19 +151,23 @@ same device (MODEL-05), each with its measurement record.
     before `069a`) and naming `contract/profiles.yaml` budget-cited records in
     `## Path`; never runs benchmarks and carries no copy of
     `unpolar-performance` helpers.
-  - `metrics-history` (once added by task `069a`) records the current metrics
-    with the UTC time and measured commit under `docs/measurements/history/`
-    (`HIST-01`, checked alongside `PERF-11` by `make check-device-perf`, keeping
-    host-only local `make check` fast and hardware-free on feature PRs); from
-    task `078a`, GitHub Actions `device-lab` runs `PERF-11` and commit-freshness
-    `HIST-01` on `main`, nightly, release and `perf/*` branches (skipping
-    `docs-only` changes and ordinary feature PRs, never blocking local
-    `pre-push`, ADR-0064) on the required floor devices (one mobile iOS/iPadOS
-    floor device — `floor-ipad` or `floor-iphone`, ADR-0065 — plus `floor-mac`),
-    failing any measured run that breaks a limit `contract/profiles.yaml`
-    declares, and `make perf-charts` redraws one chart per performance metric
-    and profile in `docs/measurements/charts/`, commits on the horizontal axis
-    (`HIST-02` in `make check-fast`); never hand-edit any of these outputs.
+  - `metrics-history` (added by `069a`, extended by `078a`) records the current
+    metrics with the UTC time, measured commit, and non-evidence tree hash under
+    `docs/measurements/history/` (`HIST-01`, checked alongside `PERF-11` by
+    `make check-device-perf`, keeping host-only local `make check` fast and
+    hardware-free on ordinary feature PRs); for every local `main`, `perf/*`,
+    `bump/*`, and release-tag push touching measured engine paths (skipping
+    `docs-only` changes; zero self-hosted GitHub Actions runners per `ADR-0092`),
+    local `.githooks/pre-push` and `metrics-history` enforce fresh physical
+    floor-device runs under `tools/device-lock` (`floor-mobile` = `iPad Air M3`
+    or `floor-iphone`, `ADR-0065`, plus `floor-mac` Metal + CPU reference),
+    portable `ubuntu-latest` CI validates the committed evidence JSON and tree-hash
+    freshness (`HIST-01`/`PERF-11`), `PERF-11` fails any measured run that breaks
+    a limit `contract/profiles.yaml` declares or moves past its noise threshold
+    without a `cause`, and `make perf-charts` redraws one deterministic SVG chart
+    per performance metric and profile in `docs/measurements/charts/` with commits
+    on the horizontal axis (`HIST-02` in `make check-fast`); never hand-edit any
+    of these outputs.
 - Obtain an independent pre-push review of the final local commit via a fresh
   read-only session using
   `../unpolar-architecture/.agents/skills/implement-next-r1-ticket/scripts/run_claude_review.py`

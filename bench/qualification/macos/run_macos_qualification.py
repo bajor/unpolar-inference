@@ -542,6 +542,7 @@ def main() -> int:
 
     summary = {
         "schema": 1,
+        "source_commit": _cmd_output(["git", "-C", str(SCRIPT_DIR.parents[2]), "rev-parse", "--verify", "HEAD^{commit}"]),
         "measured_at_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "hardware_model": hw_model,
         "os_version": os_ver,
@@ -550,6 +551,16 @@ def main() -> int:
         "power_state": power_state,
         "n_ubatch": args.n_ubatch,
         "repetitions": args.repetitions,
+        "metal_build_provenance": (
+            json.loads((args.build_dir / "macos-metal" / "build-provenance.json").read_text(encoding="utf-8"))
+            if (args.build_dir / "macos-metal" / "build-provenance.json").is_file()
+            else None
+        ),
+        "cpu_ref_build_provenance": (
+            json.loads((args.build_dir / "macos-cpu-ref" / "build-provenance.json").read_text(encoding="utf-8"))
+            if (args.build_dir / "macos-cpu-ref" / "build-provenance.json").is_file()
+            else None
+        ),
         "metal": metal_core,
         "lifecycle_and_pressure": lifecycle,
         "cpu_reference": cpu_core,

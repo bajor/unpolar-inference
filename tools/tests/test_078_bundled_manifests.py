@@ -186,7 +186,7 @@ class BundledManifestGeneratorTests(unittest.TestCase):
             self.assertEqual(mac_prof["ledger_load_increment"], 252707776)
             self.assertEqual(
                 mac_prof["input_contract_sha256"],
-                "6439a3c49460fda70d6a791b82e41ba47430b372e81751fd1b949aaddcd62f38",
+                "119d926429096c52468a565b7c54838aea4823ffb57fefa9a688cf454ad1cce5",
             )
             self.assertEqual(
                 mac_prof["runtime_envelope_sha256"],
@@ -208,7 +208,7 @@ class BundledManifestGeneratorTests(unittest.TestCase):
             self.assertEqual(ios_prof["ledger_load_increment"], 110690856)
             self.assertEqual(
                 ios_prof["input_contract_sha256"],
-                "47458fb23ace9ac5dd6e7946f96090ed9d8f766fdeccda8a71eafc9c7356ccbb",
+                "739703c85e6206862dcb262f0c52516605011ce1f9ac4f1fdd3f162bbe56dbe6",
             )
             self.assertEqual(
                 ios_prof["runtime_envelope_sha256"],
