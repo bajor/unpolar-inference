@@ -53,10 +53,18 @@ sets the following targets for the engine.
 
 ```sh
 make install-hooks   # install untracked .git/hooks wrappers (chaining Entire safely)
-make check-fast      # fast quality, purity, license, skills, hygiene, format, and lint gates
+make check-fast      # portable checks and tests, plus Swift format and lint on macOS
 make check-skills       # verify vendored skills against skills.lock.json (SKL-01)
 make gen-arch-diagram   # regenerate docs/diagrams/architecture.svg from Package.swift
 make check-arch-diagram # advisory/nightly architecture diagram drift check (DIAG-01)
 make check-perf-reports # advisory/weekly PERF-12 performance report check against unpolar-performance
-make check              # full host verification including Swift 6 strict build and tests
+make check              # full macOS verification including Swift 6 strict build and tests
 ```
+
+For R2 development, the pre-push hook runs `make check-fast` on Linux without
+Xcode and `make check` on macOS. Both also verify the inference contract and
+performance sync. Run `make check` on a Mac to verify Swift changes.
+
+The performance site needs Python 3.12 or later. On Linux the hook looks for
+a compatible `python3` or versioned interpreter on your PATH. Set `PYTHON`
+to select a specific interpreter.
