@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -101,7 +103,7 @@ class Test078pIOSRealLoadRunner(unittest.TestCase):
             driver.inspect_crash_log_text(
                 "JetsamEvent-2026-12-30.ips", bystander_ips, measured_pids={1597}
             ),
-            (False, False),
+            (False, False, False),
         )
 
         # Handler killed with per-process-limit must flag both jetsam_kills and unmatched.
@@ -120,8 +122,54 @@ class Test078pIOSRealLoadRunner(unittest.TestCase):
             driver.inspect_crash_log_text(
                 "JetsamEvent-2026-12-30.ips", victim_ips, measured_pids={1597}
             ),
-            (True, True),
+            (True, True, False),
         )
+
+        # Truncated or header-only JetsamEvent must fail audit rather than silently passing.
+        truncated_ips = json.dumps({"bug_type": "298"}) + "\n{\"processes\": ["
+        self.assertEqual(
+            driver.inspect_crash_log_text(
+                "JetsamEvent-2026-12-30-trunc.ips", truncated_ips, measured_pids={1597}
+            ),
+            (True, True, True),
+        )
+        header_only_ips = json.dumps({"bug_type": "298"}) + "\n"
+        self.assertEqual(
+            driver.inspect_crash_log_text(
+                "JetsamEvent-2026-12-30-hdr.ips", header_only_ips, measured_pids={1597}
+            ),
+            (True, True, True),
+        )
+
+    def test_provenance_verification_reads_contract_and_rejects_stale_bundle(self) -> None:
+        driver = _load_driver()
+        prov = driver._load_ios_contract_provenance(REPO_ROOT)
+        self.assertEqual(len(prov["runtime_binary_sha256"]), 64)
+        self.assertEqual(len(prov["model_sha256"]), 64)
+        self.assertTrue(prov["runtime_xcframework_tag"].startswith("llamacpp-"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ios_dir = Path(tmp) / "ios-picot"
+            app_path = ios_dir / "HandlerMemoryProbe.app"
+            fw_dir = app_path / "Frameworks" / "BenchBundledModel.framework"
+            fw_dir.mkdir(parents=True)
+            gguf = fw_dir / "pico-t-Q8_0.gguf"
+            gguf.write_bytes(b"fake-gguf-bytes")
+            fake_sha = hashlib.sha256(b"fake-gguf-bytes").hexdigest()
+            (ios_dir / "build-provenance.json").write_text(
+                json.dumps({"source_commit": "abc123", "gguf_sha256": fake_sha}),
+                encoding="utf-8",
+            )
+            fake_contract = dict(prov, model_sha256=fake_sha)
+
+            verified = driver._verify_build_provenance(ios_dir, app_path, "abc123", fake_contract)
+            self.assertEqual(verified["source_commit"], "abc123")
+            self.assertEqual(verified["model_sha256"], fake_sha)
+
+            with self.assertRaises(RuntimeError):
+                driver._verify_build_provenance(ios_dir, app_path, "def456", fake_contract)
+            with self.assertRaises(RuntimeError):
+                driver._verify_build_provenance(ios_dir, app_path, "abc123", prov)
 
     def test_shell_wrapper_is_executable_and_supports_help(self) -> None:
         self.assertTrue(SCRIPT_PATH.is_file(), f"Missing {SCRIPT_PATH}")

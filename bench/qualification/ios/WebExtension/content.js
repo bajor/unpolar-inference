@@ -89,13 +89,23 @@
         command: "__prepare_safari_tabs__",
         target_tabs: targetTabs
       });
-      const observedTabs =
+      const observedLoadedTabs =
+        tabInfo && tabInfo.status === "ok"
+          ? Number(tabInfo.loaded_non_discarded_tab_count)
+          : 0;
+      const observedOpenTabs =
         tabInfo && tabInfo.status === "ok" ? Number(tabInfo.open_tab_count) : 0;
-      if (!Number.isInteger(observedTabs) || observedTabs < 12 || observedTabs > 15) {
+      const preTabsValid =
+        Number.isInteger(observedLoadedTabs) &&
+        observedLoadedTabs >= 12 &&
+        observedLoadedTabs <= 15 &&
+        observedOpenTabs <= 15;
+      if (!preTabsValid) {
+        await sendNative({ command: "__cleanup_safari_tabs__" });
         response = {
           status: "error",
-          error: "observed_safari_tabs_out_of_range",
-          observed_tabs: observedTabs,
+          error: "loaded_non_discarded_tabs_out_of_range",
+          observed_tabs: observedLoadedTabs,
           tab_info: tabInfo
         };
       } else {
@@ -105,10 +115,11 @@
           posts,
           min_filters: minFilters,
           max_filters: maxFilters,
-          tabs: observedTabs,
+          tabs: observedLoadedTabs,
           result_dir: resultDir
         });
         if (start.status !== "ok") {
+          await sendNative({ command: "__cleanup_safari_tabs__" });
           response = start;
         } else {
           const expectedPid = start.pid;
@@ -137,18 +148,37 @@
           }
           if (!response) {
             const postTabInfo = await sendNative({ command: "__query_safari_tabs__" });
-            const finalTabs =
+            const finalLoadedTabs =
               postTabInfo && postTabInfo.status === "ok"
-                ? Number(postTabInfo.open_tab_count)
-                : observedTabs;
-            response = await sendNative({
-              command: "real_load_finish",
-              tabs: Math.min(observedTabs, finalTabs),
-              result_dir: resultDir,
-              result_file: resultFile,
-              fresh_pid_exit: freshPIDExit
-            });
+                ? Number(postTabInfo.loaded_non_discarded_tab_count)
+                : 0;
+            const finalOpenTabs =
+              postTabInfo && postTabInfo.status === "ok" ? Number(postTabInfo.open_tab_count) : 0;
+            const postTabsValid =
+              postTabInfo &&
+              postTabInfo.status === "ok" &&
+              Number.isInteger(finalLoadedTabs) &&
+              finalLoadedTabs >= 12 &&
+              finalLoadedTabs <= 15 &&
+              finalOpenTabs <= 15;
+            if (!postTabsValid) {
+              response = {
+                status: "error",
+                error: "post_run_loaded_tabs_unverified_or_evicted",
+                observed_tabs: finalLoadedTabs,
+                post_tab_info: postTabInfo
+              };
+            } else {
+              response = await sendNative({
+                command: "real_load_finish",
+                tabs: Math.min(observedLoadedTabs, finalLoadedTabs),
+                result_dir: resultDir,
+                result_file: resultFile,
+                fresh_pid_exit: freshPIDExit
+              });
+            }
           }
+          await sendNative({ command: "__cleanup_safari_tabs__" });
         }
       }
     } else {

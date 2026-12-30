@@ -3,6 +3,7 @@ import Foundation
 
 /// Kernel memory, page-fault, and wired-page telemetry captured inside the live handler process (`078`).
 struct KernelMetricsSnapshot: Sendable {
+    let vmInfoValid: Bool
     let physFootprintBytes: UInt64
     let physFootprintPeakBytes: UInt64
     let limitBytesRemaining: UInt64
@@ -49,11 +50,12 @@ struct KernelMetricsSnapshot: Sendable {
                 task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), rawPtr, &vmCount)
             }
         }
-        let current = vmStatus == KERN_SUCCESS ? UInt64(vmInfo.phys_footprint) : 0
-        let peak = vmStatus == KERN_SUCCESS
+        let vmInfoValid = vmStatus == KERN_SUCCESS && vmInfo.phys_footprint > 0
+        let current = vmInfoValid ? UInt64(vmInfo.phys_footprint) : 0
+        let peak = vmInfoValid
             ? max(current, UInt64(vmInfo.ledger_phys_footprint_peak))
             : 0
-        let remaining = vmStatus == KERN_SUCCESS && vmInfo.limit_bytes_remaining >= 0
+        let remaining = vmInfoValid && vmInfo.limit_bytes_remaining >= 0
             ? UInt64(vmInfo.limit_bytes_remaining)
             : 0
         let kernelLimit: UInt64
@@ -84,6 +86,7 @@ struct KernelMetricsSnapshot: Sendable {
         let pageins = pageinsValid ? UInt64(events.pageins) : 0
 
         return KernelMetricsSnapshot(
+            vmInfoValid: vmInfoValid,
             physFootprintBytes: current,
             physFootprintPeakBytes: peak,
             limitBytesRemaining: remaining,

@@ -135,6 +135,35 @@ struct IOSRealLoadQualificationTests {
         )
     }
 
+    @Test("@task-078p @REQ-EFFICIENCY B1/B3 rejects zero peak, empty per_question_ms, weak reuse")
+    func b1RejectsZeroPeakAndMissingPerQuestionTimings() {
+        let zeroPeak = makePassingTelemetry(peakBytes: 0, reportedPeakMiB: 0.0)
+        #expect(
+            IOSRealLoadGateEvaluator.evaluate(zeroPeak)
+                .contains(.missingRequiredTelemetryField(field: "phys_footprint_peak_bytes"))
+        )
+
+        let emptyPerQ = makePassingTelemetry(overridePerQuestionMS: [])
+        #expect(
+            IOSRealLoadGateEvaluator.evaluate(emptyPerQ)
+                .contains(.missingRequiredTelemetryField(field: "items[1].per_question_ms"))
+        )
+
+        let zeroPrefill = makePassingTelemetry(overridePrefillMS: 0.0)
+        #expect(
+            IOSRealLoadGateEvaluator.evaluate(zeroPrefill)
+                .contains(.invalidLatencyMetric(field: "items[1].prefill_ms", value: 0.0))
+        )
+
+        let weakReuse = makePassingTelemetry(overrideReuseHits: 2)
+        #expect(
+            IOSRealLoadGateEvaluator.evaluate(weakReuse)
+                .contains(
+                    .missingSequenceCopyReuse(itemIndex: 1, expectedMinHits: 3, actualHits: 2)
+                )
+        )
+    }
+
     @Test("@task-078p @REQ-EFFICIENCY A1/A2 rejects decimal MB and preserves PERF-08 mmap envelope")
     func a1AndA2Checks() throws {
         let decimalMiB = Double(113_674_392) / 1_000_000.0
@@ -247,12 +276,19 @@ struct IOSRealLoadQualificationTests {
 
 extension IOSRealLoadQualificationTests {
     fileprivate func makePassingItems(
-        count: Int, peakBytes: UInt64, peakMiB: Double, overrideFilterCount: Int? = nil
+        count: Int, peakBytes: UInt64, peakMiB: Double,
+        overrideFilterCount: Int? = nil,
+        overridePrefillMS: Double? = nil,
+        overridePerQuestionMS: [Double]? = nil,
+        overrideReuseHits: Int? = nil
     ) -> [IOSRealLoadItemTelemetry] {
         (1...count).map { idx in
             let filters = overrideFilterCount ?? (3 + ((idx - 1) % 3))
-            let currentBytes = peakBytes - 524_288
+            let currentBytes = peakBytes > 524_288 ? peakBytes - 524_288 : 0
             let currentMiB = (MiB(bytes: currentBytes).rawValue * 100.0).rounded() / 100.0
+            let prefill = overridePrefillMS ?? 610.0
+            let perQ = overridePerQuestionMS ?? Array(repeating: 185.0, count: filters)
+            let reuseHits = overrideReuseHits ?? filters
             return IOSRealLoadItemTelemetry(
                 itemIndex: idx,
                 stateKey: idx % 2 == 0 ? "window_pl" : "median_en",
@@ -263,10 +299,10 @@ extension IOSRealLoadQualificationTests {
                 physFootprintPeakMiB: peakMiB,
                 ruMajfltDelta: idx == 1 ? 120 : 0,
                 taskPageinsDelta: idx == 1 ? 120 : 0,
-                prefillMS: 610.0,
-                perQuestionMS: Array(repeating: 185.0, count: filters),
-                itemTotalMS: 610.0 + Double(filters) * 185.0,
-                stateReuseHits: filters,
+                prefillMS: prefill,
+                perQuestionMS: perQ,
+                itemTotalMS: prefill + perQ.reduce(0, +),
+                stateReuseHits: reuseHits,
                 allFinite: true
             )
         }
@@ -302,13 +338,19 @@ extension IOSRealLoadQualificationTests {
         freshRunCount: Int = 3,
         uiTestPassed: Bool = true,
         unreadableLogs: [String] = [],
-        overrideItemFilterCount: Int? = nil
+        overrideItemFilterCount: Int? = nil,
+        overridePrefillMS: Double? = nil,
+        overridePerQuestionMS: [Double]? = nil,
+        overrideReuseHits: Int? = nil
     ) -> IOSRealLoadSessionTelemetry {
         let computedMiB = (MiB(bytes: peakBytes).rawValue * 100.0).rounded() / 100.0
         let peakMiB = reportedPeakMiB ?? computedMiB
         let items = makePassingItems(
             count: postCount, peakBytes: peakBytes, peakMiB: peakMiB,
-            overrideFilterCount: overrideItemFilterCount
+            overrideFilterCount: overrideItemFilterCount,
+            overridePrefillMS: overridePrefillMS,
+            overridePerQuestionMS: overridePerQuestionMS,
+            overrideReuseHits: overrideReuseHits
         )
         let runs = makePassingRuns(
             count: freshRunCount, peakBytes: peakBytes, peakMiB: peakMiB,
