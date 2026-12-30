@@ -13,7 +13,6 @@ struct ActiveRealLoadRun {
     let idleSnapshot: KernelMetricsSnapshot
     let afterLoadSnapshot: KernelMetricsSnapshot
     let loadMS: Double
-    let expectedPosts: Int
     let minFilters: Int
     let maxFilters: Int
     let safariTabsOpen: Int
@@ -39,12 +38,12 @@ extension QualificationBasalExecutor {
 
         let pid = Int(getpid())
         let idle = KernelMetricsSnapshot.capture()
-        writeInFlightMarker(
-            url: inFlightMarkerURL,
+        Self.writeJSONAtomically(
+            to: inFlightMarkerURL,
             payload: [
                 "pid": pid,
                 "completed": false,
-                "started_at_utc": iso8601UTCNow(),
+                "started_at_utc": Date().ISO8601Format(),
                 "expected_posts": postCount,
                 "safari_tabs_open": safariTabsOpen,
             ]
@@ -83,7 +82,6 @@ extension QualificationBasalExecutor {
                 idleSnapshot: idle,
                 afterLoadSnapshot: afterLoad,
                 loadMS: loadMS,
-                expectedPosts: postCount,
                 minFilters: minFilters,
                 maxFilters: maxFilters,
                 safariTabsOpen: safariTabsOpen,
@@ -272,9 +270,9 @@ extension QualificationBasalExecutor {
             : 0
 
         let tabs = safariTabsOpen ?? run.safariTabsOpen
-        let finishedAt = iso8601UTCNow()
-        writeInFlightMarker(
-            url: run.inFlightMarkerURL,
+        let finishedAt = Date().ISO8601Format()
+        Self.writeJSONAtomically(
+            to: run.inFlightMarkerURL,
             payload: [
                 "pid": pid,
                 "completed": true,
@@ -345,7 +343,7 @@ extension QualificationBasalExecutor {
         }
     }
 
-    private func writeInFlightMarker(url: URL?, payload: [String: Any]) {
+    static func writeJSONAtomically(to url: URL?, payload: [String: Any]) {
         guard let url else { return }
         let fm = FileManager.default
         try? fm.createDirectory(
@@ -355,11 +353,5 @@ extension QualificationBasalExecutor {
         if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]) {
             try? data.write(to: url, options: .atomic)
         }
-    }
-
-    private func iso8601UTCNow() -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.string(from: Date())
     }
 }

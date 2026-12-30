@@ -98,7 +98,6 @@
         const expectedPid = start.pid;
         const stateKeys = ["median_pl", "window_pl", "median_en", "window_en"];
         const filterSpan = Math.max(1, maxFilters - minFilters + 1);
-        let failed = null;
         for (let idx = 1; idx <= posts; idx += 1) {
           const stateKey = stateKeys[(idx - 1) % stateKeys.length];
           const filterCount = minFilters + ((idx - 1) % filterSpan);
@@ -110,7 +109,7 @@
             result_dir: resultDir
           });
           if (postRes.status !== "ok" || postRes.pid !== expectedPid) {
-            failed = {
+            response = {
               status: "error",
               error: "real_load_post_failed_or_pid_changed",
               expectedPid,
@@ -120,9 +119,7 @@
             break;
           }
         }
-        if (failed) {
-          response = failed;
-        } else {
+        if (!response) {
           response = await sendNative({
             command: "real_load_finish",
             tabs,
