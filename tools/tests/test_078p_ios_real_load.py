@@ -141,6 +141,39 @@ class Test078pIOSRealLoadRunner(unittest.TestCase):
             (True, True, True),
         )
 
+        # Unrelated Apple .ips v1 diagnostic (JSON header + plain-text body) must NOT fail.
+        lsd_ips = (
+            json.dumps({"bug_type": "145", "app_name": "lsd", "name": "lsd"})
+            + "\nDate/Time: 2026-12-30 15:29:07 +0100\nCommand: lsd\nPID: 119\nEvent: disk writes\n"
+        )
+        self.assertEqual(
+            driver.inspect_crash_log_text(
+                "lsd.diskwrites_resource-2026-12-30-152907.ips", lsd_ips, measured_pids={1597}
+            ),
+            (False, False, False),
+        )
+
+        # Plain-text .ips body naming our target PID must still flag unmatched termination.
+        target_text_ips = (
+            json.dumps({"bug_type": "145", "app_name": "Unknown", "name": "Unknown"})
+            + "\nDate/Time: 2026-12-30 15:29:07 +0100\nCommand: Unknown\nPID: 1597\n"
+        )
+        self.assertEqual(
+            driver.inspect_crash_log_text(
+                "target.resource-2026-12-30.ips", target_text_ips, measured_pids={1597}
+            ),
+            (False, True, False),
+        )
+
+        # Truncated JSON body in a non-Jetsam .ips must flag parse_failed.
+        trunc_crash = json.dumps({"bug_type": "309"}) + "\n{\"procName\": \"Handler"
+        self.assertEqual(
+            driver.inspect_crash_log_text(
+                "crash-2026-12-30.ips", trunc_crash, measured_pids={1597}
+            ),
+            (False, True, True),
+        )
+
     def test_provenance_verification_reads_contract_and_rejects_stale_bundle(self) -> None:
         driver = _load_driver()
         prov = driver._load_ios_contract_provenance(REPO_ROOT)
