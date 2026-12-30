@@ -171,4 +171,44 @@ for bundle in "$EXT_XPC_PATH" "$EXT_PATH" "$APP_PATH"; do
     exit 1
   fi
 done
+
+python3 -c '
+import hashlib, json, subprocess, sys
+from pathlib import Path
+
+repo, variant, res_dir, derived_dir, ref_xcf, out_file = (
+    Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4]), Path(sys.argv[5]), Path(sys.argv[6])
+)
+
+def sha256_file(p: Path) -> str:
+    h = hashlib.sha256()
+    with p.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+sha = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+gguf = res_dir / "basal-omni-pico-Q8_0.gguf"
+if not gguf.is_file():
+    raise SystemExit(f"ERROR: Missing bundled GGUF at {gguf}")
+if variant == "cpu-ref":
+    linked_runtime = ref_xcf / "macos-arm64" / "libLlamaReference.a"
+else:
+    linked_runtime = derived_dir / "Build" / "Products" / "Release" / "libLlamaRuntime.a"
+    if not linked_runtime.is_file():
+        candidates = list(derived_dir.rglob("macos-arm64/libLlamaRuntime.a"))
+        if candidates:
+            linked_runtime = candidates[0]
+if not linked_runtime.is_file():
+    raise SystemExit(f"ERROR: Missing linked macOS {variant} runtime archive at {linked_runtime}")
+
+out_file.write_text(json.dumps({
+    "source_commit": sha,
+    "variant": variant,
+    "gguf_bytes": gguf.stat().st_size,
+    "gguf_sha256": sha256_file(gguf),
+    "runtime_binary_sha256": sha256_file(linked_runtime),
+}, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+' "$REPO_ROOT" "$VARIANT" "$RES_DIR" "$DERIVED_DIR" "$REF_XCFRAMEWORK" "$VARIANT_DIR/build-provenance.json"
+
 echo "build_macos_qualification: PASS variant=$VARIANT app=$APP_PATH"

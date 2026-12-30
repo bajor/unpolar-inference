@@ -46,6 +46,10 @@ let package = Package(
             name: "bench",
             targets: ["bench"]
         ),
+        .executable(
+            name: "perf-charts",
+            targets: ["perf-charts"]
+        ),
     ],
     dependencies: [],
     targets: [
@@ -161,6 +165,11 @@ let package = Package(
                 "QualificationHarness",
             ],
             path: "bench/Sources"
+        ),
+        .executableTarget(
+            name: "perf-charts",
+            dependencies: [],
+            path: "Sources/perf-charts"
         ),
         .testTarget(
             name: "BasalRuntimeTests",

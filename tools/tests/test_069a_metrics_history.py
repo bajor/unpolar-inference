@@ -537,7 +537,9 @@ class MetricsHistoryArchitectureTests(_TempRepoTestCase):
         self.assertIn("n_seq_max.value", "\n".join(check_metrics_history(repo, require_fresh=False)))
 
         bad_ver_float = json.loads(json.dumps(baseline))
-        bad_ver_float["envelope_snapshot"]["contract_version"] = 6.0
+        bad_ver_float["envelope_snapshot"]["contract_version"] = float(
+            baseline["envelope_snapshot"]["contract_version"]
+        )
         entry_path.write_text(json.dumps(bad_ver_float, indent=2) + "\n", encoding="utf-8")
         self.assertIn("contract_version", "\n".join(check_metrics_history(repo, require_fresh=False)))
 

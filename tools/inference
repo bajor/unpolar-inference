@@ -28,7 +28,13 @@ from lib.metrics_history_record import (
     run_decisions_check_with_provenance,
     write_history_entry,
 )
+from lib.perf11_gate import (
+    check_perf11,
+    check_perf_charts_portable,
+    check_pre_push_perf,
+)
 from lib.policy_and_release import run_plan, run_policy_gate, run_tag_contract_version
+from lib.qualification_history import QUALIFICATION_BUILD_KINDS, extract_qualification_values
 from lib.r2_doc_guards import check_r2_doc_guards
 from lib.runtime_checks import (
     check_ios_bundle_no_metal,
@@ -163,6 +169,18 @@ def _build_parser() -> argparse.ArgumentParser:
     hist_check_cmd.add_argument("--head", default="HEAD")
     hist_check_cmd.add_argument("--committed-only", action="store_true")
 
+    perf11_cmd = sub.add_parser("check-device-perf")
+    perf11_cmd.add_argument("--head", default="HEAD")
+    perf11_cmd.add_argument("--branch", default=None)
+    perf11_cmd.add_argument("--committed-only", action="store_true")
+    perf11_cmd.add_argument("--no-require-floor-devices", action="store_true")
+
+    pre_push_perf_cmd = sub.add_parser("check-pre-push-perf")
+    pre_push_perf_cmd.add_argument("--require-all-refs", action="store_true")
+
+    charts_portable_cmd = sub.add_parser("check-perf-charts-portable")
+    charts_portable_cmd.add_argument("--charts-dir", default="docs/measurements/charts")
+
     run_dc_cmd = sub.add_parser("run-decisions-check")
     run_dc_cmd.add_argument("--profile", required=True)
     run_dc_cmd.add_argument("--manifest", type=Path, required=True)
@@ -173,10 +191,30 @@ def _build_parser() -> argparse.ArgumentParser:
     hist_rec_cmd = sub.add_parser("record-metrics-history")
     hist_rec_cmd.add_argument("--measured-commit", default="HEAD")
     hist_rec_cmd.add_argument("--device-or-host", required=True)
+    hist_rec_cmd.add_argument("--build", default=None)
+    hist_rec_cmd.add_argument("--experiment", action="store_true")
+    hist_rec_cmd.add_argument("--experiment-envelope-json", type=Path, default=None)
     hist_rec_cmd.add_argument("--hardware-model", default=None)
     hist_rec_cmd.add_argument("--os-name", default=None)
     hist_rec_cmd.add_argument("--os-version", default=None)
     hist_rec_cmd.add_argument("--os-build", default=None)
+    hist_rec_cmd.add_argument(
+        "--qualification-report",
+        type=Path,
+        default=None,
+        help="Path to 078 assembled qualification report.json",
+    )
+    hist_rec_cmd.add_argument(
+        "--qualification-bundle",
+        type=Path,
+        default=None,
+        help="Optional path to 078 bundle.json for 3-run noise-band computation",
+    )
+    hist_rec_cmd.add_argument(
+        "--qualification-command",
+        default=None,
+        help="Optional reproducible command string for --qualification-report",
+    )
     hist_rec_cmd.add_argument(
         "--decisions-check-report",
         action="append",
@@ -219,6 +257,11 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="REASON",
         help="Record blocked device values with null value and no invented number (B5)",
+    )
+    hist_rec_cmd.add_argument(
+        "--device-probe-cmd",
+        default=None,
+        help="Shell command probing device availability; non-zero exit records a blocked entry and exits 3 (B6)",
     )
     hist_rec_cmd.add_argument(
         "--blocked-command",
@@ -479,6 +522,30 @@ def main(argv: list[str] | None = None) -> int:
                 committed_only=args.committed_only,
             ),
         )
+    if args.command == "check-device-perf":
+        return _print_result(
+            "check-device-perf",
+            check_perf11(
+                root,
+                head=args.head,
+                branch=args.branch,
+                committed_only=args.committed_only,
+                require_floor_devices=not args.no_require_floor_devices,
+            ),
+        )
+    if args.command == "check-pre-push-perf":
+        ref_lines = sys.stdin.read().splitlines()
+        errors, notes = check_pre_push_perf(
+            root, ref_lines, require_all_refs=args.require_all_refs
+        )
+        for note in notes:
+            print(note)
+        return _print_result("check-pre-push-perf", errors)
+    if args.command == "check-perf-charts-portable":
+        return _print_result(
+            "check-perf-charts-portable",
+            check_perf_charts_portable(root, charts_dir_rel=args.charts_dir),
+        )
     if args.command == "run-decisions-check":
         try:
             out_file, commit_sha, gate_exit = run_decisions_check_with_provenance(
@@ -508,7 +575,40 @@ def _run_record_metrics_history(root: Path, args: argparse.Namespace) -> int:
     values: list[dict[str, object]] = []
     report_hw: str | None = args.hardware_model
     report_os: dict[str, str] | None = None
+    observed_envelope: dict[str, object] | None = None
+    observed_binary_sha256: dict[str, str] | None = None
     cmd_by_profile: dict[str, str] = {}
+
+    if args.device_probe_cmd:
+        probe = subprocess.run(
+            ["/bin/sh", "-c", args.device_probe_cmd],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if probe.returncode != 0:
+            reason = (probe.stderr or probe.stdout).strip() or f"device probe exited {probe.returncode}"
+            blocked_vals = build_blocked_device_values(
+                device_class=args.device_or_host,
+                reason=reason,
+                command=args.blocked_command or args.device_probe_cmd,
+                blocked_workload=args.blocked_workload,
+            )
+            try:
+                out_path = write_history_entry(
+                    root,
+                    measured_commit=resolved_commit,
+                    device_or_host=args.device_or_host,
+                    values=blocked_vals,
+                    build=args.build,
+                    hardware_model=args.hardware_model,
+                )
+            except ValueError as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
+            rel_out = out_path.relative_to(root).as_posix()
+            print(f"record-metrics-history: BLOCKED ({rel_out}: {reason})", file=sys.stderr)
+            return 3
     for pair in args.decisions_check_command:
         if "=" not in pair:
             print(f"HIST-01: invalid --decisions-check-command '{pair}' (expected PROFILE=CMD)", file=sys.stderr)
@@ -557,6 +657,42 @@ def _run_record_metrics_history(root: Path, args: argparse.Namespace) -> int:
             values.extend(real_vals)
             report_hw = args.hardware_model or hw_model
             report_os = os_ver
+
+        if args.qualification_report is not None:
+            build_kind = (args.build or "").strip()
+            if build_kind not in QUALIFICATION_BUILD_KINDS:
+                print(
+                    "HIST-01: --qualification-report requires --build in "
+                    f"{sorted(QUALIFICATION_BUILD_KINDS)}",
+                    file=sys.stderr,
+                )
+                return 2
+            qual_report = json.loads(args.qualification_report.read_text(encoding="utf-8"))
+            qual_bundle_bytes = (
+                args.qualification_bundle.read_bytes()
+                if args.qualification_bundle is not None
+                else None
+            )
+            qual_bundle = (
+                json.loads(qual_bundle_bytes.decode("utf-8"))
+                if qual_bundle_bytes is not None
+                else None
+            )
+            qual_vals, hw_model, os_ver, obs_env, obs_bins = extract_qualification_values(
+                qual_report,
+                qual_bundle,
+                build=build_kind,
+                command=args.qualification_command,
+                expected_commit=resolved_commit,
+                expected_device_or_host=args.device_or_host,
+                root=root,
+                bundle_bytes=qual_bundle_bytes,
+            )
+            values.extend(qual_vals)
+            report_hw = args.hardware_model or hw_model
+            report_os = os_ver
+            observed_envelope = obs_env
+            observed_binary_sha256 = obs_bins
     except (OSError, json.JSONDecodeError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
@@ -597,7 +733,12 @@ def _run_record_metrics_history(root: Path, args: argparse.Namespace) -> int:
             return 2
 
     if args.blocked_device is not None:
-        if args.decisions_check_report or args.ios_real_load_report is not None or args.values_json is not None:
+        if (
+            args.decisions_check_report
+            or args.ios_real_load_report is not None
+            or args.qualification_report is not None
+            or args.values_json is not None
+        ):
             print(
                 "HIST-01: --blocked-device must be recorded in its own unavailable-device entry, "
                 "not combined with measured reports or --values-json",
@@ -635,12 +776,29 @@ def _run_record_metrics_history(root: Path, args: argparse.Namespace) -> int:
             "build": (args.os_build or (report_os or {}).get("build") or "unknown").strip(),
         }
 
+    exp_envelope: dict[str, object] | None = None
+    if args.experiment_envelope_json is not None:
+        try:
+            loaded_env = json.loads(args.experiment_envelope_json.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"HIST-01: failed to read --experiment-envelope-json: {exc}", file=sys.stderr)
+            return 2
+        if not isinstance(loaded_env, dict):
+            print("HIST-01: --experiment-envelope-json must contain a JSON object", file=sys.stderr)
+            return 2
+        exp_envelope = loaded_env
+
     try:
         out_path = write_history_entry(
             root,
             measured_commit=resolved_commit,
             device_or_host=args.device_or_host,
             values=values,
+            build=args.build,
+            experiment=bool(args.experiment),
+            experiment_envelope=exp_envelope,
+            observed_envelope=observed_envelope,
+            observed_binary_sha256=observed_binary_sha256,
             hardware_model=report_hw,
             os_version=report_os,
         )

@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""Per-device advisory OS lockfile wrapper matching 017a/026a lock semantics (078a-bdd A4)."""
+
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+
+_LOCK_MODULE_PATH = Path(__file__).resolve().parents[1] / "bench" / "qualification" / "device_lock.py"
+_SPEC = importlib.util.spec_from_file_location("unpolar_device_lock", _LOCK_MODULE_PATH)
+if _SPEC is None or _SPEC.loader is None:
+    raise RuntimeError(f"Could not load device_lock module from {_LOCK_MODULE_PATH}")
+_MOD = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(_MOD)
+
+
+if __name__ == "__main__":
+    raise SystemExit(_MOD.main())

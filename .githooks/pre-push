@@ -2,6 +2,10 @@
 set -eu
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
+PRE_PUSH_REFS=""
+if [ ! -t 0 ]; then
+  PRE_PUSH_REFS="$(cat || true)"
+fi
 if [ "$(git config --get core.hooksPath 2>/dev/null || true)" = ".githooks" ]; then
   echo "ERROR: git core.hooksPath is set to .githooks; unset it and run make install-hooks" >&2
   exit 1
@@ -49,9 +53,21 @@ fi
 "${PYTHON:-python3}" "$REPO_ROOT/.agents/skills/verify-performance-sync/scripts/verify_performance_sync.py" all \
   --branch-safe --evidence-dir "$PROOF_BASE/verify-performance-sync-inference-proof" </dev/null
 
+if [ -n "$PRE_PUSH_REFS" ] && [ -f "$REPO_ROOT/tools/inference" ]; then
+  if [ "${UNPOLAR_REQUIRE_DEVICE_PERF:-0}" = "1" ]; then
+    printf '%s\n' "$PRE_PUSH_REFS" | "${PYTHON:-python3}" "$REPO_ROOT/tools/inference" check-pre-push-perf --require-all-refs
+  else
+    printf '%s\n' "$PRE_PUSH_REFS" | "${PYTHON:-python3}" "$REPO_ROOT/tools/inference" check-pre-push-perf
+  fi
+fi
+
 if [ "${UNPOLAR_HOOK_NO_CHAIN:-0}" != "1" ]; then
   COMMON_HOOK="$GIT_COMMON_PATH/hooks/pre-push"
   if [ -x "$COMMON_HOOK" ] && grep -q '^# Entire CLI hooks' "$COMMON_HOOK" 2>/dev/null; then
+    if [ -n "$PRE_PUSH_REFS" ]; then
+      printf '%s\n' "$PRE_PUSH_REFS" | "$COMMON_HOOK" "$@"
+      exit $?
+    fi
     exec "$COMMON_HOOK" "$@"
   fi
 fi

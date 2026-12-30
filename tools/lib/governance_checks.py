@@ -137,9 +137,25 @@ def check_open_source(root: Path) -> list[str]:
     return errors
 
 
+_SCRUBBED_GIT_ENV = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_PREFIX",
+)
+
+
+def _clean_git_env() -> dict[str, str]:
+    return {k: v for k, v in os.environ.items() if k not in _SCRUBBED_GIT_ENV}
+
+
 def _git_head_sha(repo_dir: Path) -> str | None:
     proc = subprocess.run(
         ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
+        env=_clean_git_env(),
         capture_output=True,
         text=True,
         check=False,
@@ -185,6 +201,7 @@ def _resolve_github_workflows_dir() -> Path:
                     GITHUB_WORKFLOWS_URL,
                     str(clone_dest),
                 ],
+                env=_clean_git_env(),
                 check=True,
                 capture_output=True,
             )

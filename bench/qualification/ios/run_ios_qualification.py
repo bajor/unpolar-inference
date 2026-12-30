@@ -173,13 +173,22 @@ def main() -> int:
             raise RuntimeError(f"iOS telemetry file {name} did not succeed: {parsed}")
         return parsed
 
+    prov_path = args.build_dir / "ios-picot" / "build-provenance.json"
+    build_prov = json.loads(prov_path.read_text(encoding="utf-8")) if prov_path.is_file() else None
+    git_sha = subprocess.check_output(
+        ["git", "-C", str(SCRIPT_DIR.parents[2]), "rev-parse", "--verify", "HEAD^{commit}"],
+        text=True,
+    ).strip()
+
     summary = {
         "schema": 1,
+        "source_commit": git_sha,
         "measured_at_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "hardware_model": "iPad15,3",
         "marketing_name": "iPad Air 11-inch (M3)",
         "os_version": os_ver,
         "os_build": os_build,
+        "build_provenance": build_prov,
         "ping": _load("ios-00-ping.json"),
         "tokenizer_mismatch": _load("ios-01-tokenizer-mismatch.json"),
         "state_reuse_check": _load("ios-02-state-reuse.json"),

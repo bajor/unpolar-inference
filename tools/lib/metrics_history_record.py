@@ -848,7 +848,8 @@ def _write_exclusive_append_only(
     entries_by_rel: dict[str, dict[str, Any]],
 ) -> Path:
     """Atomically create a unique history JSON file via O_CREAT|O_EXCL so concurrent runs never overwrite."""
-    base_stem = f"{utc_stamp_file}-{device_or_host}-{short_sha}"
+    build_tag = f"-{entry_template['build']}" if entry_template.get("build") else ""
+    base_stem = f"{utc_stamp_file}-{device_or_host}{build_tag}-{short_sha}"
     suffix = 1
     while True:
         stem = base_stem if suffix == 1 else f"{base_stem}-{suffix}"
@@ -876,6 +877,11 @@ def write_history_entry(
     measured_commit: str,
     device_or_host: str,
     values: list[dict[str, Any]],
+    build: str | None = None,
+    experiment: bool = False,
+    experiment_envelope: dict[str, Any] | None = None,
+    observed_envelope: dict[str, Any] | None = None,
+    observed_binary_sha256: dict[str, str] | None = None,
     hardware_model: str | None = None,
     os_version: dict[str, str] | None = None,
     tool_versions: dict[str, str] | None = None,
@@ -915,9 +921,12 @@ def write_history_entry(
         "os_version": final_os,
         "tool_versions": final_tools,
     }
+    if build is not None:
+        probe_entry["build"] = build
+    build_tag = f"-{build}" if build else ""
     entries_by_rel = attach_baselines(
         root,
-        entry_rel=f"{HISTORY_DIR_REL}/{file_stamp}-{device_or_host}-{commit_sha[:7]}.json",
+        entry_rel=f"{HISTORY_DIR_REL}/{file_stamp}-{device_or_host}{build_tag}-{commit_sha[:7]}.json",
         entry_probe=probe_entry,
         values=values,
     )
@@ -949,6 +958,16 @@ def write_history_entry(
         "envelope_snapshot": extract_envelope_snapshot(root, ref=commit_sha),
         "values": values,
     }
+    if build is not None:
+        entry_template["build"] = build
+    if experiment:
+        entry_template["experiment"] = True
+    if experiment_envelope is not None:
+        entry_template["experiment_envelope"] = experiment_envelope
+    if observed_envelope is not None:
+        entry_template["observed_envelope"] = observed_envelope
+    if observed_binary_sha256 is not None:
+        entry_template["observed_binary_sha256"] = observed_binary_sha256
     if final_hw is not None:
         entry_template["hardware_model"] = final_hw
     return _write_exclusive_append_only(

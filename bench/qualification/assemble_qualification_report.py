@@ -443,10 +443,41 @@ def main() -> int:
     parser.add_argument("--fixtures-json", type=Path, required=True)
     parser.add_argument("--bench-bin", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)
+    parser.add_argument("--source-commit", default=None)
     args = parser.parse_args()
+
+    source_commit = (args.source_commit or "").strip()
+    if not source_commit:
+        git_proc = subprocess.run(
+            ["git", "rev-parse", "--verify", "HEAD^{commit}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if git_proc.returncode == 0:
+            source_commit = git_proc.stdout.strip()
 
     ios_raw = json.loads(args.ios_summary.read_text(encoding="utf-8"))
     mac_raw = json.loads(args.mac_summary.read_text(encoding="utf-8"))
+
+    for label, raw in (("ios_summary", ios_raw), ("mac_summary", mac_raw)):
+        raw_commit = str(raw.get("source_commit") or "").strip()
+        if raw_commit and source_commit and raw_commit != source_commit:
+            raise SystemExit(
+                f"ERROR: {label} source_commit '{raw_commit}' does not match "
+                f"assembly commit '{source_commit}' (refusing stale summary)"
+            )
+        if not source_commit and raw_commit:
+            source_commit = raw_commit
+        for prov_key in ("build_provenance", "metal_build_provenance", "cpu_ref_build_provenance"):
+            prov = raw.get(prov_key)
+            if isinstance(prov, dict):
+                prov_commit = str(prov.get("source_commit") or "").strip()
+                if prov_commit and source_commit and prov_commit != source_commit:
+                    raise SystemExit(
+                        f"ERROR: {label}.{prov_key}.source_commit '{prov_commit}' does not match "
+                        f"assembly commit '{source_commit}' (refusing stale build)"
+                    )
 
     ios_record, ios_extra = _build_ios_record(
         ios_raw, args.ios_tokenizer, args.fixtures_json
@@ -499,6 +530,7 @@ def main() -> int:
     report = {
         "schema": 1,
         "ticket": "078",
+        "source_commit": source_commit,
         "measured_at_utc": {
             "floor_mobile": ios_raw["measured_at_utc"],
             "floor_mac": mac_raw["measured_at_utc"],
@@ -526,6 +558,7 @@ def main() -> int:
                 "state_reuse": "sequence_copy",
             },
             "metrics": _strip_ephemeral_keys(ios_extra),
+            "build_provenance": ios_raw.get("build_provenance"),
         },
         "floor_mac": {
             "hardware_model": mac_raw["hardware_model"],
@@ -549,7 +582,9 @@ def main() -> int:
                 "state_reuse": "sequence_copy",
             },
             "metal": _strip_ephemeral_keys(mac_metal_extra),
+            "metal_build_provenance": mac_raw.get("metal_build_provenance"),
             "cpu_reference": _strip_ephemeral_keys(mac_cpu_extra),
+            "cpu_ref_build_provenance": mac_raw.get("cpu_ref_build_provenance"),
             "metal_vs_cpu_filter_gate_parity": filter_gate_parity,
         },
     }

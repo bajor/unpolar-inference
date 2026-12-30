@@ -1,17 +1,22 @@
 ---
 name: metrics-history
-description: Record current inference runnability and performance metrics with UTC timestamp, full measured commit, tool/OS versions, BUDGET-03 contract/profiles.yaml envelope citations, and per-value source commands and noise-band thresholds under docs/measurements/history/ for perf-gated runs (main, perf/*, bump/*, nightly, release, device-lab) in github.com/bajor/unpolar-inference (HIST-01, task 069a). Verifies commit freshness with make check-device-perf while keeping host-safe make check schema-only. Never records model quality or model comparisons, never writes device identifiers, and records blocked values (with null value) and stops when a required device is unavailable.
+description: Record current inference runnability and performance metrics with UTC timestamp, full measured commit, tool/OS versions, BUDGET-03 contract/profiles.yaml envelope citations, and per-value source commands and noise-band thresholds under docs/measurements/history/ for perf-gated local pushes (main, perf/*, bump/*, release) in github.com/bajor/unpolar-inference (HIST-01, PERF-11, HIST-02, tasks 069a and 078a, ADR-0092). Runs task 078 bench/ qualification locally under tools/device-lock on floor-mobile (iPad Air M3) and floor-mac (Metal + CPU reference), regenerates deterministic SVGs and index under docs/measurements/charts/ via make perf-charts in the same evidence commit, and verifies commit freshness and declared contract limits via make check-device-perf while keeping host-safe make check hardware-free on feature PRs. Never records model quality or model comparisons, never writes device identifiers, and records blocked values (with null value) and stops when a required device is unavailable.
 ---
 
 # metrics-history (`github.com/bajor/unpolar-inference`)
 
-Verification skill for `HIST-01` metrics history recording and freshness verification
-(`069a`, `ADR-0064`, `ADR-0070`, `ADR-0092`, `P01a`).
+Verification skill for `HIST-01`, `PERF-11`, and `HIST-02` metrics history recording,
+declared-limit verification, and deterministic SVG chart rendering
+(`069a`, `078a`, `ADR-0052`, `ADR-0064`, `ADR-0065`, `ADR-0070`, `ADR-0092`, `P01a`).
 
-Every perf-gated run (`main`, `perf/*`, `bump/*`, nightly, release, and explicit
-`device-lab` runs) appends one JSON entry per run under:
+Every perf-gated local push (`main`, `perf/*`, `bump/*`, and release tags `v*`
+touching measured engine paths; zero self-hosted GitHub Actions runners per `ADR-0092`)
+runs task `078`'s `bench/` protocol locally under `tools/device-lock` on the required
+physical floor devices (`floor-mobile` = `iPad Air M3`, plus `floor-mac` Metal build
+and CPU reference), appends one JSON entry per required device and build under:
 
-- **Entry path:** `docs/measurements/history/YYYY-MM-DD-HHMMSSZ-<device_or_host>-<sha7>.json`
+- **Entry path:** `docs/measurements/history/YYYY-MM-DD-HHMMSSZ-<device_or_host>[-<build>]-<sha7>.json`
+- **Charts path:** `docs/measurements/charts/<profile>/<metric>.svg` and `docs/measurements/charts/README.md`
 
 Entries hold **runnability and performance numbers only** — never model answer
 quality (`accuracy`, `f1`, `ece`, `brier`, `flip_rate`, etc.), never model-to-model
@@ -116,31 +121,34 @@ profile and envelope field from `contract/profiles.yaml` at `MEASURED_COMMIT`
 `state_reuse`) into `envelope_snapshot`, preserving each value's exact `cites`
 measurement record path as `source` (`BUDGET-03`, verified by `A2`).
 
-### 3. Run `bench/` for touched measured paths (when applicable)
+### 3. Run `bench/` under `tools/device-lock` for required floor devices (078 protocol)
 
-When the change touches a measured `bench/` or runtime path (`Sources/BasalRuntime/**`,
-`Sources/ModelPreparation/**`, `Sources/QualificationHarness/**`, `bench/**`,
-`contract/profiles.yaml`, `tools/llama/**`), run the relevant `bench/` command under
-`bench/qualification/device_lock.py`:
+For every local `main`-bound, `perf/*`, `bump/*`, or release-tag push touching measured
+engine paths (skipping `docs-only` changes), run task `078`'s `bench/` protocol locally
+on **both** required physical floor devices (`floor-mobile` = `iPad Air M3`, plus
+`floor-mac` Metal build and CPU reference) serialized by `tools/device-lock` (which
+shares the per-device OS `flock` under `/tmp/unpolar-device-locks/` with task `017a`):
 
-- **iOS real-load (`floor-mobile`, `iPad Air M3` only; acquires `device_lock("floor-mobile")`):**
+- **iOS real-load (`floor-mobile`, `iPad Air M3` only; acquires `tools/device-lock --device floor-mobile`):**
   ```sh
-  bench/scripts/run-ios-real-load-qualification.sh \
+  tools/device-lock acquire --device floor-mobile -- \
+    bench/scripts/run-ios-real-load-qualification.sh \
     --tabs 12-15 --posts 20 --filters 3-5 \
     --model-dir "$IOS_MODEL_DIR" \
     --out-dir "$OUT_DIR/ios-real-load"
   ```
-- **iOS qualification (`floor-mobile`, `iPad Air M3` only; acquires `device_lock("floor-mobile")`):**
+- **iOS qualification (`floor-mobile`, `iPad Air M3` only; acquires `tools/device-lock --device floor-mobile`):**
   ```sh
   bench/qualification/ios/build_ios_qualification.sh \
     --model-dir "$IOS_MODEL_DIR" \
     --out-dir "$OUT_DIR/ios-qual-build"
-  python3 bench/qualification/ios/run_ios_qualification.py \
+  tools/device-lock acquire --device floor-mobile -- \
+    python3 bench/qualification/ios/run_ios_qualification.py \
     --build-dir "$OUT_DIR/ios-qual-build" \
     --raw-out-dir "$OUT_DIR/ios-qual-raw" \
     --out-json "$OUT_DIR/ios-qual-summary.json"
   ```
-- **macOS Metal + CPU reference qualification (`floor-mac`; acquires `device_lock("floor-mac")`):**
+- **macOS Metal + CPU reference qualification (`floor-mac`; acquires `tools/device-lock --device floor-mac`):**
   ```sh
   "$BIN_DIR/bench" render-qual-prompts \
     --model-dir "$MAC_MODEL_DIR" \
@@ -152,12 +160,13 @@ When the change touches a measured `bench/` or runtime path (`Sources/BasalRunti
     --variant cpu-ref --model-dir "$MAC_MODEL_DIR" \
     --rendered-prompts "$OUT_DIR/mac-rendered-prompts.json" \
     --out-dir "$OUT_DIR/mac-qual-build"
-  python3 bench/qualification/macos/run_macos_qualification.py \
+  tools/device-lock acquire --device floor-mac -- \
+    python3 bench/qualification/macos/run_macos_qualification.py \
     --build-dir "$OUT_DIR/mac-qual-build" \
     --raw-out-dir "$OUT_DIR/mac-qual-raw" \
     --out-json "$OUT_DIR/mac-qual-summary.json"
   ```
-- **Assemble the combined `078` qualification report:**
+- **Assemble the commit-bound combined `078` qualification report:**
   ```sh
   python3 bench/qualification/assemble_qualification_report.py \
     --ios-summary "$OUT_DIR/ios-qual-summary.json" \
@@ -166,6 +175,7 @@ When the change touches a measured `bench/` or runtime path (`Sources/BasalRunti
     --mac-tokenizer "$MAC_MODEL_DIR/tokenizer.json" \
     --fixtures-json bench/fixtures/qualification-fixtures.json \
     --bench-bin "$BIN_DIR/bench" \
+    --source-commit "$MEASURED_COMMIT" \
     --out-dir "$OUT_DIR/qual-assembled"
   ```
 
@@ -209,52 +219,77 @@ This writes a valid blocked entry (`status: "blocked"`, `outcome: "blocked"`,
 invented numbers** and exits with code `3`. **Stop immediately** and report the
 blocked device rather than substituting a simulator or fabricating values.
 
-### 5. Append entry and verify `HIST-01`
+### 5. Append entries, investigate threshold crossings, regenerate charts (`HIST-02`), and verify `PERF-11`
 
-Record each device class in its own appended entry (never mix `floor-mobile`
-device reports into a `floor-mac` entry, and never overwrite or edit earlier
-entries; two runs on the same commit append two distinct valid files):
+Record each required device and build in its own appended entry (never mix
+`floor-mobile` device reports into a `floor-mac` entry, and never overwrite or
+edit earlier entries; two runs on the same commit append distinct valid files):
 
-- **Host / `floor-mac` entry (`decisions check` readouts + optional `--values-json` / `--causes-json`):**
-  ```sh
-  python3 tools/inference record-metrics-history \
-    --measured-commit "$MEASURED_COMMIT" \
-    --device-or-host floor-mac \
-    --decisions-check-report "macos-decision=$OUT_DIR/macos-check.json" \
-    --decisions-check-report "ios-decision=$OUT_DIR/ios-check.json"
-  ```
-  (`record-metrics-history` automatically verifies each report's stamped
-  `source_commit` and uses its stamped clean-checkout `reproducible_command`.)
-- **Physical `floor-mobile` entry (when `078p` real-load ran on `MEASURED_COMMIT`):**
+- **Physical `floor-mobile` (`ios-cpu-blas`) qualification + `078p` real-load entry:**
   ```sh
   python3 tools/inference record-metrics-history \
     --measured-commit "$MEASURED_COMMIT" \
     --device-or-host floor-mobile \
-    --ios-real-load-report "$OUT_DIR/ios-real-load/report.json" \
-    --ios-real-load-command 'bench/scripts/run-ios-real-load-qualification.sh --model-dir "$IOS_MODEL_DIR" --tabs 12-15 --posts 20 --filters 3-5'
+    --build ios-cpu-blas \
+    --qualification-report "$OUT_DIR/qual-assembled/report.json" \
+    --qualification-bundle "$OUT_DIR/qual-assembled/bundle.json" \
+    --ios-real-load-report "$OUT_DIR/ios-real-load/report.json"
   ```
-  (`record-metrics-history` verifies `source_commit == MEASURED_COMMIT` and
-  `device_class == floor-mobile` and reads `hardware_model` + `os_version`
-  directly from the report; for assembled `078` qualification metrics, pass
-  formatted values via `--values-json` under the matching device class.)
+  (If an unavailable-device check runs first, pass `--device-probe-cmd "<probe>"`
+  so an offline device automatically appends a null-value blocked entry and exits
+  with code `3` before recording.)
+- **Physical `floor-mac` Metal (`macos-metal`) and CPU reference (`macos-cpu-ref`) entries:**
+  ```sh
+  python3 tools/inference record-metrics-history \
+    --measured-commit "$MEASURED_COMMIT" \
+    --device-or-host floor-mac \
+    --build macos-metal \
+    --qualification-report "$OUT_DIR/qual-assembled/report.json" \
+    --qualification-bundle "$OUT_DIR/qual-assembled/bundle.json" \
+    --decisions-check-report "macos-decision=$OUT_DIR/macos-check.json" \
+    --decisions-check-report "ios-decision=$OUT_DIR/ios-check.json"
+  python3 tools/inference record-metrics-history \
+    --measured-commit "$MEASURED_COMMIT" \
+    --device-or-host floor-mac \
+    --build macos-cpu-ref \
+    --qualification-report "$OUT_DIR/qual-assembled/report.json" \
+    --qualification-bundle "$OUT_DIR/qual-assembled/bundle.json"
+  ```
+- **Optional `perf/*` exploration overrides (`ExperimentalEnvelopeOverride`):**
+  Exclusively on `perf/*` exploration branches, pass `--experiment` and
+  `--experiment-envelope-json <path>` to record `bench/`-only experimental
+  envelope shapes (`PERF-11` rejects `experiment: true` on `main`, `bump/*`,
+  and release tags).
+- **Threshold crossing investigation (section 29.8.1 step 4):**
+  When any metric moves past its `threshold_pct` (either slowdown or speedup)
+  against its newest comparable `main` baseline (same device class, build, OS,
+  and tool versions; a changed OS or tool records a new baseline without
+  comparison), investigate the diff and rerun/profile per section 29.8.1 step 4
+  and attach a substantive `cause` via `--causes-json`.
 
-Commit **only** `docs/measurements/history/<new-entry>.json` as an evidence-only
-commit, then verify both host-safe schema validation and commit-freshness `HIST-01`:
+Regenerate deterministic charts (`make perf-charts`) and commit **only**
+`docs/measurements/history/` + `docs/measurements/charts/` in one evidence-only
+commit, then verify `HIST-01`, `HIST-02`, and `PERF-11`:
 
 ```sh
-git add docs/measurements/history/
-git commit -m "Record HIST-01 metrics history for ${MEASURED_COMMIT:0:7}"
+make perf-charts
+git add docs/measurements/history/ docs/measurements/charts/
+git commit -m "Record HIST-01/PERF-11 metrics history and HIST-02 charts for ${MEASURED_COMMIT:0:7}"
 make check-metrics-history
+make check-perf-charts
 make check-device-perf
 ```
 
 ## Evidence
 
-- Appended history entry:
-  `docs/measurements/history/YYYY-MM-DD-HHMMSSZ-<device_or_host>-<sha7>.json`
+- Appended history entries:
+  `docs/measurements/history/YYYY-MM-DD-HHMMSSZ-<device_or_host>[-<build>]-<sha7>.json`
+- Regenerated deterministic SVG charts and index:
+  `docs/measurements/charts/<profile>/<metric>.svg` and `docs/measurements/charts/README.md`
 - Passing outputs of:
-  - `make check-metrics-history` (`check-metrics-history: PASS`, also enforced inside host-safe `make check-fast` / `make check`)
-  - `make check-device-perf` (`check-metrics-history: PASS` with `--require-fresh`)
+  - `make check-metrics-history` (`check-metrics-history: PASS`)
+  - `make check-perf-charts` (`perf-charts: PASS`, `HIST-02` in `make check-fast`)
+  - `make check-device-perf` (`check-device-perf: PASS`, `HIST-01` + `PERF-11`)
 
 ## Cleanup
 
@@ -272,8 +307,11 @@ rm -rf /tmp/metrics-history-*
 |---|---|
 | `python3 tools/inference check-metrics-history` | Host-safe `HIST-01` schema, `A1` identifier/quality/comparison ban, and `A2` `BUDGET-03` envelope citation check (also runs in `make check-fast-portable` / `make check`) |
 | `make check-metrics-history` | Make wrapper for host-safe schema check |
-| `make check-device-perf` | Commit-freshness `HIST-01` gate (`--require-fresh`); fails when newest entry misses the measured commit, a measured path changed after it, or any value lacks `command` or `threshold_pct` |
-| `python3 tools/inference record-metrics-history ...` | Assemble, validate, attach ancestor baselines, and append a new `docs/measurements/history/*.json` entry (supports `--blocked-device` + `--stop-on-blocked`) |
+| `make check-device-perf` | Commit-freshness `HIST-01` + `PERF-11` gate (floor devices `floor-mobile` + `floor-mac`, `contract/profiles.yaml` declared bounds, and noise-threshold `cause`) |
+| `make perf-charts` | Render deterministic SVGs (`docs/measurements/charts/<profile>/<metric>.svg`) and `README.md` from `docs/measurements/history/` |
+| `make check-perf-charts` | `HIST-02` byte-for-byte chart parity gate (runs in `make check-fast` on macOS; portable `check-perf-charts-portable` runs in `ubuntu-latest` CI) |
+| `tools/device-lock acquire --device <floor-mobile\|floor-mac> -- <cmd>` | Shared per-device OS `flock` wrapper serialized with `017a` product device runs |
+| `python3 tools/inference record-metrics-history ...` | Assemble, validate, attach ancestor baselines, and append a new `docs/measurements/history/*.json` entry (supports `--qualification-report`, `--build`, `--experiment`, and `--blocked-device` + `--stop-on-blocked`) |
 
 ## Stop Conditions
 

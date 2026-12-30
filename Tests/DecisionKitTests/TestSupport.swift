@@ -13,6 +13,7 @@ extension Tag {
     @Tag static var task071: Self
     @Tag static var task071b: Self
     @Tag static var task072: Self
+    @Tag static var task078a: Self
     @Tag static var taskM05: Self
     @Tag static var reqBasalModels: Self
     @Tag static var reqCommercialUse: Self
@@ -187,6 +188,10 @@ enum RepositoryFixture {
         try productBinaryPath(named: "decisions-reference")
     }
 
+    static func perfChartsBinaryPath() throws -> String {
+        try productBinaryPath(named: "perf-charts")
+    }
+
     private static func productBinaryPath(named name: String) throws -> String {
         for bundle in Bundle.allBundles where bundle.bundlePath.hasSuffix(".xctest") {
             let candidate = URL(fileURLWithPath: bundle.bundlePath)
@@ -257,8 +262,25 @@ enum RepositoryFixture {
         }
 
         try copyWorkingTree(from: repoRoot, to: tempRoot)
+        // Strip commit-bound metrics history & derived charts because `git init` discards prior SHAs.
+        pruneCommitBoundHistory(in: tempRoot)
         try initGitRepo(at: tempRoot)
         try body(tempRoot)
+    }
+
+    private static func pruneCommitBoundHistory(in repo: URL) {
+        let fileManager = FileManager.default
+        let historyDir = repo.appendingPathComponent("docs/measurements/history", isDirectory: true)
+        let items =
+            (try? fileManager.contentsOfDirectory(at: historyDir, includingPropertiesForKeys: nil))
+            ?? []
+        for item in items where item.pathExtension.lowercased() == "json" {
+            try? fileManager.removeItem(at: item)
+        }
+        let chartsDir = repo.appendingPathComponent("docs/measurements/charts", isDirectory: true)
+        if fileManager.fileExists(atPath: chartsDir.path) {
+            try? fileManager.removeItem(at: chartsDir)
+        }
     }
 
     static func copyWorkingTree(from source: URL, to destination: URL) throws {

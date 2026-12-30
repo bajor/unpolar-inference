@@ -8,10 +8,10 @@ PERF_REPO ?= $(UNPOLAR_PERFORMANCE_REPO)
 REPORT_COMMIT ?= HEAD
 PERF_HEAD ?= HEAD
 
-.PHONY: help install-hooks skills-sync check-skills gen-arch-diagram check-arch-diagram check-perf-reports check-metrics-history check-device-perf check-contract-version check-runtime-build check-tokenizer-parity check-tokenizer-parity-3way check-fast-portable check-fast-staged check-hygiene check-format-swift check-lint-swift check-fast check-swift check test
+.PHONY: help install-hooks skills-sync check-skills gen-arch-diagram check-arch-diagram check-perf-reports check-metrics-history check-device-perf perf-charts check-perf-charts check-contract-version check-runtime-build check-tokenizer-parity check-tokenizer-parity-3way check-fast-portable check-fast-staged check-hygiene check-format-swift check-lint-swift check-fast check-swift check test
 
 help:
-	@echo "Targets: install-hooks, skills-sync REF=<commit>, check-skills, gen-arch-diagram, check-arch-diagram, check-perf-reports, check-metrics-history, check-device-perf, check-contract-version, check-tokenizer-parity, check-fast, check-fast-portable, check-swift, check, test"
+	@echo "Targets: install-hooks, skills-sync REF=<commit>, check-skills, gen-arch-diagram, check-arch-diagram, check-perf-reports, check-metrics-history, check-device-perf, perf-charts, check-perf-charts, check-contract-version, check-tokenizer-parity, check-fast, check-fast-portable, check-swift, check, test"
 
 install-hooks:
 	@sh tools/install-hooks.sh
@@ -67,10 +67,18 @@ check-perf-reports:
 check-metrics-history:
 	@$(PYTHON) tools/inference check-metrics-history
 
-# Commit-freshness HIST-01 gate (069a; extended with PERF-11 in 078a).
-# Kept out of host-safe local pre-push `make check` by design (ADR-0064).
+# Commit-freshness HIST-01 + floor-device PERF-11 gate (069a, 078a).
+# Kept out of host-safe local feature-PR `make check` by design (ADR-0064, ADR-0092).
 check-device-perf:
-	@$(PYTHON) tools/inference check-metrics-history --require-fresh --head "$(PERF_HEAD)"
+	@$(PYTHON) tools/inference check-device-perf --head "$(PERF_HEAD)"
+
+# Deterministic HIST-02 performance charts rendered from docs/measurements/history/ (078a, ADR-0052).
+perf-charts check-perf-charts:
+	@set -eu; \
+	env -u BASE_SHA -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u STAGED swift build --disable-keychain --product perf-charts -Xswiftc -warnings-as-errors; \
+	bin_dir="$$(env -u BASE_SHA -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u STAGED swift build --disable-keychain --show-bin-path)"; \
+	flag=""; [ "$@" = "check-perf-charts" ] && flag="--check"; \
+	"$$bin_dir/perf-charts" --repo-root . --history-dir docs/measurements/history --charts-dir docs/measurements/charts $$flag
 
 check-contract-version:
 	@if [ "$(STAGED)" = "1" ]; then \
@@ -120,6 +128,7 @@ check-fast-portable:
 	else \
 		$(PYTHON) tools/inference check-fast-portable; \
 	fi
+	@$(PYTHON) tools/inference check-perf-charts-portable
 	@PYTHONPATH=tools $(PYTHON) -m unittest discover -s tools/tests -p 'test_*.py'
 
 check-hygiene:
@@ -167,10 +176,12 @@ check-fast: check-fast-portable check-hygiene
 	@if [ "$$(uname -s)" = "Darwin" ]; then \
 		$(MAKE) check-format-swift; \
 		$(MAKE) check-lint-swift; \
+		$(MAKE) check-perf-charts; \
 	fi
 
 check-swift: check-format-swift check-lint-swift
 	@env -u BASE_SHA -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u STAGED swift build --disable-keychain -Xswiftc -warnings-as-errors
+	@$(MAKE) check-perf-charts
 	@$(PYTHON) tools/inference check-runtime-build --require-binaries
 	@$(MAKE) check-tokenizer-parity
 	@env -u BASE_SHA -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u STAGED swift test --disable-keychain -Xswiftc -warnings-as-errors

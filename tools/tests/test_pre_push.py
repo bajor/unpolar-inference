@@ -69,3 +69,28 @@ class PrePushTests(unittest.TestCase):
         makefile = 'check check-fast:\n\t@test "$$(git -C fixture rev-parse --show-toplevel)" = "$(CURDIR)/fixture"\n'
         result = self.run_hook("Linux", makefile)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_pre_push_pipes_pushed_refs_to_check_pre_push_perf(self) -> None:
+        tools_dir = self.root / "tools"
+        tools_dir.mkdir(exist_ok=True)
+        marker = self.root / "pre_push_refs.txt"
+        (tools_dir / "inference").write_text(
+            f"import sys, pathlib\npathlib.Path({str(marker)!r}).write_text(sys.stdin.read())\n",
+            encoding="utf-8",
+        )
+        (self.root / "Makefile").write_text("check-fast:\n\t@true\n", encoding="utf-8")
+        uname = self.root / "uname"
+        uname.write_text("#!/bin/sh\necho Linux\n", encoding="utf-8")
+        uname.chmod(0o755)
+        env = dict(
+            self.env,
+            PATH=f"{self.root}:{self.env['PATH']}",
+            GIT_DIR=str(self.root / ".git"),
+            GIT_WORK_TREE=str(self.root),
+        )
+        ref_line = f"refs/heads/main {'a'*40} refs/heads/main {'b'*40}\n"
+        result = subprocess.run(
+            [str(HOOK)], cwd=self.root, env=env, input=ref_line, text=True, capture_output=True
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(marker.read_text(encoding="utf-8"), ref_line)

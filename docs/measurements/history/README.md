@@ -29,5 +29,7 @@ Append-only runnability and performance metrics history for
 6. **Gates:**
    - Host-safe schema check (runs in `make check-fast` and `make check`):
      `make check-metrics-history`
-   - Commit-freshness gate (for perf-gated runs):
+   - Deterministic chart render and `HIST-02` parity check (runs in `make check-fast`):
+     `make perf-charts` and `make check-perf-charts`
+   - Commit-freshness `HIST-01` + floor-device `PERF-11` gate (for perf-gated pushes):
      `make check-device-perf`
