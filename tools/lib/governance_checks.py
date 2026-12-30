@@ -200,6 +200,125 @@ def _resolve_github_workflows_dir() -> Path:
     return cache_dir
 
 
+def _has_local_entire_refs(root: Path) -> bool:
+    proc = subprocess.run(
+        ["git", "-C", str(root), "for-each-ref", "--format=%(refname)", "refs/entire/"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return proc.returncode == 0 and bool(proc.stdout.strip())
+
+
+def _run_secrets_excluding_entire(root: Path, script_path: Path) -> subprocess.CompletedProcess[str]:
+    """Scan every non-Entire ref (heads, tags, remotes, stash, etc.) excluding only refs/entire/*."""
+    common_proc = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if common_proc.returncode != 0:
+        return common_proc
+    objects_dir = Path(common_proc.stdout.strip()) / "objects"
+
+    refs_proc = subprocess.run(
+        ["git", "-C", str(root), "for-each-ref", "--format=%(refname) %(objectname)"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if refs_proc.returncode != 0:
+        return refs_proc
+    update_lines = [
+        f"create {ref} {sha}"
+        for line in refs_proc.stdout.splitlines()
+        if line.strip()
+        for ref, _, sha in (line.strip().partition(" "),)
+        if ref and sha and not ref.startswith("refs/entire/")
+    ]
+    # Also preserve detached HEADs from any other linked worktrees (excluding refs/entire/*).
+    wt_proc = subprocess.run(
+        ["git", "-C", str(root), "worktree", "list", "--porcelain"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if wt_proc.returncode == 0:
+        cur_head: str | None = None
+        cur_branch: str | None = None
+        wt_idx = 0
+        for raw_line in (*wt_proc.stdout.splitlines(), ""):
+            line = raw_line.strip()
+            if not line:
+                if cur_head and not (cur_branch or "").startswith("refs/entire/"):
+                    update_lines.append(f"create refs/worktree-heads/wt-{wt_idx} {cur_head}")
+                    wt_idx += 1
+                cur_head = None
+                cur_branch = None
+            elif line.startswith("HEAD "):
+                cur_head = line.split(" ", 1)[1].strip()
+            elif line.startswith("branch "):
+                cur_branch = line.split(" ", 1)[1].strip()
+
+    with tempfile.TemporaryDirectory(prefix="hyg01-secrets-") as tmp:
+        scan_dir = Path(tmp) / "repo"
+        init_proc = subprocess.run(
+            ["git", "init", "--quiet", str(scan_dir)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if init_proc.returncode != 0:
+            return init_proc
+        alternates = scan_dir / ".git" / "objects" / "info" / "alternates"
+        alternates.parent.mkdir(parents=True, exist_ok=True)
+        alternates.write_text(f"{objects_dir}\n", encoding="utf-8")
+
+        if update_lines:
+            upd_proc = subprocess.run(
+                ["git", "-C", str(scan_dir), "update-ref", "--stdin"],
+                input="\n".join(update_lines) + "\n",
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if upd_proc.returncode != 0:
+                return upd_proc
+
+        head_sym = subprocess.run(
+            ["git", "-C", str(root), "symbolic-ref", "--quiet", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if head_sym.returncode == 0 and head_sym.stdout.strip():
+            subprocess.run(
+                ["git", "-C", str(scan_dir), "symbolic-ref", "HEAD", head_sym.stdout.strip()],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        else:
+            head_sha = _git_head_sha(root)
+            if head_sha:
+                subprocess.run(
+                    ["git", "-C", str(scan_dir), "update-ref", "--no-deref", "HEAD", head_sha],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+
+        resolved_script = script_path.resolve()
+        return subprocess.run(
+            ["bash", str(resolved_script)],
+            cwd=scan_dir,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+
 def check_hygiene(
     root: Path,
     staged: bool = False,
@@ -213,23 +332,26 @@ def check_hygiene(
         return [f"HYG-01: failed to resolve github-workflows@{GITHUB_WORKFLOWS_TAG}: {exc}"]
 
     if staged:
-        args = ["--staged"]
+        base_args = ["--staged"]
     elif base:
-        args = ["--base", base]
+        base_args = ["--base", base]
     else:
-        args = []
+        base_args = []
 
     checks = ["repo-hygiene.sh"] if skip_secrets else ["repo-hygiene.sh", "secrets.sh"]
     errors: list[str] = []
     for script_name in checks:
         script_path = workflows_dir / "checks" / script_name
-        proc = subprocess.run(
-            ["bash", str(script_path), *args],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        if script_name == "secrets.sh" and not base_args and _has_local_entire_refs(root):
+            proc = _run_secrets_excluding_entire(root, script_path)
+        else:
+            proc = subprocess.run(
+                ["bash", str(script_path), *base_args],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
         if proc.returncode != 0:
             detail = (proc.stdout + "\n" + proc.stderr).strip()
             errors.append(f"HYG-01 ({script_name}): {detail}")

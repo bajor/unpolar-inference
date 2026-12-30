@@ -32,7 +32,8 @@ def _init_fixture_repo() -> Path:
         dst = tmp / name
         if src.is_dir():
             dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copytree(src, dst)
+            ignore = shutil.ignore_patterns("history") if name == "docs/measurements" else None
+            shutil.copytree(src, dst, ignore=ignore)
         elif src.is_file():
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
