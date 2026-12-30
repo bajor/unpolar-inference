@@ -35,6 +35,11 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+if [ "${UNPOLAR_LOCAL_XCFRAMEWORK:-}" = "1" ]; then
+  echo "ERROR: UNPOLAR_LOCAL_XCFRAMEWORK=1 is forbidden for iOS qualification builds" >&2
+  exit 1
+fi
+
 if [ -z "$MODEL_DIR" ] || [ -z "$OUT_DIR" ]; then
   echo "Usage: $0 --model-dir <picot-dir> --out-dir <dir> [--device-id <ID>] [--team-id <TEAM>]" >&2
   exit 2
@@ -179,21 +184,53 @@ codesign --verify --deep --strict "$APP_PATH"
 # PERF-08 mandatory check on the built iOS .app and .appex (zero Metal frameworks or shaders).
 python3 "$REPO_ROOT/tools/inference" check-no-metal --ios-bundle "$APP_PATH"
 
-# Record build provenance binding this built bundle to source HEAD and installed GGUF digest.
+# Record build provenance binding the signed Metal-free bundle to HEAD, linked runtime, and GGUF.
 python3 -c '
-import hashlib, json, subprocess, sys
+import hashlib, json, re, subprocess, sys
 from pathlib import Path
-repo, app_path, out_file = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+
+repo, app_path, derived_dir, out_file = (
+    Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4])
+)
+
+def sha256_file(p: Path) -> str:
+    h = hashlib.sha256()
+    with p.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
 sha = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
 gguf = app_path / "Frameworks" / "BenchBundledModel.framework" / "pico-t-Q8_0.gguf"
-h = hashlib.sha256()
-with gguf.open("rb") as f:
-    for chunk in iter(lambda: f.read(1024 * 1024), b""):
-        h.update(chunk)
+ext_bin = app_path / "PlugIns" / "HandlerMemoryProbeExtension.appex" / "HandlerMemoryProbeExtension"
+app_bin = app_path / "HandlerMemoryProbe"
+
+# Extract exact linked ios-arm64 libLlamaRuntime.a path from Xcode XCBuildData manifest.json.
+linked_runtime = None
+manifests = sorted(
+    (derived_dir / "Build" / "Intermediates.noindex" / "XCBuildData").glob("*/manifest.json"),
+    key=lambda p: p.stat().st_mtime,
+    reverse=True,
+)
+for mf in manifests:
+    text = mf.read_text(encoding="utf-8", errors="replace")
+    m = re.search(r"\"([^\"]+/ios-arm64/libLlamaRuntime\.a)\"", text)
+    if m:
+        cand = Path(m.group(1))
+        if cand.is_file():
+            linked_runtime = cand
+            break
+if linked_runtime is None:
+    raise SystemExit("ERROR: Could not locate linked ios-arm64/libLlamaRuntime.a in XCBuildData")
+
 out_file.write_text(json.dumps({
     "source_commit": sha,
-    "gguf_sha256": h.hexdigest(),
+    "gguf_sha256": sha256_file(gguf),
+    "runtime_binary_sha256": sha256_file(linked_runtime),
+    "extension_binary_sha256": sha256_file(ext_bin),
+    "app_binary_sha256": sha256_file(app_bin),
+    "no_metal_verified": True,
 }, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-' "$REPO_ROOT" "$APP_PATH" "$IOS_DIR/build-provenance.json"
+' "$REPO_ROOT" "$APP_PATH" "$DERIVED_DIR" "$IOS_DIR/build-provenance.json"
 
 echo "build_ios_qualification: PASS app=$APP_PATH"

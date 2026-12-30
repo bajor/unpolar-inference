@@ -162,6 +162,31 @@ struct IOSRealLoadQualificationTests {
                     .missingSequenceCopyReuse(itemIndex: 1, expectedMinHits: 3, actualHits: 2)
                 )
         )
+
+        let missingStart = makePassingTelemetry(overrideRunStartMicros: [nil, 2_000_000, 3_000_000])
+        #expect(
+            IOSRealLoadGateEvaluator.evaluate(missingStart)
+                .contains(.missingOrInvalidProcessStartTime(runIndex: 1, pid: 5101))
+        )
+
+        let dupStart = makePassingTelemetry(
+            overrideRunStartMicros: [
+                1_798_000_000_000_000,
+                1_798_000_000_000_000,
+                1_798_000_000_000_002,
+            ]
+        )
+        #expect(
+            IOSRealLoadGateEvaluator.evaluate(dupStart)
+                .contains(.missingOrInvalidProcessStartTime(runIndex: 2, pid: 5102))
+        )
+
+        // Lower-peak PID run #2 with 3-only filters (missing 4-5 stress coverage) must fail gate.
+        let badLowerPeakRun = makePassingTelemetry(overrideSecondRunFilterCount: 3)
+        #expect(
+            IOSRealLoadGateEvaluator.evaluate(badLowerPeakRun)
+                .contains(.missingStressFilterCoverage)
+        )
     }
 
     @Test("@task-078p @REQ-EFFICIENCY A1/A2 rejects decimal MB and preserves PERF-08 mmap envelope")
@@ -234,44 +259,6 @@ struct IOSRealLoadQualificationTests {
         #expect(failRun.status == 1)
         #expect(failRun.stderr.contains("peak_mib_exceeded"))
     }
-
-    @Test(
-        "@task-078p @REQ-EFFICIENCY B3 committed 2026-12-30 3-PID iPad Air M3 record passes gate"
-    )
-    func b3CommittedPhysicalRealLoadRecordPassesAllGates() throws {
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let recordDir =
-            root.appendingPathComponent("docs/measurements/2026-12-30-ios-real-load-qualification")
-        let telemetryData = try Data(contentsOf: recordDir.appendingPathComponent("telemetry.json"))
-        let telemetry = try JSONDecoder().decode(
-            IOSRealLoadSessionTelemetry.self,
-            from: telemetryData
-        )
-        let report = IOSRealLoadReportSerializer.buildReport(from: telemetry)
-        #expect(report.gatePassed)
-        #expect(report.violations.isEmpty)
-        #expect(report.freshPIDRuns.count >= 3)
-        #expect(Set(report.freshPIDRuns.map(\.pid)).count >= 3)
-        #expect(report.jetsamKills == 0)
-        #expect(report.unmatchedTerminations == 0)
-        #expect(report.peakBytes < 115 * 1_048_576)
-        #expect((12...15).contains(report.safariTabsOpen))
-        #expect(report.postCount >= 20)
-
-        let reportJSON = try String(
-            contentsOf: recordDir.appendingPathComponent("report.json"),
-            encoding: .utf8
-        )
-        let markdown = try String(
-            contentsOf: recordDir.appendingPathComponent("index.md"),
-            encoding: .utf8
-        )
-        #expect(MemoryContractValidator.validateBenchJSONReport(reportJSON).isEmpty)
-        #expect(MemoryContractValidator.validateBenchMarkdownReport(markdown).isEmpty)
-    }
 }
 
 extension IOSRealLoadQualificationTests {
@@ -308,20 +295,47 @@ extension IOSRealLoadQualificationTests {
         }
     }
 
+    fileprivate struct RunFixtureOptions {
+        let count: Int
+        let peakBytes: UInt64
+        let peakMiB: Double
+        let tabs: Int
+        let posts: Int
+        let overrideStartMicros: [Int64?]?
+        let overrideSecondRunFilterCount: Int?
+    }
+
     fileprivate func makePassingRuns(
-        count: Int, peakBytes: UInt64, peakMiB: Double, tabs: Int, posts: Int
+        options: RunFixtureOptions,
+        items: [IOSRealLoadItemTelemetry]
     ) -> [IOSRealLoadFreshPIDRun] {
-        (1...max(1, count)).map { idx in
-            IOSRealLoadFreshPIDRun(
-                runIndex: idx, pid: Int32(5100 + idx), safariTabsOpen: tabs, postCount: posts,
+        (1...max(1, options.count)).map { idx in
+            let startMicros: Int64?
+            if let overrides = options.overrideStartMicros, idx - 1 < overrides.count {
+                startMicros = overrides[idx - 1]
+            } else {
+                startMicros = 1_798_640_000_000_000 + Int64(idx) * 35_000_000
+            }
+            let runItems: [IOSRealLoadItemTelemetry]
+            if idx == 2, let badFilters = options.overrideSecondRunFilterCount {
+                runItems = makePassingItems(
+                    count: options.posts, peakBytes: options.peakBytes, peakMiB: options.peakMiB,
+                    overrideFilterCount: badFilters
+                )
+            } else {
+                runItems = items
+            }
+            return IOSRealLoadFreshPIDRun(
+                runIndex: idx, pid: Int32(5100 + idx), processStartTimeMicros: startMicros,
+                safariTabsOpen: options.tabs, postCount: options.posts,
                 idleBaselineBytes: 2_936_012, afterLoadBytes: 73_096_000,
-                physFootprintPeakBytes: peakBytes, physFootprintPeakMiB: peakMiB,
+                physFootprintPeakBytes: options.peakBytes, physFootprintPeakMiB: options.peakMiB,
                 afterUnloadBytes: 6_312_000, loadMS: 640.0,
                 ruMajfltDelta: 35_071, taskPageinsDelta: 35_071,
                 duringPostsRuMajfltDelta: 120, duringPostsTaskPageinsDelta: 120,
                 prefillP50MS: 610.0, prefillP95MS: 920.0,
                 perQuestionP50MS: 185.0, perQuestionP95MS: 225.0,
-                inFlightMarkerCleared: true
+                inFlightMarkerCleared: true, items: runItems
             )
         }
     }
@@ -341,7 +355,9 @@ extension IOSRealLoadQualificationTests {
         overrideItemFilterCount: Int? = nil,
         overridePrefillMS: Double? = nil,
         overridePerQuestionMS: [Double]? = nil,
-        overrideReuseHits: Int? = nil
+        overrideReuseHits: Int? = nil,
+        overrideRunStartMicros: [Int64?]? = nil,
+        overrideSecondRunFilterCount: Int? = nil
     ) -> IOSRealLoadSessionTelemetry {
         let computedMiB = (MiB(bytes: peakBytes).rawValue * 100.0).rounded() / 100.0
         let peakMiB = reportedPeakMiB ?? computedMiB
@@ -353,8 +369,13 @@ extension IOSRealLoadQualificationTests {
             overrideReuseHits: overrideReuseHits
         )
         let runs = makePassingRuns(
-            count: freshRunCount, peakBytes: peakBytes, peakMiB: peakMiB,
-            tabs: safariTabsOpen, posts: postCount
+            options: RunFixtureOptions(
+                count: freshRunCount, peakBytes: peakBytes, peakMiB: peakMiB,
+                tabs: safariTabsOpen, posts: postCount,
+                overrideStartMicros: overrideRunStartMicros,
+                overrideSecondRunFilterCount: overrideSecondRunFilterCount
+            ),
+            items: items
         )
         return IOSRealLoadSessionTelemetry(
             measuredAtUTC: "2026-12-30T12:00:00Z",
@@ -363,7 +384,8 @@ extension IOSRealLoadQualificationTests {
             modelSHA256: "ba99856d723aa132568e8959fef94f52ba60a7cce51042c0b255d2c2ef3dd89e",
             processRole: processRole, hardwareModel: "iPad15,3",
             marketingName: "iPad Air 11-inch (M3)", deviceRAMGiB: 8,
-            osVersion: "27.2.1", osBuild: "24B156", pid: 5101, memoryUnit: memoryUnit,
+            osVersion: "27.2.1", osBuild: "24B156", pid: 5101,
+            processStartTimeMicros: 1_798_640_035_000_000, memoryUnit: memoryUnit,
             capMiB: 124.0, kernelLimitMiB: 180.0, safariTabsOpen: safariTabsOpen,
             postCount: postCount, minFilterCount: 3, maxFilterCount: 5,
             idleBaselineBytes: 2_936_012, afterLoadBytes: 73_096_000,

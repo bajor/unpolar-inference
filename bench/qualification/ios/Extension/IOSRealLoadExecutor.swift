@@ -150,6 +150,7 @@ final class TimingLlamaExecutionBoundary: LlamaExecutionBoundary, @unchecked Sen
 final class IOSRealLoadExecutor: @unchecked Sendable {
     private struct ActiveSession {
         let runIndex: Int
+        let processStartTimeMicros: Int64
         let config: QualificationRunConfig
         let fixtures: LoadedQualificationFixtures
         let boundary: TimingLlamaExecutionBoundary
@@ -187,12 +188,22 @@ final class IOSRealLoadExecutor: @unchecked Sendable {
         activeSession = nil
 
         let pid = Int(getpid())
+        guard let startTimeMicros = KernelMetricsSnapshot.readProcessStartTimeMicros() else {
+            return [
+                "status": "error",
+                "error": "process_start_time_unavailable",
+                "run_index": runIndex,
+                "pid": pid,
+                "process_role": config.processRole,
+            ]
+        }
         let idle = KernelMetricsSnapshot.capture()
         Self.writeJSONAtomically(
             to: inFlightMarkerURL,
             payload: [
                 "run_index": runIndex,
                 "pid": pid,
+                "process_start_time_micros": startTimeMicros,
                 "completed": false,
                 "started_at_utc": Date().ISO8601Format(),
                 "expected_posts": postCount,
@@ -226,6 +237,7 @@ final class IOSRealLoadExecutor: @unchecked Sendable {
             )
             activeSession = ActiveSession(
                 runIndex: runIndex,
+                processStartTimeMicros: startTimeMicros,
                 config: config,
                 fixtures: fixtures,
                 boundary: boundary,
@@ -247,6 +259,7 @@ final class IOSRealLoadExecutor: @unchecked Sendable {
                 "status": "ok",
                 "run_index": runIndex,
                 "pid": pid,
+                "process_start_time_micros": startTimeMicros,
                 "process_role": config.processRole,
                 "load_ms": KernelMetricsSnapshot.round2(loadMS),
                 "idle_baseline_bytes": idle.physFootprintBytes,
@@ -452,6 +465,7 @@ final class IOSRealLoadExecutor: @unchecked Sendable {
             payload: [
                 "run_index": run.runIndex,
                 "pid": pid,
+                "process_start_time_micros": run.processStartTimeMicros,
                 "completed": true,
                 "finished_at_utc": finishedAt,
                 "completed_posts": run.items.count,
@@ -467,6 +481,7 @@ final class IOSRealLoadExecutor: @unchecked Sendable {
             "profile": run.config.profile.rawValue,
             "process_role": run.config.processRole,
             "pid": pid,
+            "process_start_time_micros": run.processStartTimeMicros,
             "memory_unit": "MiB",
             "cap_mib": 124.0,
             "kernel_limit_mib": KernelMetricsSnapshot.round2(

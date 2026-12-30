@@ -64,6 +64,7 @@ public struct IOSRealLoadItemTelemetry: Codable, Equatable, Hashable, Sendable {
 public struct IOSRealLoadFreshPIDRun: Codable, Equatable, Hashable, Sendable {
     public let runIndex: Int
     public let pid: Int32
+    public let processStartTimeMicros: Int64?
     public let safariTabsOpen: Int
     public let postCount: Int
     public let idleBaselineBytes: UInt64
@@ -81,10 +82,12 @@ public struct IOSRealLoadFreshPIDRun: Codable, Equatable, Hashable, Sendable {
     public let perQuestionP50MS: Double
     public let perQuestionP95MS: Double
     public let inFlightMarkerCleared: Bool
+    public let items: [IOSRealLoadItemTelemetry]
 
     enum CodingKeys: String, CodingKey {
         case runIndex = "run_index"
         case pid
+        case processStartTimeMicros = "process_start_time_micros"
         case safariTabsOpen = "safari_tabs_open"
         case postCount = "post_count"
         case idleBaselineBytes = "idle_baseline_bytes"
@@ -102,10 +105,12 @@ public struct IOSRealLoadFreshPIDRun: Codable, Equatable, Hashable, Sendable {
         case perQuestionP50MS = "per_question_p50_ms"
         case perQuestionP95MS = "per_question_p95_ms"
         case inFlightMarkerCleared = "in_flight_marker_cleared"
+        case items
     }
 
     public init(
-        runIndex: Int, pid: Int32, safariTabsOpen: Int, postCount: Int,
+        runIndex: Int, pid: Int32, processStartTimeMicros: Int64?,
+        safariTabsOpen: Int, postCount: Int,
         idleBaselineBytes: UInt64, afterLoadBytes: UInt64,
         physFootprintPeakBytes: UInt64, physFootprintPeakMiB: Double,
         afterUnloadBytes: UInt64, loadMS: Double,
@@ -113,10 +118,12 @@ public struct IOSRealLoadFreshPIDRun: Codable, Equatable, Hashable, Sendable {
         duringPostsRuMajfltDelta: UInt64?, duringPostsTaskPageinsDelta: UInt64?,
         prefillP50MS: Double, prefillP95MS: Double,
         perQuestionP50MS: Double, perQuestionP95MS: Double,
-        inFlightMarkerCleared: Bool
+        inFlightMarkerCleared: Bool,
+        items: [IOSRealLoadItemTelemetry]
     ) {
         self.runIndex = runIndex
         self.pid = pid
+        self.processStartTimeMicros = processStartTimeMicros
         self.safariTabsOpen = safariTabsOpen
         self.postCount = postCount
         self.idleBaselineBytes = idleBaselineBytes
@@ -134,6 +141,7 @@ public struct IOSRealLoadFreshPIDRun: Codable, Equatable, Hashable, Sendable {
         self.perQuestionP50MS = perQuestionP50MS
         self.perQuestionP95MS = perQuestionP95MS
         self.inFlightMarkerCleared = inFlightMarkerCleared
+        self.items = items
     }
 }
 
@@ -192,6 +200,7 @@ public struct IOSRealLoadSessionTelemetry: Codable, Equatable, Hashable, Sendabl
     public let osVersion: String
     public let osBuild: String
     public let pid: Int32
+    public let processStartTimeMicros: Int64?
     public let memoryUnit: String
     public let capMiB: Double
     public let kernelLimitMiB: Double
@@ -233,6 +242,7 @@ public struct IOSRealLoadSessionTelemetry: Codable, Equatable, Hashable, Sendabl
         case osVersion = "os_version"
         case osBuild = "os_build"
         case pid
+        case processStartTimeMicros = "process_start_time_micros"
         case memoryUnit = "memory_unit"
         case capMiB = "cap_mib"
         case kernelLimitMiB = "kernel_limit_mib"
@@ -275,6 +285,7 @@ public struct IOSRealLoadSessionTelemetry: Codable, Equatable, Hashable, Sendabl
         osVersion: String,
         osBuild: String,
         pid: Int32,
+        processStartTimeMicros: Int64?,
         memoryUnit: String = ProfileMemoryBudget.binaryMemoryUnit,
         capMiB: Double = 124.0,
         kernelLimitMiB: Double = 180.0,
@@ -315,6 +326,7 @@ public struct IOSRealLoadSessionTelemetry: Codable, Equatable, Hashable, Sendabl
         self.osVersion = osVersion
         self.osBuild = osBuild
         self.pid = pid
+        self.processStartTimeMicros = processStartTimeMicros
         self.memoryUnit = memoryUnit
         self.capMiB = capMiB
         self.kernelLimitMiB = kernelLimitMiB
@@ -356,6 +368,7 @@ public enum IOSRealLoadGateViolation: Equatable, Hashable, Sendable, CustomStrin
     case invalidFilterRange(minFilters: Int, maxFilters: Int)
     case insufficientFreshPIDCompletions(actual: Int, required: Int)
     case duplicateOrInvalidPID(runIndex: Int, pid: Int32)
+    case missingOrInvalidProcessStartTime(runIndex: Int, pid: Int32)
     case jetsamKillsDetected(count: Int)
     case unmatchedTerminationsDetected(count: Int)
     case unreadableCrashLogsDetected(count: Int)
@@ -399,6 +412,9 @@ public enum IOSRealLoadGateViolation: Equatable, Hashable, Sendable, CustomStrin
             return "B3: insufficient_fresh_pid_completions: got \(actual), required >= \(required)"
         case .duplicateOrInvalidPID(let idx, let pid):
             return "B3: duplicate_or_invalid_pid: run \(idx) recorded pid=\(pid)"
+        case .missingOrInvalidProcessStartTime(let idx, let pid):
+            return "B3: invalid_process_start_time: run \(idx) (pid=\(pid)) missing or duplicate "
+                + "kernel process start time"
         case .jetsamKillsDetected(let count):
             return "B2: jetsam_kills_nonzero: recorded \(count) Jetsam kill(s) (limit 0)"
         case .unmatchedTerminationsDetected(let count):
@@ -599,6 +615,9 @@ public enum IOSRealLoadGateEvaluator: Sendable {
         if telemetry.modelSHA256.count != 64 {
             violations.append(.missingRequiredTelemetryField(field: "model_sha256"))
         }
+        if (telemetry.processStartTimeMicros ?? 0) <= 0 {
+            violations.append(.missingRequiredTelemetryField(field: "process_start_time_micros"))
+        }
         if telemetry.ruMajfltDelta == nil {
             violations.append(.missingRequiredTelemetryField(field: "ru_majflt_delta"))
         }
@@ -637,18 +656,40 @@ extension IOSRealLoadGateEvaluator {
             )
         }
         var seenPIDs: Set<Int32> = []
+        var seenStartTimes: Set<Int64> = []
+        let maxFilter = max(telemetry.minFilterCount, telemetry.maxFilterCount)
+        let filterRange = telemetry.minFilterCount...maxFilter
         for run in telemetry.freshPIDRuns {
-            validateFreshPIDRun(run, seenPIDs: &seenPIDs, violations: &violations)
+            validateFreshPIDRun(
+                run,
+                filterRange: filterRange,
+                seenPIDs: &seenPIDs,
+                seenStartTimes: &seenStartTimes,
+                violations: &violations
+            )
         }
     }
 
     fileprivate static func validateFreshPIDRun(
         _ run: IOSRealLoadFreshPIDRun,
+        filterRange: ClosedRange<Int>,
         seenPIDs: inout Set<Int32>,
+        seenStartTimes: inout Set<Int64>,
         violations: inout [IOSRealLoadGateViolation]
     ) {
         if run.pid <= 0 || !seenPIDs.insert(run.pid).inserted {
             violations.append(.duplicateOrInvalidPID(runIndex: run.runIndex, pid: run.pid))
+        }
+        if let startMicros = run.processStartTimeMicros, startMicros > 0 {
+            if !seenStartTimes.insert(startMicros).inserted {
+                violations.append(
+                    .missingOrInvalidProcessStartTime(runIndex: run.runIndex, pid: run.pid)
+                )
+            }
+        } else {
+            violations.append(
+                .missingOrInvalidProcessStartTime(runIndex: run.runIndex, pid: run.pid)
+            )
         }
         if run.physFootprintPeakBytes == 0 {
             violations.append(.missingRequiredTelemetryField(field: "phys_footprint_peak_bytes"))
@@ -660,6 +701,14 @@ extension IOSRealLoadGateEvaluator {
                 )
             )
         }
+        validateFreshPIDRunWorkload(run, filterRange: filterRange, violations: &violations)
+    }
+
+    fileprivate static func validateFreshPIDRunWorkload(
+        _ run: IOSRealLoadFreshPIDRun,
+        filterRange: ClosedRange<Int>,
+        violations: inout [IOSRealLoadGateViolation]
+    ) {
         if run.postCount < minimumSequentialPosts {
             violations.append(
                 .insufficientPosts(actual: run.postCount, minimum: minimumSequentialPosts)
@@ -681,20 +730,42 @@ extension IOSRealLoadGateEvaluator {
         if run.taskPageinsDelta == nil {
             violations.append(.missingRequiredTelemetryField(field: "task_pageins_delta"))
         }
+        validateItemsArray(
+            run.items,
+            declaredPostCount: run.postCount,
+            filterRange: filterRange,
+            violations: &violations
+        )
     }
 
     fileprivate static func validateItems(
         _ telemetry: IOSRealLoadSessionTelemetry,
         violations: inout [IOSRealLoadGateViolation]
     ) {
-        if telemetry.items.count != telemetry.postCount {
+        let maxFilter = max(telemetry.minFilterCount, telemetry.maxFilterCount)
+        let filterRange = telemetry.minFilterCount...maxFilter
+        validateItemsArray(
+            telemetry.items,
+            declaredPostCount: telemetry.postCount,
+            filterRange: filterRange,
+            violations: &violations
+        )
+    }
+
+    fileprivate static func validateItemsArray(
+        _ items: [IOSRealLoadItemTelemetry],
+        declaredPostCount: Int,
+        filterRange: ClosedRange<Int>,
+        violations: inout [IOSRealLoadGateViolation]
+    ) {
+        if items.count != declaredPostCount {
             violations.append(
-                .itemCountMismatch(declared: telemetry.postCount, recorded: telemetry.items.count)
+                .itemCountMismatch(declared: declaredPostCount, recorded: items.count)
             )
         }
         var sawProduction = false
         var sawStress = false
-        for (offset, item) in telemetry.items.enumerated() {
+        for (offset, item) in items.enumerated() {
             let expectedIdx = offset + 1
             if item.itemIndex != expectedIdx {
                 violations.append(
@@ -704,8 +775,7 @@ extension IOSRealLoadGateEvaluator {
             let inRange =
                 item.filterCount >= minimumProductionFilters
                 && item.filterCount <= maximumStressFilters
-                && item.filterCount >= telemetry.minFilterCount
-                && item.filterCount <= telemetry.maxFilterCount
+                && filterRange.contains(item.filterCount)
             if !inRange {
                 violations.append(
                     .itemFilterCountOutOfRange(
@@ -717,7 +787,7 @@ extension IOSRealLoadGateEvaluator {
             if item.filterCount >= minimumStressFilters { sawStress = true }
             validateItemTelemetry(item, violations: &violations)
         }
-        if !telemetry.items.isEmpty && (!sawProduction || !sawStress) {
+        if !items.isEmpty && (!sawProduction || !sawStress) {
             violations.append(.missingStressFilterCoverage)
         }
     }
