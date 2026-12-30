@@ -205,6 +205,44 @@ struct IOSRealLoadQualificationTests {
         #expect(failRun.status == 1)
         #expect(failRun.stderr.contains("peak_mib_exceeded"))
     }
+
+    @Test(
+        "@task-078p @REQ-EFFICIENCY B3 committed 2026-12-30 3-PID iPad Air M3 record passes gate"
+    )
+    func b3CommittedPhysicalRealLoadRecordPassesAllGates() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let recordDir =
+            root.appendingPathComponent("docs/measurements/2026-12-30-ios-real-load-qualification")
+        let telemetryData = try Data(contentsOf: recordDir.appendingPathComponent("telemetry.json"))
+        let telemetry = try JSONDecoder().decode(
+            IOSRealLoadSessionTelemetry.self,
+            from: telemetryData
+        )
+        let report = IOSRealLoadReportSerializer.buildReport(from: telemetry)
+        #expect(report.gatePassed)
+        #expect(report.violations.isEmpty)
+        #expect(report.freshPIDRuns.count >= 3)
+        #expect(Set(report.freshPIDRuns.map(\.pid)).count >= 3)
+        #expect(report.jetsamKills == 0)
+        #expect(report.unmatchedTerminations == 0)
+        #expect(report.peakBytes < 115 * 1_048_576)
+        #expect((12...15).contains(report.safariTabsOpen))
+        #expect(report.postCount >= 20)
+
+        let reportJSON = try String(
+            contentsOf: recordDir.appendingPathComponent("report.json"),
+            encoding: .utf8
+        )
+        let markdown = try String(
+            contentsOf: recordDir.appendingPathComponent("index.md"),
+            encoding: .utf8
+        )
+        #expect(MemoryContractValidator.validateBenchJSONReport(reportJSON).isEmpty)
+        #expect(MemoryContractValidator.validateBenchMarkdownReport(markdown).isEmpty)
+    }
 }
 
 extension IOSRealLoadQualificationTests {
