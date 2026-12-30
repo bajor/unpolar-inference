@@ -20,7 +20,8 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         let repetitions = (message["repetitions"] as? NSNumber)?.intValue ?? 3
         let freshPIDExit = (message["fresh_pid_exit"] as? Bool) ?? false
         let resultFile = message["result_file"] as? String
-        let resultDir = sanitizeSubdir(message["result_dir"] as? String)
+        let resultDir =
+            (message["result_dir"] as? String) == "qualify-078p" ? "qualify-078p" : "qualify-078"
         let executor = Self.sharedExecutor
 
         let processRole = "safari_web_extension_handler"
@@ -130,7 +131,10 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         freshPIDExit: Bool
     ) {
         if let resultFile, !resultFile.isEmpty, !resultFile.contains("/") {
-            writeToAppGroup(subdir: resultDir, filename: resultFile, payload: payload)
+            QualificationBasalExecutor.writeJSONAtomically(
+                to: appGroupFileURL(subdir: resultDir, filename: resultFile),
+                payload: payload
+            )
         }
         let response = NSExtensionItem()
         response.userInfo = [SFExtensionMessageKey: payload]
@@ -143,11 +147,6 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         }
     }
 
-    private func sanitizeSubdir(_ raw: String?) -> String {
-        guard let raw, raw == "qualify-078p" else { return "qualify-078" }
-        return raw
-    }
-
     private func appGroupFileURL(subdir: String, filename: String) -> URL? {
         guard let container = FileManager.default.containerURL(
             forSecurityApplicationGroupIdentifier: Self.appGroupID
@@ -155,17 +154,5 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         return container
             .appendingPathComponent("Library/Caches/\(subdir)", isDirectory: true)
             .appendingPathComponent(filename)
-    }
-
-    private func writeToAppGroup(subdir: String, filename: String, payload: [String: Any]) {
-        guard let target = appGroupFileURL(subdir: subdir, filename: filename) else { return }
-        let fm = FileManager.default
-        try? fm.createDirectory(
-            at: target.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
-        if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]) {
-            try? data.write(to: target, options: .atomic)
-        }
     }
 }

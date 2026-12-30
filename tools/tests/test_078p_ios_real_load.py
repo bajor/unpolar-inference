@@ -39,40 +39,20 @@ class Test078pIOSRealLoadRunner(unittest.TestCase):
 
     def test_crash_log_diff_and_jetsam_detection(self) -> None:
         driver = _load_driver()
-        before = driver.parse_crash_log_snapshot(
-            {
-                "result": {
-                    "files": [
-                        {
-                            "name": "JetsamEvent-old.ips",
-                            "relativePath": "JetsamEvent-old.ips",
-                            "resources": {"isDirectory": False},
-                            "metadata": {"size": 100, "lastModDate": "2026-12-01T00:00:00Z"},
-                        }
-                    ]
-                }
-            }
-        )
-        after = driver.parse_crash_log_snapshot(
-            {
-                "result": {
-                    "files": [
-                        {
-                            "name": "JetsamEvent-old.ips",
-                            "relativePath": "JetsamEvent-old.ips",
-                            "resources": {"isDirectory": False},
-                            "metadata": {"size": 100, "lastModDate": "2026-12-01T00:00:00Z"},
-                        },
-                        {
-                            "name": "JetsamEvent-2026-12-30.ips",
-                            "relativePath": "JetsamEvent-2026-12-30.ips",
-                            "resources": {"isDirectory": False},
-                            "metadata": {"size": 4200, "lastModDate": "2026-12-30T12:00:00Z"},
-                        },
-                    ]
-                }
-            }
-        )
+        old_log = {
+            "name": "JetsamEvent-old.ips",
+            "relativePath": "JetsamEvent-old.ips",
+            "resources": {"isDirectory": False},
+            "metadata": {"size": 100, "lastModDate": "2026-12-01T00:00:00Z"},
+        }
+        new_log = {
+            "name": "JetsamEvent-2026-12-30.ips",
+            "relativePath": "JetsamEvent-2026-12-30.ips",
+            "resources": {"isDirectory": False},
+            "metadata": {"size": 4200, "lastModDate": "2026-12-30T12:00:00Z"},
+        }
+        before = driver.parse_crash_log_snapshot({"result": {"files": [old_log]}})
+        after = driver.parse_crash_log_snapshot({"result": {"files": [old_log, new_log]}})
         self.assertEqual(driver.diff_crash_logs(before, after), ["JetsamEvent-2026-12-30.ips"])
 
         # Jetsam kill mentioning HandlerMemoryProbeExtension must register both jetsam & unmatched.

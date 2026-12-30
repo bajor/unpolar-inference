@@ -86,9 +86,7 @@ final class QualificationIOSUITests: XCTestCase {
             "https://www.gnu.org/",
             "https://www.kernel.org/",
         ]
-        let bgCount = targetTabs - 1
-        for idx in 0..<bgCount {
-            let urlString = backgroundURLs[idx % backgroundURLs.count]
+        for urlString in backgroundURLs.prefix(targetTabs - 1) {
             guard let bgURL = URL(string: urlString) else { continue }
             safari.open(bgURL)
             try await Task.sleep(for: .seconds(2))

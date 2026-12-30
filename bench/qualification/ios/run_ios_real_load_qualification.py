@@ -37,50 +37,36 @@ JETSAM_MARKERS = (
 
 def parse_range_arg(raw: str, name: str) -> tuple[int, int]:
     """Parse an integer or 'MIN-MAX' range flag (e.g. '12-15' or '3-5')."""
-    text = raw.strip()
-    if "-" in text:
-        parts = text.split("-", 1)
-        lo, hi = int(parts[0]), int(parts[1])
-        if lo <= 0 or hi < lo:
-            raise ValueError(f"Invalid --{name} range '{raw}'")
-        return lo, hi
-    val = int(text)
-    if val <= 0:
-        raise ValueError(f"Invalid --{name} value '{raw}'")
-    return val, val
+    lo_str, sep, hi_str = raw.strip().partition("-")
+    lo = int(lo_str)
+    hi = int(hi_str) if sep else lo
+    if lo <= 0 or hi < lo:
+        kind = "range" if sep else "value"
+        raise ValueError(f"Invalid --{name} {kind} '{raw}'")
+    return lo, hi
 
 
-def parse_crash_log_snapshot(payload: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Index devicectl systemCrashLogs listing by relativePath."""
+def parse_crash_log_snapshot(payload: dict[str, Any]) -> dict[str, tuple[int, str]]:
+    """Index devicectl systemCrashLogs listing as relativePath -> (size, lastModDate)."""
     files = (payload.get("result") or {}).get("files") or []
-    out: dict[str, dict[str, Any]] = {}
+    out: dict[str, tuple[int, str]] = {}
     for entry in files:
-        resources = entry.get("resources") or {}
-        if resources.get("isDirectory"):
+        if (entry.get("resources") or {}).get("isDirectory"):
             continue
         rel = str(entry.get("relativePath") or entry.get("name") or "")
         if not rel:
             continue
         meta = entry.get("metadata") or {}
-        out[rel] = {
-            "name": str(entry.get("name") or rel),
-            "size": int(meta.get("size") or 0),
-            "lastModDate": str(meta.get("lastModDate") or ""),
-        }
+        out[rel] = (int(meta.get("size") or 0), str(meta.get("lastModDate") or ""))
     return out
 
 
 def diff_crash_logs(
-    before: dict[str, dict[str, Any]],
-    after: dict[str, dict[str, Any]],
+    before: dict[str, tuple[int, str]],
+    after: dict[str, tuple[int, str]],
 ) -> list[str]:
     """Return sorted relativePaths of crash logs added or modified during the run."""
-    changed: list[str] = []
-    for rel, info in after.items():
-        prev = before.get(rel)
-        if prev is None or prev["lastModDate"] != info["lastModDate"] or prev["size"] != info["size"]:
-            changed.append(rel)
-    return sorted(changed)
+    return sorted(rel for rel, sig in after.items() if before.get(rel) != sig)
 
 
 def inspect_crash_log_text(filename: str, content: str) -> tuple[bool, bool]:
@@ -134,7 +120,7 @@ def _discover_mobile_floor_device() -> dict[str, Any]:
     )
 
 
-def _snapshot_crash_logs(core_id: str) -> dict[str, dict[str, Any]]:
+def _snapshot_crash_logs(core_id: str) -> dict[str, tuple[int, str]]:
     with tempfile.NamedTemporaryFile(
         prefix="unpolar-078p-crashlogs-", suffix=".json", delete=False
     ) as tf:
