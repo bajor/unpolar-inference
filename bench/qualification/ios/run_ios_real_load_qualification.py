@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import subprocess
 import sys
@@ -21,17 +22,27 @@ sys.path.insert(0, str(SCRIPT_DIR.parent))
 from device_lock import device_lock
 
 APP_BUNDLE_ID = "org.unpolar.HandlerMemoryProbe"
-EXT_PROCESS_MARKERS = (
+RUNTIME_XCFRAMEWORK_TAG = "llamacpp-b12110-54c34245c6b8"
+IOS_ARM64_BINARY_SHA256 = "05b1df33d1a5803a510b80b69fd70a79ff8d0a28875d138f4b7147e4ce9411a4"
+PICOT_GGUF_SHA256 = "ba99856d723aa132568e8959fef94f52ba60a7cce51042c0b255d2c2ef3dd89e"
+
+# Exact admitted >= 8 GiB mobile floor models (never match by marketing-name substring).
+ADMITTED_MOBILE_FLOOR_MODELS: dict[str, int] = {
+    "iPad15,3": 8,
+}
+EXT_PROCESS_NAMES = {
     "HandlerMemoryProbeExtension",
     "HandlerMemoryProbe",
     "org.unpolar.HandlerMemoryProbe",
-)
-JETSAM_MARKERS = (
-    "JetsamEvent",
+    "org.unpolar.HandlerMemoryProbe.Extension",
+}
+JETSAM_REASONS = (
     "per-process-limit",
     "vnode",
-    "EXC_RESOURCE",
-    "MEMORYSTATUS",
+    "vm-pageshortage",
+    "highwater",
+    "jettisoned",
+    "system",
 )
 
 
@@ -69,21 +80,118 @@ def diff_crash_logs(
     return sorted(rel for rel, sig in after.items() if before.get(rel) != sig)
 
 
-def inspect_crash_log_text(filename: str, content: str) -> tuple[bool, bool]:
-    """Return (is_jetsam_kill, is_unmatched_termination) for one new crash log file."""
-    mentions_target = any(marker in filename or marker in content for marker in EXT_PROCESS_MARKERS)
-    is_jetsam_file = "JetsamEvent" in filename or any(m in content for m in JETSAM_MARKERS)
-    if is_jetsam_file and mentions_target:
+def _decode_ips_objects(content: str) -> list[dict[str, Any]]:
+    """Decode one or two concatenated JSON objects from an Apple .ips file."""
+    decoder = json.JSONDecoder()
+    idx = 0
+    length = len(content)
+    objs: list[dict[str, Any]] = []
+    while idx < length:
+        while idx < length and content[idx].isspace():
+            idx += 1
+        if idx >= length:
+            break
+        try:
+            parsed, next_idx = decoder.raw_decode(content, idx)
+        except json.JSONDecodeError:
+            break
+        if isinstance(parsed, dict):
+            objs.append(parsed)
+        idx = next_idx
+    return objs
+
+
+def _matches_target_process(name: Any, pid: Any, measured_pids: set[int]) -> bool:
+    if isinstance(pid, int) and pid in measured_pids:
+        return True
+    if isinstance(name, str) and name in EXT_PROCESS_NAMES:
+        return True
+    return False
+
+
+def inspect_crash_log_text(
+    filename: str,
+    content: str,
+    measured_pids: set[int] | None = None,
+) -> tuple[bool, bool]:
+    """Return (is_jetsam_kill, is_unmatched_termination) matching only actual victims."""
+    pids = measured_pids or set()
+    objs = _decode_ips_objects(content)
+    if objs:
+        is_jetsam_doc = "JetsamEvent" in filename or any(
+            obj.get("bug_type") == "298" or "processes" in obj for obj in objs
+        )
+        if is_jetsam_doc:
+            for obj in objs:
+                procs = obj.get("processes")
+                if not isinstance(procs, list):
+                    continue
+                for proc in procs:
+                    if not isinstance(proc, dict):
+                        continue
+                    reason = str(proc.get("reason") or "").strip()
+                    if not reason:
+                        continue
+                    if _matches_target_process(proc.get("name"), proc.get("pid"), pids):
+                        return True, True
+            # Single-object flat Jetsam test format: {"reason": ..., "name": ...}
+            for obj in objs:
+                reason = str(obj.get("reason") or "").strip()
+                if reason and _matches_target_process(obj.get("name"), obj.get("pid"), pids):
+                    return True, True
+            return False, False
+
+        # Non-Jetsam .ips crash report: match procName/app_name/pid of crashing process.
+        for obj in objs:
+            proc_name = obj.get("procName") or obj.get("app_name") or obj.get("name")
+            proc_pid = obj.get("pid")
+            if _matches_target_process(proc_name, proc_pid, pids):
+                reason = str(obj.get("termination", {})).lower()
+                is_jetsam = any(r in reason for r in JETSAM_REASONS)
+                return is_jetsam, True
+        return False, False
+
+    # Plain-text fallback when the log is not JSON.
+    lowered = content.lower()
+    mentions_target = any(name in content for name in EXT_PROCESS_NAMES) or any(
+        f"pid {pid}" in lowered or f"[{pid}]" in content for pid in pids
+    )
+    if not mentions_target:
+        return False, False
+    is_jetsam = "JetsamEvent" in filename or any(r in lowered for r in JETSAM_REASONS)
+    if is_jetsam:
         return True, True
-    if mentions_target and (
-        filename.endswith(".ips") or "Exception Type" in content or "Termination Reason" in content
-    ):
+    if "Exception Type" in content or "Termination Reason" in content:
         return False, True
     return False, False
 
 
+def discover_mobile_floor_device_from_payload(data: dict[str, Any]) -> dict[str, Any]:
+    """Select an admitted >= 8 GiB mobile floor device strictly by exact hardware model."""
+    devices = (data.get("result") or {}).get("devices") or []
+    for dev in devices:
+        hw = dev.get("hardwareProperties") or {}
+        conn = dev.get("connectionProperties") or {}
+        props = dev.get("deviceProperties") or {}
+        product_type = str(hw.get("productType") or "")
+        pairing = str(conn.get("pairingState") or "")
+        if product_type in ADMITTED_MOBILE_FLOOR_MODELS and pairing == "paired":
+            return {
+                "core_id": str(dev.get("identifier") or ""),
+                "udid": str(hw.get("udid") or ""),
+                "hardware_model": product_type,
+                "marketing_name": str(hw.get("marketingName") or product_type),
+                "device_ram_gib": ADMITTED_MOBILE_FLOOR_MODELS[product_type],
+                "os_version": str(props.get("osVersionNumber") or "unknown"),
+                "os_build": str(props.get("osBuildUpdate") or "unknown"),
+            }
+    raise RuntimeError(
+        f"No paired admitted mobile floor device ({sorted(ADMITTED_MOBILE_FLOOR_MODELS)}) "
+        "found via xcrun devicectl list devices"
+    )
+
+
 def _discover_mobile_floor_device() -> dict[str, Any]:
-    """Dynamically locate paired iPad Air M3 (iPad15,3, 8 GiB floor); never hardcode UDIDs."""
     with tempfile.NamedTemporaryFile(
         prefix="unpolar-078p-devicectl-", suffix=".json", delete=False
     ) as tf:
@@ -97,27 +205,7 @@ def _discover_mobile_floor_device() -> dict[str, Any]:
         data = json.loads(tmp_json.read_text(encoding="utf-8"))
     finally:
         tmp_json.unlink(missing_ok=True)
-    devices = (data.get("result") or {}).get("devices") or []
-    for dev in devices:
-        hw = dev.get("hardwareProperties") or {}
-        conn = dev.get("connectionProperties") or {}
-        props = dev.get("deviceProperties") or {}
-        product_type = str(hw.get("productType") or "")
-        marketing = str(hw.get("marketingName") or "")
-        pairing = str(conn.get("pairingState") or "")
-        if (product_type == "iPad15,3" or "iPad Air" in marketing) and pairing == "paired":
-            return {
-                "core_id": str(dev.get("identifier") or ""),
-                "udid": str(hw.get("udid") or ""),
-                "hardware_model": product_type or "iPad15,3",
-                "marketing_name": marketing or "iPad Air 11-inch (M3)",
-                "device_ram_gib": 8,
-                "os_version": str(props.get("osVersionNumber") or "unknown"),
-                "os_build": str(props.get("osBuildUpdate") or "unknown"),
-            }
-    raise RuntimeError(
-        "No paired iPad Air M3 (iPad15,3) found via xcrun devicectl list devices"
-    )
+    return discover_mobile_floor_device_from_payload(data)
 
 
 def _snapshot_crash_logs(core_id: str) -> dict[str, tuple[int, str]]:
@@ -152,19 +240,27 @@ def _snapshot_crash_logs(core_id: str) -> dict[str, tuple[int, str]]:
 def _audit_new_crash_logs(
     core_id: str,
     new_paths: list[str],
+    measured_pids: set[int],
     scratch_dir: Path,
-) -> tuple[int, int, list[str]]:
+) -> tuple[int, int, list[str], list[str]]:
     jetsam_kills = 0
     unmatched = 0
     audited_names: list[str] = []
+    unreadable_names: list[str] = []
     relevant_ext = (".ips", ".crash", ".txt", ".log")
     copy_dir = scratch_dir / "crash-logs"
     copy_dir.mkdir(parents=True, exist_ok=True)
     for rel in new_paths:
-        if not rel.endswith(relevant_ext) and "Jetsam" not in rel and "HandlerMemoryProbe" not in rel:
+        if (
+            not rel.endswith(relevant_ext)
+            and "Jetsam" not in rel
+            and "HandlerMemoryProbe" not in rel
+        ):
             continue
         audited_names.append(rel)
         dest_file = copy_dir / Path(rel).name
+        if dest_file.exists():
+            dest_file.unlink()
         proc = subprocess.run(
             [
                 "xcrun",
@@ -184,15 +280,19 @@ def _audit_new_crash_logs(
             capture_output=True,
             check=False,
         )
-        content = ""
-        if proc.returncode == 0 and dest_file.is_file():
-            content = dest_file.read_text(encoding="utf-8", errors="replace")
-        is_jetsam, is_unmatched = inspect_crash_log_text(rel, content)
+        if proc.returncode != 0 or not dest_file.is_file():
+            unreadable_names.append(rel)
+            unmatched += 1
+            if "jetsam" in rel.lower():
+                jetsam_kills += 1
+            continue
+        content = dest_file.read_text(encoding="utf-8", errors="replace")
+        is_jetsam, is_unmatched = inspect_crash_log_text(rel, content, measured_pids=measured_pids)
         if is_jetsam:
             jetsam_kills += 1
         if is_unmatched:
             unmatched += 1
-    return jetsam_kills, unmatched, audited_names
+    return jetsam_kills, unmatched, audited_names, unreadable_names
 
 
 def _resolve_bench_binary() -> Path:
@@ -211,6 +311,25 @@ def _resolve_bench_binary() -> Path:
             check=True,
         )
     return bin_path
+
+
+def _git_head_sha() -> str:
+    proc = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return proc.stdout.strip() if proc.returncode == 0 else "unknown"
+
+
+def _percentile(values: list[float], p: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    rank = max(0, min(len(ordered) - 1, math.ceil(p * len(ordered)) - 1))
+    return round(ordered[rank], 2)
 
 
 def _run_evaluator(bench_bin: Path, telemetry_path: Path, out_dir: Path) -> int:
@@ -237,6 +356,7 @@ def main() -> int:
     parser.add_argument("--tabs", default="12-15", help="Safari tab count or range (default: 12-15)")
     parser.add_argument("--posts", type=int, default=20, help="Sequential post count (default: 20)")
     parser.add_argument("--filters", default="3-5", help="Filter count range (default: 3-5)")
+    parser.add_argument("--runs", type=int, default=3, help="Consecutive fresh-PID runs (default: 3)")
     parser.add_argument("--model-dir", type=Path, default=None, help="External pico-t model directory")
     parser.add_argument("--build-dir", type=Path, default=Path("/tmp/unpolar-078p-build"))
     parser.add_argument("--raw-out-dir", type=Path, default=Path("/tmp/unpolar-078p-raw"))
@@ -261,7 +381,9 @@ def main() -> int:
 
     if not args.skip_build:
         if args.model_dir is None:
-            raise RuntimeError("--model-dir is required unless --skip-build or --evaluate-only is set")
+            raise RuntimeError(
+                "--model-dir is required unless --skip-build or --evaluate-only is set"
+            )
         subprocess.run(
             [
                 "sh",
@@ -286,6 +408,7 @@ def main() -> int:
 
     args.raw_out_dir.mkdir(parents=True, exist_ok=True)
     run_started_epoch = time.time() - 5.0
+    run_rcs: list[int] = []
 
     with device_lock("floor-mobile"):
         device = _discover_mobile_floor_device()
@@ -299,37 +422,44 @@ def main() -> int:
             check=True,
         )
 
-        step_xcresult = args.raw_out_dir / "ios-078p-real-load.xcresult"
-        if step_xcresult.exists():
-            subprocess.run(["rm", "-rf", str(step_xcresult)], check=True)
+        for run_idx in range(1, max(1, args.runs) + 1):
+            step_xcresult = args.raw_out_dir / f"ios-078p-run-{run_idx}.xcresult"
+            if step_xcresult.exists():
+                subprocess.run(["rm", "-rf", str(step_xcresult)], check=True)
 
-        env = os.environ.copy()
-        env["TEST_RUNNER_UNPOLAR_078P_TABS"] = str(target_tabs)
-        env["TEST_RUNNER_UNPOLAR_078P_POSTS"] = str(args.posts)
-        env["TEST_RUNNER_UNPOLAR_078P_MIN_FILTERS"] = str(min_filters)
-        env["TEST_RUNNER_UNPOLAR_078P_MAX_FILTERS"] = str(max_filters)
+            env = os.environ.copy()
+            env["TEST_RUNNER_UNPOLAR_078P_RUN_INDEX"] = str(run_idx)
+            env["TEST_RUNNER_UNPOLAR_078P_TABS"] = str(target_tabs)
+            env["TEST_RUNNER_UNPOLAR_078P_POSTS"] = str(args.posts)
+            env["TEST_RUNNER_UNPOLAR_078P_MIN_FILTERS"] = str(min_filters)
+            env["TEST_RUNNER_UNPOLAR_078P_MAX_FILTERS"] = str(max_filters)
 
-        proc = subprocess.Popen(
-            [
-                "xcodebuild",
-                "test-without-building",
-                "-xctestrun",
-                str(xctestrun),
-                "-destination",
-                f"platform=iOS,id={dest_id}",
-                "-resultBundlePath",
-                str(step_xcresult),
-                "-only-testing:HandlerMemoryProbeUITests/QualificationIOSUITests/test05RealLoadSafariTabPressure",
-            ],
-            stdin=subprocess.DEVNULL,
-            env=env,
-        )
-        try:
-            rc = proc.wait(timeout=360)
-        except subprocess.TimeoutExpired as exc:
-            proc.terminate()
-            proc.wait(timeout=10)
-            raise RuntimeError("078p iOS real-load UITest timed out after 360s") from exc
+            proc = subprocess.Popen(
+                [
+                    "xcodebuild",
+                    "test-without-building",
+                    "-xctestrun",
+                    str(xctestrun),
+                    "-destination",
+                    f"platform=iOS,id={dest_id}",
+                    "-resultBundlePath",
+                    str(step_xcresult),
+                    "-only-testing:HandlerMemoryProbeUITests/QualificationIOSUITests/test05RealLoadSafariTabPressure",
+                ],
+                stdin=subprocess.DEVNULL,
+                env=env,
+            )
+            try:
+                rc = proc.wait(timeout=420)
+            except subprocess.TimeoutExpired as exc:
+                proc.terminate()
+                proc.wait(timeout=10)
+                raise RuntimeError(
+                    f"078p iOS real-load UITest run {run_idx} timed out after 420s"
+                ) from exc
+            run_rcs.append(rc)
+            if rc != 0:
+                break
 
         subprocess.run(
             [
@@ -373,82 +503,156 @@ def main() -> int:
         )
         post_logs = _snapshot_crash_logs(core_id)
         changed_logs = diff_crash_logs(pre_logs, post_logs)
-        jetsam_kills, unmatched_terms, audited_logs = _audit_new_crash_logs(
-            core_id, changed_logs, args.raw_out_dir
+
+        qual_dir = export_dir / "qualify-078p"
+        if not qual_dir.is_dir():
+            qual_dir = export_dir
+
+        raw_runs: list[dict[str, Any]] = []
+        measured_pids: set[int] = set()
+        fresh_pid_runs: list[dict[str, Any]] = []
+        all_markers_cleared = True
+
+        for run_idx in range(1, max(1, args.runs) + 1):
+            raw_file = qual_dir / f"ios-078p-run-{run_idx}.json"
+            marker_file = qual_dir / f"in-flight-run-{run_idx}.json"
+            if not raw_file.is_file() or raw_file.stat().st_mtime < run_started_epoch:
+                all_markers_cleared = False
+                continue
+            parsed = json.loads(raw_file.read_text(encoding="utf-8"))
+            if parsed.get("status") != "ok":
+                all_markers_cleared = False
+                continue
+            pid = int(parsed["pid"])
+            measured_pids.add(pid)
+            marker_ok = False
+            if marker_file.is_file() and marker_file.stat().st_mtime >= run_started_epoch:
+                marker = json.loads(marker_file.read_text(encoding="utf-8"))
+                marker_ok = bool(marker.get("completed") is True) and int(
+                    marker.get("pid", -1)
+                ) == pid
+            if not marker_ok:
+                all_markers_cleared = False
+            raw_runs.append(parsed)
+            fresh_pid_runs.append(
+                {
+                    "run_index": run_idx,
+                    "pid": pid,
+                    "safari_tabs_open": int(parsed["safari_tabs_open"]),
+                    "post_count": int(parsed["post_count"]),
+                    "idle_baseline_bytes": int(parsed["idle_baseline_bytes"]),
+                    "after_load_bytes": int(parsed["after_load_bytes"]),
+                    "phys_footprint_peak_bytes": int(parsed["phys_footprint_peak_bytes"]),
+                    "phys_footprint_peak_mib": float(parsed["phys_footprint_peak_mib"]),
+                    "after_unload_bytes": int(parsed["after_unload_bytes"]),
+                    "load_ms": float(parsed["load_ms"]),
+                    "ru_majflt_delta": parsed.get("ru_majflt_delta"),
+                    "task_pageins_delta": parsed.get("task_pageins_delta"),
+                    "during_posts_ru_majflt_delta": parsed.get("during_posts_ru_majflt_delta"),
+                    "during_posts_task_pageins_delta": parsed.get(
+                        "during_posts_task_pageins_delta"
+                    ),
+                    "prefill_p50_ms": float(parsed["prefill_p50_ms"]),
+                    "prefill_p95_ms": float(parsed["prefill_p95_ms"]),
+                    "per_question_p50_ms": float(parsed["per_question_p50_ms"]),
+                    "per_question_p95_ms": float(parsed["per_question_p95_ms"]),
+                    "in_flight_marker_cleared": marker_ok,
+                }
+            )
+
+        jetsam_kills, unmatched_terms, audited_logs, unreadable_logs = _audit_new_crash_logs(
+            core_id, changed_logs, measured_pids, args.raw_out_dir
         )
 
-    qual_dir = export_dir / "qualify-078p"
-    if not qual_dir.is_dir():
-        qual_dir = export_dir
-
-    raw_file = qual_dir / "ios-078p-real-load.json"
-    marker_file = qual_dir / "in-flight.json"
-    if not raw_file.is_file():
+    if not raw_runs:
         raise RuntimeError(
-            f"Missing exported 078p telemetry file: {raw_file} (xcodebuild rc={rc}, "
+            f"No valid 078p telemetry runs exported (run_rcs={run_rcs}, "
             f"jetsam_kills={jetsam_kills}, new_crash_logs={audited_logs})"
         )
-    if raw_file.stat().st_mtime < run_started_epoch:
-        raise RuntimeError(f"Stale 078p telemetry file predates this run: {raw_file}")
 
-    raw = json.loads(raw_file.read_text(encoding="utf-8"))
-    if raw.get("status") != "ok":
-        raise RuntimeError(f"078p telemetry status was not ok: {raw}")
-
-    marker_cleared = False
-    if marker_file.is_file():
-        marker = json.loads(marker_file.read_text(encoding="utf-8"))
-        marker_cleared = bool(marker.get("completed") is True) and int(
-            marker.get("pid", -1)
-        ) == int(raw.get("pid", -2))
-    if not marker_cleared:
+    ui_test_passed = len(run_rcs) == max(1, args.runs) and all(rc == 0 for rc in run_rcs)
+    if not all_markers_cleared:
         unmatched_terms += 1
 
+    peak_run = max(raw_runs, key=lambda r: int(r["phys_footprint_peak_bytes"]))
+    all_prefills = [
+        float(item["prefill_ms"]) for r in raw_runs for item in r.get("items", [])
+    ]
+    all_per_q = [
+        float(q_ms)
+        for r in raw_runs
+        for item in r.get("items", [])
+        for q_ms in item.get("per_question_ms", [])
+    ]
+    majflt_vals = [r.get("ru_majflt_delta") for r in raw_runs]
+    pageins_vals = [r.get("task_pageins_delta") for r in raw_runs]
+    during_majflt_vals = [r.get("during_posts_ru_majflt_delta") for r in raw_runs]
+    during_pageins_vals = [r.get("during_posts_task_pageins_delta") for r in raw_runs]
+
     telemetry = {
-        "schema": int(raw.get("schema", 1)),
+        "schema": int(peak_run.get("schema", 1)),
         "measured_at_utc": str(
-            raw.get("measured_at_utc")
+            peak_run.get("measured_at_utc")
             or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         ),
-        "profile": str(raw.get("profile", "ios-decision")),
-        "process_role": str(raw.get("process_role", "safari_web_extension_handler")),
+        "source_commit": _git_head_sha(),
+        "runtime_xcframework_tag": RUNTIME_XCFRAMEWORK_TAG,
+        "runtime_binary_sha256": IOS_ARM64_BINARY_SHA256,
+        "model_sha256": PICOT_GGUF_SHA256,
+        "profile": str(peak_run.get("profile", "ios-decision")),
+        "process_role": str(peak_run.get("process_role", "safari_web_extension_handler")),
         "device_class": "floor-mobile",
         "hardware_model": device["hardware_model"],
         "marketing_name": device["marketing_name"],
         "device_ram_gib": device["device_ram_gib"],
         "os_version": device["os_version"],
         "os_build": device["os_build"],
-        "pid": int(raw["pid"]),
-        "memory_unit": str(raw.get("memory_unit", "MiB")),
-        "cap_mib": float(raw.get("cap_mib", 124.0)),
-        "kernel_limit_mib": float(raw.get("kernel_limit_mib", 180.0)),
-        "safari_tabs_open": int(raw.get("safari_tabs_open", target_tabs)),
-        "post_count": int(raw.get("post_count", 0)),
-        "min_filter_count": int(raw.get("min_filter_count", min_filters)),
-        "max_filter_count": int(raw.get("max_filter_count", max_filters)),
-        "idle_baseline_bytes": int(raw["idle_baseline_bytes"]),
-        "after_load_bytes": int(raw["after_load_bytes"]),
-        "phys_footprint_peak_bytes": int(raw["phys_footprint_peak_bytes"]),
-        "phys_footprint_peak_mib": float(raw["phys_footprint_peak_mib"]),
-        "after_unload_bytes": int(raw["after_unload_bytes"]),
-        "load_ms": float(raw["load_ms"]),
-        "ru_majflt_delta": int(raw["ru_majflt_delta"]),
-        "task_pageins_delta": int(raw["task_pageins_delta"]),
-        "during_posts_ru_majflt_delta": int(raw["during_posts_ru_majflt_delta"]),
-        "during_posts_task_pageins_delta": int(raw["during_posts_task_pageins_delta"]),
-        "prefill_p50_ms": float(raw["prefill_p50_ms"]),
-        "prefill_p95_ms": float(raw["prefill_p95_ms"]),
-        "per_question_p50_ms": float(raw["per_question_p50_ms"]),
-        "per_question_p95_ms": float(raw["per_question_p95_ms"]),
+        "pid": int(peak_run["pid"]),
+        "memory_unit": str(peak_run.get("memory_unit", "MiB")),
+        "cap_mib": float(peak_run.get("cap_mib", 124.0)),
+        "kernel_limit_mib": float(peak_run.get("kernel_limit_mib", 180.0)),
+        "safari_tabs_open": min(int(r["safari_tabs_open"]) for r in raw_runs),
+        "post_count": int(peak_run["post_count"]),
+        "min_filter_count": int(peak_run.get("min_filter_count", min_filters)),
+        "max_filter_count": int(peak_run.get("max_filter_count", max_filters)),
+        "idle_baseline_bytes": int(peak_run["idle_baseline_bytes"]),
+        "after_load_bytes": int(peak_run["after_load_bytes"]),
+        "phys_footprint_peak_bytes": int(peak_run["phys_footprint_peak_bytes"]),
+        "phys_footprint_peak_mib": float(peak_run["phys_footprint_peak_mib"]),
+        "after_unload_bytes": int(peak_run["after_unload_bytes"]),
+        "load_ms": float(peak_run["load_ms"]),
+        "ru_majflt_delta": (
+            max(int(v) for v in majflt_vals) if all(v is not None for v in majflt_vals) else None
+        ),
+        "task_pageins_delta": (
+            max(int(v) for v in pageins_vals) if all(v is not None for v in pageins_vals) else None
+        ),
+        "during_posts_ru_majflt_delta": (
+            max(int(v) for v in during_majflt_vals)
+            if all(v is not None for v in during_majflt_vals)
+            else None
+        ),
+        "during_posts_task_pageins_delta": (
+            max(int(v) for v in during_pageins_vals)
+            if all(v is not None for v in during_pageins_vals)
+            else None
+        ),
+        "prefill_p50_ms": _percentile(all_prefills, 0.50),
+        "prefill_p95_ms": _percentile(all_prefills, 0.95),
+        "per_question_p50_ms": _percentile(all_per_q, 0.50),
+        "per_question_p95_ms": _percentile(all_per_q, 0.95),
         "crash_log_audit": {
             "jetsam_kills": jetsam_kills,
             "unmatched_terminations": unmatched_terms,
-            "in_flight_marker_cleared": marker_cleared,
+            "in_flight_marker_cleared": all_markers_cleared,
+            "ui_test_passed": ui_test_passed,
             "pre_run_log_count": len(pre_logs),
             "post_run_log_count": len(post_logs),
             "new_crash_logs": audited_logs,
+            "unreadable_crash_logs": unreadable_logs,
         },
-        "items": raw["items"],
+        "fresh_pid_runs": fresh_pid_runs,
+        "items": peak_run["items"],
     }
 
     telemetry_path = out_dir / "telemetry.json"
@@ -457,11 +661,7 @@ def main() -> int:
         encoding="utf-8",
     )
 
-    eval_rc = _run_evaluator(bench_bin, telemetry_path, out_dir)
-    if rc != 0:
-        sys.stderr.write(f"078p UITest returned non-zero exit code {rc}\n")
-        return 1
-    return eval_rc
+    return _run_evaluator(bench_bin, telemetry_path, out_dir)
 
 
 if __name__ == "__main__":

@@ -54,11 +54,13 @@ final class QualificationIOSUITests: XCTestCase {
         )
     }
 
-    /// `078p`: opens 12–15 active Mobile Safari tabs to create real WebKit background memory
-    /// pressure, then runs 20 sequential posts x 3–5 filters inside `SafariWebExtensionHandler`.
+    /// `078p`: launches a single Mobile Safari session where `background.js` prepares and verifies
+    /// `12–15` open real web tabs via `browser.tabs.create`/`browser.tabs.query({})`, then executes
+    /// 20 sequential posts x 3–5 filters inside `SafariWebExtensionHandler` for one fresh PID.
     @MainActor
     func test05RealLoadSafariTabPressure() async throws {
         let env = ProcessInfo.processInfo.environment
+        let runIndex = max(1, Int(env["UNPOLAR_078P_RUN_INDEX"] ?? "1") ?? 1)
         let targetTabs = max(12, min(15, Int(env["UNPOLAR_078P_TABS"] ?? "14") ?? 14))
         let posts = max(20, Int(env["UNPOLAR_078P_POSTS"] ?? "20") ?? 20)
         let minFilters = max(3, Int(env["UNPOLAR_078P_MIN_FILTERS"] ?? "3") ?? 3)
@@ -68,35 +70,11 @@ final class QualificationIOSUITests: XCTestCase {
         safari.terminate()
         try await Task.sleep(for: .seconds(2))
 
-        // Open (targetTabs - 1) distinct real public pages in separate Safari tabs so WebKit
-        // WebContent/GPU/Networking processes hold genuine background memory pressure.
-        let backgroundURLs = [
-            "https://www.apple.com/",
-            "https://developer.apple.com/",
-            "https://webkit.org/",
-            "https://www.swift.org/",
-            "https://en.wikipedia.org/wiki/WebKit",
-            "https://en.wikipedia.org/wiki/Safari_(web_browser)",
-            "https://en.wikipedia.org/wiki/Swift_(programming_language)",
-            "https://en.wikipedia.org/wiki/Memory-mapped_file",
-            "https://www.w3.org/TR/",
-            "https://www.iana.org/domains/reserved",
-            "https://www.rfc-editor.org/",
-            "https://httpbin.org/html",
-            "https://www.gnu.org/",
-            "https://www.kernel.org/",
-        ]
-        for urlString in backgroundURLs.prefix(targetTabs - 1) {
-            guard let bgURL = URL(string: urlString) else { continue }
-            safari.open(bgURL)
-            try await Task.sleep(for: .seconds(2))
-        }
-
-        let nonce = "\(Int(Date().timeIntervalSince1970))_078p"
+        let nonce = "\(Int(Date().timeIntervalSince1970))_078p_r\(runIndex)"
         let query =
-            "command=real_load_session&posts=\(posts)&min_filters=\(minFilters)"
-            + "&max_filters=\(maxFilters)&tabs=\(targetTabs)"
-            + "&result_dir=qualify-078p&result_file=ios-078p-real-load.json&fresh_pid_exit=1"
+            "command=real_load_session&run_index=\(runIndex)&posts=\(posts)"
+            + "&min_filters=\(minFilters)&max_filters=\(maxFilters)&target_tabs=\(targetTabs)"
+            + "&result_dir=qualify-078p&result_file=ios-078p-run-\(runIndex).json&fresh_pid_exit=1"
         guard let qualURL = URL(string: "https://example.com/?r=\(nonce)#qualify?\(query)") else {
             XCTFail("Invalid URL for 078p real-load step")
             return
@@ -104,15 +82,16 @@ final class QualificationIOSUITests: XCTestCase {
         safari.open(qualURL)
 
         let marker = await waitForMarkerText(in: safari, prefix: "QUALIFY_DONE:", timeout: 300)
-        let summary = "078p_real_load(tabs=\(targetTabs),posts=\(posts),filters=\(minFilters)-\(maxFilters)) -> \(marker ?? "TIMEOUT")"
+        let summary =
+            "078p_real_load(run=\(runIndex),target_tabs=\(targetTabs),posts=\(posts),filters=\(minFilters)-\(maxFilters)) -> \(marker ?? "TIMEOUT")"
         let attachment = XCTAttachment(string: summary)
-        attachment.name = "ios-078p-real-load.txt"
+        attachment.name = "ios-078p-run-\(runIndex).txt"
         attachment.lifetime = .keepAlways
         add(attachment)
-        XCTAssertNotNil(marker, "Timed out waiting for Mobile Safari 078p real-load session")
+        XCTAssertNotNil(marker, "Timed out waiting for Mobile Safari 078p real-load run \(runIndex)")
         XCTAssertTrue(
             marker?.contains(":ok:") == true,
-            "078p real-load step did not return status=ok: \(marker ?? "nil")"
+            "078p real-load run \(runIndex) did not return status=ok: \(marker ?? "nil")"
         )
         try await Task.sleep(for: .seconds(2))
     }

@@ -6,6 +6,10 @@ public struct IOSRealLoadQualificationReport: Codable, Equatable, Hashable, Send
     public let schema: Int
     public let ticket: String
     public let measuredAtUTC: String
+    public let sourceCommit: String
+    public let runtimeXCFrameworkTag: String
+    public let runtimeBinarySHA256: String
+    public let modelSHA256: String
     public let profile: String
     public let processRole: String
     public let deviceClass: String
@@ -43,17 +47,24 @@ public struct IOSRealLoadQualificationReport: Codable, Equatable, Hashable, Send
     public let jetsamKills: Int
     public let unmatchedTerminations: Int
     public let inFlightMarkerCleared: Bool
+    public let uiTestPassed: Bool
     public let preRunLogCount: Int
     public let postRunLogCount: Int
     public let newCrashLogs: [String]
+    public let unreadableCrashLogs: [String]
     public let gatePassed: Bool
     public let violations: [String]
+    public let freshPIDRuns: [IOSRealLoadFreshPIDRun]
     public let items: [IOSRealLoadItemTelemetry]
 
     enum CodingKeys: String, CodingKey {
         case schema
         case ticket
         case measuredAtUTC = "measured_at_utc"
+        case sourceCommit = "source_commit"
+        case runtimeXCFrameworkTag = "runtime_xcframework_tag"
+        case runtimeBinarySHA256 = "runtime_binary_sha256"
+        case modelSHA256 = "model_sha256"
         case profile
         case processRole = "process_role"
         case deviceClass = "device_class"
@@ -91,11 +102,14 @@ public struct IOSRealLoadQualificationReport: Codable, Equatable, Hashable, Send
         case jetsamKills = "jetsam_kills"
         case unmatchedTerminations = "unmatched_terminations"
         case inFlightMarkerCleared = "in_flight_marker_cleared"
+        case uiTestPassed = "ui_test_passed"
         case preRunLogCount = "pre_run_log_count"
         case postRunLogCount = "post_run_log_count"
         case newCrashLogs = "new_crash_logs"
+        case unreadableCrashLogs = "unreadable_crash_logs"
         case gatePassed = "gate_passed"
         case violations
+        case freshPIDRuns = "fresh_pid_runs"
         case items
     }
 }
@@ -110,12 +124,16 @@ public enum IOSRealLoadReportSerializer: Sendable {
         let audit = telemetry.crashLogAudit
         return IOSRealLoadQualificationReport(
             schema: telemetry.schema, ticket: "078p", measuredAtUTC: telemetry.measuredAtUTC,
-            profile: telemetry.profile, processRole: telemetry.processRole.rawValue,
-            deviceClass: telemetry.deviceClass, hardwareModel: telemetry.hardwareModel,
-            marketingName: telemetry.marketingName, deviceRAMGiB: telemetry.deviceRAMGiB,
-            osVersion: telemetry.osVersion, osBuild: telemetry.osBuild, pid: telemetry.pid,
-            memoryUnit: telemetry.memoryUnit, peakBytes: telemetry.physFootprintPeakBytes,
-            peakMiB: peakMiB, physFootprintPeakMiB: peakMiB, capMiB: round2(telemetry.capMiB),
+            sourceCommit: telemetry.sourceCommit,
+            runtimeXCFrameworkTag: telemetry.runtimeXCFrameworkTag,
+            runtimeBinarySHA256: telemetry.runtimeBinarySHA256,
+            modelSHA256: telemetry.modelSHA256, profile: telemetry.profile,
+            processRole: telemetry.processRole.rawValue, deviceClass: telemetry.deviceClass,
+            hardwareModel: telemetry.hardwareModel, marketingName: telemetry.marketingName,
+            deviceRAMGiB: telemetry.deviceRAMGiB, osVersion: telemetry.osVersion,
+            osBuild: telemetry.osBuild, pid: telemetry.pid, memoryUnit: telemetry.memoryUnit,
+            peakBytes: telemetry.physFootprintPeakBytes, peakMiB: peakMiB,
+            physFootprintPeakMiB: peakMiB, capMiB: round2(telemetry.capMiB),
             kernelLimitMiB: round2(telemetry.kernelLimitMiB),
             capHeadroomMiB: round2(telemetry.capMiB - peakMiB),
             jetsamHeadroomMiB: round2(telemetry.kernelLimitMiB - peakMiB),
@@ -134,10 +152,11 @@ public enum IOSRealLoadReportSerializer: Sendable {
             perQuestionP50MS: telemetry.perQuestionP50MS.map(round2),
             perQuestionP95MS: telemetry.perQuestionP95MS.map(round2),
             jetsamKills: audit.jetsamKills, unmatchedTerminations: audit.unmatchedTerminations,
-            inFlightMarkerCleared: audit.inFlightMarkerCleared,
+            inFlightMarkerCleared: audit.inFlightMarkerCleared, uiTestPassed: audit.uiTestPassed,
             preRunLogCount: audit.preRunLogCount, postRunLogCount: audit.postRunLogCount,
-            newCrashLogs: audit.newCrashLogs, gatePassed: violations.isEmpty,
-            violations: violations.map(\.description), items: telemetry.items
+            newCrashLogs: audit.newCrashLogs, unreadableCrashLogs: audit.unreadableCrashLogs,
+            gatePassed: violations.isEmpty, violations: violations.map(\.description),
+            freshPIDRuns: telemetry.freshPIDRuns, items: telemetry.items
         )
     }
 
@@ -162,9 +181,13 @@ public enum IOSRealLoadReportSerializer: Sendable {
             "",
             "Date (UTC): `\(report.measuredAtUTC)`",
             "Ticket: `078p` (admitted `>= 8 GiB` mobile floor, ADR-0072 / ADR-0085)",
+            "Source commit: `\(report.sourceCommit)`",
+            "Runtime build: `\(report.runtimeXCFrameworkTag)` (`ios-arm64` SHA-256 `\(report.runtimeBinarySHA256)`)",
+            "Model: `pico-t-Q8_0.gguf` (SHA-256 `\(report.modelSHA256)`)",
             "Device: `\(report.marketingName)` (`\(report.hardwareModel)`, "
                 + "`\(report.deviceRAMGiB) GiB` RAM, `\(report.osVersion)` `\(report.osBuild)`)",
-            "Process: `\(report.processRole)` (PID `\(report.pid)`)",
+            "Process: `\(report.processRole)` "
+                + "(`\(report.freshPIDRuns.count)` fresh-PID runs; peak PID `\(report.pid)`)",
             "Memory unit: **binary MiB** (`1 MiB = 1,048,576 bytes`)",
             "Gate verdict: **\(verdictText)**",
             "",
@@ -180,6 +203,7 @@ public enum IOSRealLoadReportSerializer: Sendable {
             "",
         ]
         appendTelemetryTable(report, to: &lines)
+        appendFreshPIDRuns(report, to: &lines)
         appendViolationsAndItems(report, to: &lines)
         return lines.joined(separator: "\n") + "\n"
     }
@@ -209,16 +233,41 @@ public enum IOSRealLoadReportSerializer: Sendable {
                 + "/ `\(optMS(report.prefillP95MS)) ms` | required (`seq 0`) |",
             "| `per_question_p50_ms` / `per_question_p95_ms` | `\(optMS(report.perQuestionP50MS))` "
                 + "/ `\(optMS(report.perQuestionP95MS)) ms` | required (post-`llama_memory_seq_cp`) |",
-            "| Active Safari tabs | `\(report.safariTabsOpen)` | `12–15` |",
+            "| Observed active Safari tabs | `\(report.safariTabsOpen)` | `12–15` |",
             "| Sequential posts x filters | `\(report.postCount)` x "
                 + "`\(report.minFilterCount)–\(report.maxFilterCount)` | `>= 20` x `3–5` |",
+            "| Consecutive fresh-PID runs | `\(report.freshPIDRuns.count)` | `>= 3` distinct PIDs |",
             "| `jetsam_kills` / `unmatched_terminations` | "
                 + "`\(report.jetsamKills)` / `\(report.unmatchedTerminations)` | `0` / `0` |",
-            "| `in_flight_marker_cleared` | `\(report.inFlightMarkerCleared)` | `true` |",
+            "| `in_flight_marker_cleared` / `ui_test_passed` | "
+                + "`\(report.inFlightMarkerCleared)` / `\(report.uiTestPassed)` | `true` / `true` |",
             "| `systemCrashLogs` count (pre -> post) | "
                 + "`\(report.preRunLogCount)` -> `\(report.postRunLogCount)` | audited |",
             "",
         ])
+    }
+
+    private static func appendFreshPIDRuns(
+        _ report: IOSRealLoadQualificationReport,
+        to lines: inout [String]
+    ) {
+        lines.append("## 3. Consecutive Fresh-PID Completions")
+        lines.append("")
+        lines.append(
+            "| Run | PID | Tabs | Posts | Peak (MiB) | `ru_majflt_delta` | `task_pageins_delta` "
+                + "| Prefill p50/p95 (ms) | Post-`seq_cp` p50/p95 (ms) |"
+        )
+        lines.append("| ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |")
+        for run in report.freshPIDRuns {
+            let prefill = "\(fmt(run.prefillP50MS)) / \(fmt(run.prefillP95MS))"
+            let perQ = "\(fmt(run.perQuestionP50MS)) / \(fmt(run.perQuestionP95MS))"
+            lines.append(
+                "| \(run.runIndex) | `\(run.pid)` | \(run.safariTabsOpen) | \(run.postCount) "
+                    + "| \(fmt(run.physFootprintPeakMiB)) | \(optUInt(run.ruMajfltDelta)) "
+                    + "| \(optUInt(run.taskPageinsDelta)) | \(prefill) | \(perQ) |"
+            )
+        }
+        lines.append("")
     }
 
     private static func appendViolationsAndItems(
@@ -226,14 +275,14 @@ public enum IOSRealLoadReportSerializer: Sendable {
         to lines: inout [String]
     ) {
         if !report.violations.isEmpty {
-            lines.append("## 3. Gate Violations")
+            lines.append("## Gate Violations")
             lines.append("")
             for violation in report.violations {
                 lines.append("- \(violation)")
             }
             lines.append("")
         }
-        lines.append("## Per-Item Telemetry")
+        lines.append("## Per-Item Telemetry (Peak Fresh-PID Run)")
         lines.append("")
         lines.append(
             "| # | State | Filters | Current (MiB) | Peak (MiB) | `ru_majflt_delta` "

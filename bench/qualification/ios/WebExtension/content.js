@@ -76,57 +76,79 @@
         }
       }
     } else if (command === "real_load_session") {
+      const runIndex = Number.parseInt(params.get("run_index") || "1", 10);
       const posts = Number.parseInt(params.get("posts") || "20", 10);
       const minFilters = Number.parseInt(params.get("min_filters") || "3", 10);
       const maxFilters = Number.parseInt(params.get("max_filters") || "5", 10);
-      const tabs = Number.parseInt(params.get("tabs") || "14", 10);
+      const targetTabs = Number.parseInt(params.get("target_tabs") || "14", 10);
       const resultDir = params.get("result_dir") || "qualify-078p";
-      const resultFile = params.get("result_file") || "ios-078p-real-load.json";
+      const resultFile = params.get("result_file") || `ios-078p-run-${runIndex}.json`;
       const freshPIDExit = params.get("fresh_pid_exit") === "1";
 
-      const start = await sendNative({
-        command: "real_load_start",
-        posts,
-        min_filters: minFilters,
-        max_filters: maxFilters,
-        tabs,
-        result_dir: resultDir
+      const tabInfo = await sendNative({
+        command: "__prepare_safari_tabs__",
+        target_tabs: targetTabs
       });
-      if (start.status !== "ok") {
-        response = start;
+      const observedTabs =
+        tabInfo && tabInfo.status === "ok" ? Number(tabInfo.open_tab_count) : 0;
+      if (!Number.isInteger(observedTabs) || observedTabs < 12 || observedTabs > 15) {
+        response = {
+          status: "error",
+          error: "observed_safari_tabs_out_of_range",
+          observed_tabs: observedTabs,
+          tab_info: tabInfo
+        };
       } else {
-        const expectedPid = start.pid;
-        const stateKeys = ["median_pl", "window_pl", "median_en", "window_en"];
-        const filterSpan = Math.max(1, maxFilters - minFilters + 1);
-        for (let idx = 1; idx <= posts; idx += 1) {
-          const stateKey = stateKeys[(idx - 1) % stateKeys.length];
-          const filterCount = minFilters + ((idx - 1) % filterSpan);
-          const postRes = await sendNative({
-            command: "real_load_post",
-            item_index: idx,
-            state_key: stateKey,
-            filter_count: filterCount,
-            result_dir: resultDir
-          });
-          if (postRes.status !== "ok" || postRes.pid !== expectedPid) {
-            response = {
-              status: "error",
-              error: "real_load_post_failed_or_pid_changed",
-              expectedPid,
+        const start = await sendNative({
+          command: "real_load_start",
+          run_index: runIndex,
+          posts,
+          min_filters: minFilters,
+          max_filters: maxFilters,
+          tabs: observedTabs,
+          result_dir: resultDir
+        });
+        if (start.status !== "ok") {
+          response = start;
+        } else {
+          const expectedPid = start.pid;
+          const stateKeys = ["median_pl", "window_pl", "median_en", "window_en"];
+          const filterSpan = Math.max(1, maxFilters - minFilters + 1);
+          for (let idx = 1; idx <= posts; idx += 1) {
+            const stateKey = stateKeys[(idx - 1) % stateKeys.length];
+            const filterCount = minFilters + ((idx - 1) % filterSpan);
+            const postRes = await sendNative({
+              command: "real_load_post",
               item_index: idx,
-              postRes
-            };
-            break;
+              state_key: stateKey,
+              filter_count: filterCount,
+              result_dir: resultDir
+            });
+            if (postRes.status !== "ok" || postRes.pid !== expectedPid) {
+              response = {
+                status: "error",
+                error: "real_load_post_failed_or_pid_changed",
+                expectedPid,
+                item_index: idx,
+                postRes
+              };
+              break;
+            }
           }
-        }
-        if (!response) {
-          response = await sendNative({
-            command: "real_load_finish",
-            tabs,
-            result_dir: resultDir,
-            result_file: resultFile,
-            fresh_pid_exit: freshPIDExit
-          });
+          if (!response) {
+            const postTabInfo = await sendNative({ command: "__query_safari_tabs__" });
+            const finalTabs =
+              postTabInfo && postTabInfo.status === "ok"
+                ? Number(postTabInfo.open_tab_count)
+                : observedTabs;
+            response = await sendNative({
+              command: "real_load_finish",
+              tabs: Math.min(observedTabs, finalTabs),
+              result_dir: resultDir,
+              result_file: resultFile,
+              fresh_pid_exit: freshPIDExit
+            });
+          }
         }
       }
     } else {
@@ -145,6 +167,12 @@
 
   const marker = document.createElement("pre");
   marker.id = "qualify-marker";
-  marker.textContent = `QUALIFY_DONE:${command}:${response && response.status ? response.status : "error"}:pid=${response && response.pid ? response.pid : 0}`;
+  const statusVal = response && response.status ? response.status : "error";
+  const pidVal = response && response.pid ? response.pid : 0;
+  const tabVal =
+    response && (response.safari_tabs_open ?? response.open_tab_count ?? response.observed_tabs);
+  const errVal = response && response.error ? `:err=${response.error}` : "";
+  const tabPart = tabVal !== undefined ? `:tabs=${tabVal}` : "";
+  marker.textContent = `QUALIFY_DONE:${command}:${statusVal}:pid=${pidVal}${tabPart}${errVal}`;
   document.body.prepend(marker);
 })();

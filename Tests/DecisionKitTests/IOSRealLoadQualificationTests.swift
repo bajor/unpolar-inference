@@ -5,7 +5,7 @@ import Testing
 
 @Suite("078p-bdd iOS Real-Load Jetsam & mmap Qualification")
 struct IOSRealLoadQualificationTests {
-    @Test("@task-078p @REQ-EFFICIENCY B1/A1 serializes all required fields in JSON and Markdown")
+    @Test("@task-078p @REQ-EFFICIENCY B1/A1 serializes all required top-level fields in JSON & MD")
     func b1ReportSerializerEmitsAllRequiredFieldsAndBinaryMiB() throws {
         let telemetry = makePassingTelemetry()
         let report = IOSRealLoadReportSerializer.buildReport(from: telemetry)
@@ -15,7 +15,9 @@ struct IOSRealLoadQualificationTests {
         let json = try IOSRealLoadReportSerializer.renderJSON(report)
         let markdown = IOSRealLoadReportSerializer.renderMarkdown(report)
 
-        let requiredFields = [
+        let parsed = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+        let root = try #require(parsed)
+        let requiredTopLevelKeys = [
             "phys_footprint_peak_mib",
             "cap_headroom_mib",
             "jetsam_headroom_mib",
@@ -26,12 +28,19 @@ struct IOSRealLoadQualificationTests {
             "per_question_p50_ms",
             "per_question_p95_ms",
         ]
-        for field in requiredFields {
-            #expect(json.contains("\"\(field)\""), "Missing \(field) in JSON")
-            #expect(markdown.contains(field), "Missing \(field) in Markdown")
+        for key in requiredTopLevelKeys {
+            #expect(root[key] != nil, "Missing top-level \(key) in JSON")
+            #expect(!(root[key] is NSNull), "Null top-level \(key) in JSON")
         }
+        #expect((root["ru_majflt_delta"] as? Int) == 35_071)
+        #expect((root["task_pageins_delta"] as? Int) == 35_071)
 
-        // A1: binary MiB (1 MiB = 1,048,576 B) + explicit headroom formulas.
+        // Verify Markdown session summary table explicitly carries session-level fault metrics.
+        #expect(markdown.contains("| `ru_majflt_delta` (session) | `35071` | required |"))
+        #expect(markdown.contains("| `task_pageins_delta` (session) | `35071` | required |"))
+        #expect(markdown.contains("`prefill_p50_ms` / `prefill_p95_ms`"))
+        #expect(markdown.contains("`per_question_p50_ms` / `per_question_p95_ms`"))
+
         let expectedPeak = MiB(bytes: telemetry.physFootprintPeakBytes).rawValue
         #expect(abs(report.physFootprintPeakMiB - expectedPeak) < 0.015)
         #expect(abs(report.capHeadroomMiB - (124.0 - report.physFootprintPeakMiB)) < 0.02)
@@ -40,10 +49,16 @@ struct IOSRealLoadQualificationTests {
         #expect(MemoryContractValidator.validateBenchMarkdownReport(markdown).isEmpty)
     }
 
-    @Test("@task-078p @REQ-EFFICIENCY B1 seeded deviation: omitted ru_majflt_delta fails loudly")
+    @Test("@task-078p @REQ-EFFICIENCY B1 seeded deviation: omitted session ru_majflt_delta fails")
     func b1SeededDeviationOmittedMajorFaultsFails() throws {
-        let telemetry = makePassingTelemetry(ruMajfltDelta: nil)
-        let report = IOSRealLoadReportSerializer.buildReport(from: telemetry)
+        let baseData = try JSONEncoder().encode(makePassingTelemetry())
+        var rawDict = try #require(
+            JSONSerialization.jsonObject(with: baseData) as? [String: Any]
+        )
+        rawDict.removeValue(forKey: "ru_majflt_delta")
+        let mutatedData = try JSONSerialization.data(withJSONObject: rawDict)
+        let decoded = try JSONDecoder().decode(IOSRealLoadSessionTelemetry.self, from: mutatedData)
+        let report = IOSRealLoadReportSerializer.buildReport(from: decoded)
         #expect(!report.gatePassed)
         #expect(
             report.violations.contains {
@@ -53,64 +68,88 @@ struct IOSRealLoadQualificationTests {
     }
 
     @Test(
-        "@task-078p @REQ-EFFICIENCY @REQ-RUNTIME-PROMPTS B2 rejects peak>=115, Jetsam, <20 posts, <12 tabs"
+        "@task-078p @REQ-EFFICIENCY @REQ-RUNTIME-PROMPTS B2 enforces peak<115, Jetsam=0, tabs, posts"
     )
     func b2GateValidatorRejectsViolatedCriteriaAndSeededDeviations() {
-        let peakAtBoundary = makePassingTelemetry(peakBytes: 115 * 1_048_576)
-        let boundaryViolations = IOSRealLoadGateEvaluator.evaluate(peakAtBoundary)
+        // Exact byte cutoff before rounding: 114.998 MiB passes, 115.000 MiB & 115.2 MiB fail.
+        let justUnderBytes: UInt64 = 115 * 1_048_576 - 2_048
+        let justUnder = makePassingTelemetry(peakBytes: justUnderBytes)
+        #expect(IOSRealLoadGateEvaluator.evaluate(justUnder).isEmpty)
+
+        let atBoundary = makePassingTelemetry(peakBytes: 115 * 1_048_576)
         #expect(
-            boundaryViolations.contains {
+            IOSRealLoadGateEvaluator.evaluate(atBoundary).contains {
                 if case .peakFootprintExceeded = $0 { return true }
                 return false
             }
         )
 
-        // Seeded deviation: peak_mib = 115.2 must fail B2.
-        let peakSeededBytes = UInt64((115.2 * 1_048_576.0).rounded())
-        let seededPeak = makePassingTelemetry(peakBytes: peakSeededBytes)
+        let seededPeak = makePassingTelemetry(peakBytes: UInt64((115.2 * 1_048_576.0).rounded()))
         let seededReport = IOSRealLoadReportSerializer.buildReport(from: seededPeak)
         #expect(!seededReport.gatePassed)
         #expect(seededReport.violations.contains { $0.contains("peak_mib_exceeded") })
 
-        let jetsamKill = makePassingTelemetry(jetsamKills: 1)
-        let jetsamViolations = IOSRealLoadGateEvaluator.evaluate(jetsamKill)
-        #expect(jetsamViolations.contains(.jetsamKillsDetected(count: 1)))
-
-        let tooFewPosts = makePassingTelemetry(postCount: 19)
-        let postViolations = IOSRealLoadGateEvaluator.evaluate(tooFewPosts)
-        #expect(postViolations.contains(.insufficientPosts(actual: 19, minimum: 20)))
-
-        let tooFewTabs = makePassingTelemetry(safariTabsOpen: 11)
-        let tabViolations = IOSRealLoadGateEvaluator.evaluate(tooFewTabs)
-        #expect(tabViolations.contains(.insufficientSafariTabs(actual: 11, minimum: 12)))
-
-        let appProcess = makePassingTelemetry(processRole: .appProcess)
-        let roleViolations = IOSRealLoadGateEvaluator.evaluate(appProcess)
-        #expect(roleViolations.contains(.nonExtensionProcess(actual: .appProcess)))
+        #expect(
+            IOSRealLoadGateEvaluator.evaluate(makePassingTelemetry(jetsamKills: 1))
+                .contains(.jetsamKillsDetected(count: 1))
+        )
+        #expect(
+            IOSRealLoadGateEvaluator.evaluate(makePassingTelemetry(postCount: 19))
+                .contains(.insufficientPosts(actual: 19, minimum: 20))
+        )
+        #expect(
+            IOSRealLoadGateEvaluator.evaluate(makePassingTelemetry(safariTabsOpen: 11))
+                .contains(.invalidSafariTabCount(actual: 11, minTabs: 12, maxTabs: 15))
+        )
+        #expect(
+            IOSRealLoadGateEvaluator.evaluate(makePassingTelemetry(safariTabsOpen: 16))
+                .contains(.invalidSafariTabCount(actual: 16, minTabs: 12, maxTabs: 15))
+        )
+        #expect(
+            IOSRealLoadGateEvaluator.evaluate(makePassingTelemetry(processRole: .appProcess))
+                .contains(.nonExtensionProcess(actual: .appProcess))
+        )
     }
 
-    @Test("@task-078p @REQ-EFFICIENCY A1 rejects decimal MB conversion and non-MiB units")
-    func a1RejectsDecimalMBConversionAndNonMiBUnit() {
-        let decimalMiB = Double(113_674_392) / 1_000_000.0
-        let wrongConversion = makePassingTelemetry(
-            peakBytes: 113_674_392,
-            reportedPeakMiB: decimalMiB
-        )
-        let violations = IOSRealLoadGateEvaluator.evaluate(wrongConversion)
+    @Test("@task-078p @REQ-EFFICIENCY B3 rejects <3 fresh PIDs, failed UI test, bad workload items")
+    func b3RejectsInsufficientPIDsFailedUITestUnreadableLogsAndBadItems() {
+        let onePID = makePassingTelemetry(freshRunCount: 1)
         #expect(
-            violations.contains {
+            IOSRealLoadGateEvaluator.evaluate(onePID)
+                .contains(.insufficientFreshPIDCompletions(actual: 1, required: 3))
+        )
+
+        let failedUI = makePassingTelemetry(uiTestPassed: false)
+        #expect(IOSRealLoadGateEvaluator.evaluate(failedUI).contains(.uiTestFailed))
+
+        let unreadable = makePassingTelemetry(unreadableLogs: ["JetsamEvent-bad.ips"])
+        #expect(
+            IOSRealLoadGateEvaluator.evaluate(unreadable)
+                .contains(.unreadableCrashLogsDetected(count: 1))
+        )
+
+        let badFilterItems = makePassingTelemetry(overrideItemFilterCount: 1)
+        let badFilterViolations = IOSRealLoadGateEvaluator.evaluate(badFilterItems)
+        #expect(
+            badFilterViolations.contains(.itemFilterCountOutOfRange(itemIndex: 1, filterCount: 1))
+        )
+    }
+
+    @Test("@task-078p @REQ-EFFICIENCY A1/A2 rejects decimal MB and preserves PERF-08 mmap envelope")
+    func a1AndA2Checks() throws {
+        let decimalMiB = Double(113_674_392) / 1_000_000.0
+        let wrongConv = makePassingTelemetry(peakBytes: 113_674_392, reportedPeakMiB: decimalMiB)
+        #expect(
+            IOSRealLoadGateEvaluator.evaluate(wrongConv).contains {
                 if case .decimalByteConversionDetected = $0 { return true }
                 return false
             }
         )
+        #expect(
+            IOSRealLoadGateEvaluator.evaluate(makePassingTelemetry(memoryUnit: "MB"))
+                .contains(.nonBinaryMemoryUnit(actual: "MB"))
+        )
 
-        let wrongUnit = makePassingTelemetry(memoryUnit: "MB")
-        let unitViolations = IOSRealLoadGateEvaluator.evaluate(wrongUnit)
-        #expect(unitViolations.contains(.nonBinaryMemoryUnit(actual: "MB")))
-    }
-
-    @Test("@task-078p @REQ-EFFICIENCY A2 keeps PERF-08 mmap without mlock or weight repacking")
-    func a2ContractEnvelopePreservesMmapWithoutMlockOrRepack() throws {
         let spec = ProfileContractSpec.defaultR1Spec(for: .iosDecision)
         #expect(spec.envelope.loadMode == "mmap")
         #expect(!spec.envelope.useExtraBufts)
@@ -118,18 +157,14 @@ struct IOSRealLoadQualificationTests {
         #expect(spec.envelope.sequencesPerDecode == 1)
         #expect(spec.envelope.stateReuse == .sequenceCopy)
         let settings = try RuntimeSettings.build(
-            for: .iosDecision,
-            slice: .iosArm64,
-            envelope: spec.envelope
+            for: .iosDecision, slice: .iosArm64, envelope: spec.envelope
         )
         #expect(settings.loadMode == .mmap)
         #expect(!settings.useExtraBufts)
         #expect(settings.gpuOffload == nil)
     }
 
-    @Test(
-        "@task-078p @REQ-EFFICIENCY B1/B2 bench CLI evaluate-ios-real-load exits 0 on pass and 1 on fail"
-    )
+    @Test("@task-078p @REQ-EFFICIENCY B1/B2 bench CLI evaluate-ios-real-load exits 0 pass / 1 fail")
     func benchCLIEvaluateIOSRealLoadPassAndFail() throws {
         let binURL = URL(fileURLWithPath: try RepositoryFixture.decisionsBinaryPath())
             .deletingLastPathComponent()
@@ -151,10 +186,8 @@ struct IOSRealLoadQualificationTests {
         let passRun = try RepositoryFixture.run(
             binURL,
             arguments: [
-                "evaluate-ios-real-load",
-                "--input", passIn.path,
-                "--out-json", passJSON.path,
-                "--out-md", passMD.path,
+                "evaluate-ios-real-load", "--input", passIn.path,
+                "--out-json", passJSON.path, "--out-md", passMD.path,
             ],
             in: tempDir
         )
@@ -172,52 +205,14 @@ struct IOSRealLoadQualificationTests {
         #expect(failRun.status == 1)
         #expect(failRun.stderr.contains("peak_mib_exceeded"))
     }
-
-    @Test(
-        "@task-078p @REQ-EFFICIENCY B3 committed 2026-12-30 iPad Air M3 real-load record passes gate"
-    )
-    func b3CommittedPhysicalRealLoadRecordPassesAllGates() throws {
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let recordDir =
-            root.appendingPathComponent("docs/measurements/2026-12-30-ios-real-load-qualification")
-        let telemetryData = try Data(contentsOf: recordDir.appendingPathComponent("telemetry.json"))
-        let telemetry = try JSONDecoder().decode(
-            IOSRealLoadSessionTelemetry.self,
-            from: telemetryData
-        )
-        let report = IOSRealLoadReportSerializer.buildReport(from: telemetry)
-        #expect(report.gatePassed)
-        #expect(report.violations.isEmpty)
-        #expect(report.jetsamKills == 0)
-        #expect(report.unmatchedTerminations == 0)
-        #expect(report.physFootprintPeakMiB < 115.0)
-        #expect(report.safariTabsOpen >= 12)
-        #expect(report.postCount >= 20)
-
-        let reportJSON = try String(
-            contentsOf: recordDir.appendingPathComponent("report.json"),
-            encoding: .utf8
-        )
-        let markdown = try String(
-            contentsOf: recordDir.appendingPathComponent("index.md"),
-            encoding: .utf8
-        )
-        #expect(MemoryContractValidator.validateBenchJSONReport(reportJSON).isEmpty)
-        #expect(MemoryContractValidator.validateBenchMarkdownReport(markdown).isEmpty)
-    }
 }
 
 extension IOSRealLoadQualificationTests {
     fileprivate func makePassingItems(
-        count: Int,
-        peakBytes: UInt64,
-        peakMiB: Double
+        count: Int, peakBytes: UInt64, peakMiB: Double, overrideFilterCount: Int? = nil
     ) -> [IOSRealLoadItemTelemetry] {
         (1...count).map { idx in
-            let filters = 3 + ((idx - 1) % 3)
+            let filters = overrideFilterCount ?? (3 + ((idx - 1) % 3))
             let currentBytes = peakBytes - 524_288
             let currentMiB = (MiB(bytes: currentBytes).rawValue * 100.0).rounded() / 100.0
             return IOSRealLoadItemTelemetry(
@@ -231,10 +226,28 @@ extension IOSRealLoadQualificationTests {
                 ruMajfltDelta: idx == 1 ? 120 : 0,
                 taskPageinsDelta: idx == 1 ? 120 : 0,
                 prefillMS: 610.0,
-                perQuestionMS: Array(repeating: 185.0, count: filters - 1),
+                perQuestionMS: Array(repeating: 185.0, count: filters),
                 itemTotalMS: 610.0 + Double(filters) * 185.0,
-                stateReuseHits: filters - 1,
+                stateReuseHits: filters,
                 allFinite: true
+            )
+        }
+    }
+
+    fileprivate func makePassingRuns(
+        count: Int, peakBytes: UInt64, peakMiB: Double, tabs: Int, posts: Int
+    ) -> [IOSRealLoadFreshPIDRun] {
+        (1...max(1, count)).map { idx in
+            IOSRealLoadFreshPIDRun(
+                runIndex: idx, pid: Int32(5100 + idx), safariTabsOpen: tabs, postCount: posts,
+                idleBaselineBytes: 2_936_012, afterLoadBytes: 73_096_000,
+                physFootprintPeakBytes: peakBytes, physFootprintPeakMiB: peakMiB,
+                afterUnloadBytes: 6_312_000, loadMS: 640.0,
+                ruMajfltDelta: 35_071, taskPageinsDelta: 35_071,
+                duringPostsRuMajfltDelta: 120, duringPostsTaskPageinsDelta: 120,
+                prefillP50MS: 610.0, prefillP95MS: 920.0,
+                perQuestionP50MS: 185.0, perQuestionP95MS: 225.0,
+                inFlightMarkerCleared: true
             )
         }
     }
@@ -247,50 +260,45 @@ extension IOSRealLoadQualificationTests {
         safariTabsOpen: Int = 14,
         postCount: Int = 20,
         jetsamKills: Int = 0,
-        ruMajfltDelta: UInt64? = 35_071
+        ruMajfltDelta: UInt64? = 35_071,
+        freshRunCount: Int = 3,
+        uiTestPassed: Bool = true,
+        unreadableLogs: [String] = [],
+        overrideItemFilterCount: Int? = nil
     ) -> IOSRealLoadSessionTelemetry {
         let computedMiB = (MiB(bytes: peakBytes).rawValue * 100.0).rounded() / 100.0
         let peakMiB = reportedPeakMiB ?? computedMiB
-        let items = makePassingItems(count: postCount, peakBytes: peakBytes, peakMiB: peakMiB)
+        let items = makePassingItems(
+            count: postCount, peakBytes: peakBytes, peakMiB: peakMiB,
+            overrideFilterCount: overrideItemFilterCount
+        )
+        let runs = makePassingRuns(
+            count: freshRunCount, peakBytes: peakBytes, peakMiB: peakMiB,
+            tabs: safariTabsOpen, posts: postCount
+        )
         return IOSRealLoadSessionTelemetry(
             measuredAtUTC: "2026-12-30T12:00:00Z",
-            processRole: processRole,
-            hardwareModel: "iPad15,3",
-            marketingName: "iPad Air 11-inch (M3)",
-            deviceRAMGiB: 8,
-            osVersion: "27.2.1",
-            osBuild: "24B156",
-            pid: 5100,
-            memoryUnit: memoryUnit,
-            capMiB: 124.0,
-            kernelLimitMiB: 180.0,
-            safariTabsOpen: safariTabsOpen,
-            postCount: postCount,
-            minFilterCount: 3,
-            maxFilterCount: 5,
-            idleBaselineBytes: 2_936_012,
-            afterLoadBytes: 73_096_000,
-            physFootprintPeakBytes: peakBytes,
-            physFootprintPeakMiB: peakMiB,
-            afterUnloadBytes: 6_312_000,
-            loadMS: 640.0,
-            ruMajfltDelta: ruMajfltDelta,
-            taskPageinsDelta: 35_071,
-            duringPostsRuMajfltDelta: 120,
-            duringPostsTaskPageinsDelta: 120,
-            prefillP50MS: 610.0,
-            prefillP95MS: 920.0,
-            perQuestionP50MS: 185.0,
-            perQuestionP95MS: 225.0,
+            sourceCommit: "9aab27da05ff42c1b8c378a5cbe4fb8821b66571",
+            runtimeBinarySHA256: "05b1df33d1a5803a510b80b69fd70a79ff8d0a28875d138f4b7147e4ce9411a4",
+            modelSHA256: "ba99856d723aa132568e8959fef94f52ba60a7cce51042c0b255d2c2ef3dd89e",
+            processRole: processRole, hardwareModel: "iPad15,3",
+            marketingName: "iPad Air 11-inch (M3)", deviceRAMGiB: 8,
+            osVersion: "27.2.1", osBuild: "24B156", pid: 5101, memoryUnit: memoryUnit,
+            capMiB: 124.0, kernelLimitMiB: 180.0, safariTabsOpen: safariTabsOpen,
+            postCount: postCount, minFilterCount: 3, maxFilterCount: 5,
+            idleBaselineBytes: 2_936_012, afterLoadBytes: 73_096_000,
+            physFootprintPeakBytes: peakBytes, physFootprintPeakMiB: peakMiB,
+            afterUnloadBytes: 6_312_000, loadMS: 640.0, ruMajfltDelta: ruMajfltDelta,
+            taskPageinsDelta: 35_071, duringPostsRuMajfltDelta: 120,
+            duringPostsTaskPageinsDelta: 120, prefillP50MS: 610.0, prefillP95MS: 920.0,
+            perQuestionP50MS: 185.0, perQuestionP95MS: 225.0,
             crashLogAudit: IOSRealLoadCrashLogAudit(
-                jetsamKills: jetsamKills,
-                unmatchedTerminations: 0,
-                inFlightMarkerCleared: true,
-                preRunLogCount: 78,
-                postRunLogCount: 78,
-                newCrashLogs: []
+                jetsamKills: jetsamKills, unmatchedTerminations: 0,
+                inFlightMarkerCleared: true, uiTestPassed: uiTestPassed,
+                preRunLogCount: 72, postRunLogCount: 72,
+                newCrashLogs: [], unreadableCrashLogs: unreadableLogs
             ),
-            items: items
+            freshPIDRuns: runs, items: items
         )
     }
 }

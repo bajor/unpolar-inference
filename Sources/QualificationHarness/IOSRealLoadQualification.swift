@@ -36,20 +36,12 @@ public struct IOSRealLoadItemTelemetry: Codable, Equatable, Hashable, Sendable {
     }
 
     public init(
-        itemIndex: Int,
-        stateKey: String,
-        filterCount: Int,
-        physFootprintBytes: UInt64,
-        physFootprintMiB: Double,
-        physFootprintPeakBytes: UInt64,
-        physFootprintPeakMiB: Double,
-        ruMajfltDelta: UInt64,
-        taskPageinsDelta: UInt64,
-        prefillMS: Double,
-        perQuestionMS: [Double],
-        itemTotalMS: Double,
-        stateReuseHits: Int,
-        allFinite: Bool
+        itemIndex: Int, stateKey: String, filterCount: Int,
+        physFootprintBytes: UInt64, physFootprintMiB: Double,
+        physFootprintPeakBytes: UInt64, physFootprintPeakMiB: Double,
+        ruMajfltDelta: UInt64, taskPageinsDelta: UInt64,
+        prefillMS: Double, perQuestionMS: [Double], itemTotalMS: Double,
+        stateReuseHits: Int, allFinite: Bool
     ) {
         self.itemIndex = itemIndex
         self.stateKey = stateKey
@@ -68,45 +60,129 @@ public struct IOSRealLoadItemTelemetry: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Crash-log and in-flight marker audit paired with one `078p` real-load session.
+/// Summary of one fresh-PID completion in a 3-run `078p` real-load suite (`29.8` rule 3).
+public struct IOSRealLoadFreshPIDRun: Codable, Equatable, Hashable, Sendable {
+    public let runIndex: Int
+    public let pid: Int32
+    public let safariTabsOpen: Int
+    public let postCount: Int
+    public let idleBaselineBytes: UInt64
+    public let afterLoadBytes: UInt64
+    public let physFootprintPeakBytes: UInt64
+    public let physFootprintPeakMiB: Double
+    public let afterUnloadBytes: UInt64
+    public let loadMS: Double
+    public let ruMajfltDelta: UInt64?
+    public let taskPageinsDelta: UInt64?
+    public let duringPostsRuMajfltDelta: UInt64?
+    public let duringPostsTaskPageinsDelta: UInt64?
+    public let prefillP50MS: Double
+    public let prefillP95MS: Double
+    public let perQuestionP50MS: Double
+    public let perQuestionP95MS: Double
+    public let inFlightMarkerCleared: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case runIndex = "run_index"
+        case pid
+        case safariTabsOpen = "safari_tabs_open"
+        case postCount = "post_count"
+        case idleBaselineBytes = "idle_baseline_bytes"
+        case afterLoadBytes = "after_load_bytes"
+        case physFootprintPeakBytes = "phys_footprint_peak_bytes"
+        case physFootprintPeakMiB = "phys_footprint_peak_mib"
+        case afterUnloadBytes = "after_unload_bytes"
+        case loadMS = "load_ms"
+        case ruMajfltDelta = "ru_majflt_delta"
+        case taskPageinsDelta = "task_pageins_delta"
+        case duringPostsRuMajfltDelta = "during_posts_ru_majflt_delta"
+        case duringPostsTaskPageinsDelta = "during_posts_task_pageins_delta"
+        case prefillP50MS = "prefill_p50_ms"
+        case prefillP95MS = "prefill_p95_ms"
+        case perQuestionP50MS = "per_question_p50_ms"
+        case perQuestionP95MS = "per_question_p95_ms"
+        case inFlightMarkerCleared = "in_flight_marker_cleared"
+    }
+
+    public init(
+        runIndex: Int, pid: Int32, safariTabsOpen: Int, postCount: Int,
+        idleBaselineBytes: UInt64, afterLoadBytes: UInt64,
+        physFootprintPeakBytes: UInt64, physFootprintPeakMiB: Double,
+        afterUnloadBytes: UInt64, loadMS: Double,
+        ruMajfltDelta: UInt64?, taskPageinsDelta: UInt64?,
+        duringPostsRuMajfltDelta: UInt64?, duringPostsTaskPageinsDelta: UInt64?,
+        prefillP50MS: Double, prefillP95MS: Double,
+        perQuestionP50MS: Double, perQuestionP95MS: Double,
+        inFlightMarkerCleared: Bool
+    ) {
+        self.runIndex = runIndex
+        self.pid = pid
+        self.safariTabsOpen = safariTabsOpen
+        self.postCount = postCount
+        self.idleBaselineBytes = idleBaselineBytes
+        self.afterLoadBytes = afterLoadBytes
+        self.physFootprintPeakBytes = physFootprintPeakBytes
+        self.physFootprintPeakMiB = physFootprintPeakMiB
+        self.afterUnloadBytes = afterUnloadBytes
+        self.loadMS = loadMS
+        self.ruMajfltDelta = ruMajfltDelta
+        self.taskPageinsDelta = taskPageinsDelta
+        self.duringPostsRuMajfltDelta = duringPostsRuMajfltDelta
+        self.duringPostsTaskPageinsDelta = duringPostsTaskPageinsDelta
+        self.prefillP50MS = prefillP50MS
+        self.prefillP95MS = prefillP95MS
+        self.perQuestionP50MS = perQuestionP50MS
+        self.perQuestionP95MS = perQuestionP95MS
+        self.inFlightMarkerCleared = inFlightMarkerCleared
+    }
+}
+
+/// Crash-log, XCTest, and in-flight marker audit paired with one `078p` real-load suite.
 public struct IOSRealLoadCrashLogAudit: Codable, Equatable, Hashable, Sendable {
     public let jetsamKills: Int
     public let unmatchedTerminations: Int
     public let inFlightMarkerCleared: Bool
+    public let uiTestPassed: Bool
     public let preRunLogCount: Int
     public let postRunLogCount: Int
     public let newCrashLogs: [String]
+    public let unreadableCrashLogs: [String]
 
     enum CodingKeys: String, CodingKey {
         case jetsamKills = "jetsam_kills"
         case unmatchedTerminations = "unmatched_terminations"
         case inFlightMarkerCleared = "in_flight_marker_cleared"
+        case uiTestPassed = "ui_test_passed"
         case preRunLogCount = "pre_run_log_count"
         case postRunLogCount = "post_run_log_count"
         case newCrashLogs = "new_crash_logs"
+        case unreadableCrashLogs = "unreadable_crash_logs"
     }
 
     public init(
-        jetsamKills: Int,
-        unmatchedTerminations: Int,
-        inFlightMarkerCleared: Bool,
-        preRunLogCount: Int,
-        postRunLogCount: Int,
-        newCrashLogs: [String]
+        jetsamKills: Int, unmatchedTerminations: Int, inFlightMarkerCleared: Bool,
+        uiTestPassed: Bool = true, preRunLogCount: Int, postRunLogCount: Int,
+        newCrashLogs: [String], unreadableCrashLogs: [String] = []
     ) {
         self.jetsamKills = jetsamKills
         self.unmatchedTerminations = unmatchedTerminations
         self.inFlightMarkerCleared = inFlightMarkerCleared
+        self.uiTestPassed = uiTestPassed
         self.preRunLogCount = preRunLogCount
         self.postRunLogCount = postRunLogCount
         self.newCrashLogs = newCrashLogs
+        self.unreadableCrashLogs = unreadableCrashLogs
     }
 }
 
-/// Raw session telemetry input produced by the `078p` iOS real-load harness.
+/// Raw suite telemetry input produced by the `078p` iOS real-load harness.
 public struct IOSRealLoadSessionTelemetry: Codable, Equatable, Hashable, Sendable {
     public let schema: Int
     public let measuredAtUTC: String
+    public let sourceCommit: String
+    public let runtimeXCFrameworkTag: String
+    public let runtimeBinarySHA256: String
+    public let modelSHA256: String
     public let profile: String
     public let processRole: QualificationProcessRole
     public let deviceClass: String
@@ -138,11 +214,16 @@ public struct IOSRealLoadSessionTelemetry: Codable, Equatable, Hashable, Sendabl
     public let perQuestionP50MS: Double?
     public let perQuestionP95MS: Double?
     public let crashLogAudit: IOSRealLoadCrashLogAudit
+    public let freshPIDRuns: [IOSRealLoadFreshPIDRun]
     public let items: [IOSRealLoadItemTelemetry]
 
     enum CodingKeys: String, CodingKey {
         case schema
         case measuredAtUTC = "measured_at_utc"
+        case sourceCommit = "source_commit"
+        case runtimeXCFrameworkTag = "runtime_xcframework_tag"
+        case runtimeBinarySHA256 = "runtime_binary_sha256"
+        case modelSHA256 = "model_sha256"
         case profile
         case processRole = "process_role"
         case deviceClass = "device_class"
@@ -174,12 +255,17 @@ public struct IOSRealLoadSessionTelemetry: Codable, Equatable, Hashable, Sendabl
         case perQuestionP50MS = "per_question_p50_ms"
         case perQuestionP95MS = "per_question_p95_ms"
         case crashLogAudit = "crash_log_audit"
+        case freshPIDRuns = "fresh_pid_runs"
         case items
     }
 
     public init(
         schema: Int = 1,
         measuredAtUTC: String,
+        sourceCommit: String,
+        runtimeXCFrameworkTag: String = "llamacpp-b12110-54c34245c6b8",
+        runtimeBinarySHA256: String,
+        modelSHA256: String,
         profile: String = ModelProfileKind.iosDecision.rawValue,
         processRole: QualificationProcessRole = .safariWebExtensionHandler,
         deviceClass: String = "floor-mobile",
@@ -211,10 +297,15 @@ public struct IOSRealLoadSessionTelemetry: Codable, Equatable, Hashable, Sendabl
         perQuestionP50MS: Double?,
         perQuestionP95MS: Double?,
         crashLogAudit: IOSRealLoadCrashLogAudit,
+        freshPIDRuns: [IOSRealLoadFreshPIDRun],
         items: [IOSRealLoadItemTelemetry]
     ) {
         self.schema = schema
         self.measuredAtUTC = measuredAtUTC
+        self.sourceCommit = sourceCommit
+        self.runtimeXCFrameworkTag = runtimeXCFrameworkTag
+        self.runtimeBinarySHA256 = runtimeBinarySHA256
+        self.modelSHA256 = modelSHA256
         self.profile = profile
         self.processRole = processRole
         self.deviceClass = deviceClass
@@ -246,11 +337,12 @@ public struct IOSRealLoadSessionTelemetry: Codable, Equatable, Hashable, Sendabl
         self.perQuestionP50MS = perQuestionP50MS
         self.perQuestionP95MS = perQuestionP95MS
         self.crashLogAudit = crashLogAudit
+        self.freshPIDRuns = freshPIDRuns
         self.items = items
     }
 }
 
-/// Typed `078p` R1 iOS real-load gate violation (`078p-bdd` `B1`/`B2`/`A1`).
+/// Typed `078p` R1 iOS real-load gate violation (`078p-bdd` `B1`/`B2`/`B3`/`A1`).
 public enum IOSRealLoadGateViolation: Equatable, Hashable, Sendable, CustomStringConvertible {
     case invalidProfile(actual: String)
     case nonBinaryMemoryUnit(actual: String)
@@ -259,16 +351,23 @@ public enum IOSRealLoadGateViolation: Equatable, Hashable, Sendable, CustomStrin
         peakBytes: UInt64, expectedMiB: Double, reportedMiB: Double)
     case nonExtensionProcess(actual: QualificationProcessRole)
     case insufficientDeviceRAM(actualGiB: Int, minimumGiB: Int)
-    case insufficientSafariTabs(actual: Int, minimum: Int)
+    case invalidSafariTabCount(actual: Int, minTabs: Int, maxTabs: Int)
     case insufficientPosts(actual: Int, minimum: Int)
     case invalidFilterRange(minFilters: Int, maxFilters: Int)
+    case insufficientFreshPIDCompletions(actual: Int, required: Int)
+    case duplicateOrInvalidPID(runIndex: Int, pid: Int32)
     case jetsamKillsDetected(count: Int)
     case unmatchedTerminationsDetected(count: Int)
+    case unreadableCrashLogsDetected(count: Int)
     case inFlightMarkerNotCleared
-    case peakFootprintExceeded(peakMiB: Double, strictMaxMiB: Double)
+    case uiTestFailed
+    case peakFootprintExceeded(peakBytes: UInt64, strictMaxBytes: UInt64)
     case missingRequiredTelemetryField(field: String)
     case invalidLatencyMetric(field: String, value: Double)
     case itemCountMismatch(declared: Int, recorded: Int)
+    case invalidItemSequence(expectedIndex: Int, actualIndex: Int)
+    case itemFilterCountOutOfRange(itemIndex: Int, filterCount: Int)
+    case missingStressFilterCoverage
     case nonFiniteOutputDetected(itemIndex: Int)
     case missingSequenceCopyReuse(itemIndex: Int, expectedMinHits: Int, actualHits: Int)
 
@@ -290,22 +389,30 @@ public enum IOSRealLoadGateViolation: Equatable, Hashable, Sendable, CustomStrin
                 + "got '\(actual.rawValue)'"
         case .insufficientDeviceRAM(let actual, let minimum):
             return "B3: insufficient_device_ram: \(actual) GiB < required \(minimum) GiB floor"
-        case .insufficientSafariTabs(let actual, let minimum):
-            return "B2: insufficient_safari_tabs: \(actual) < minimum \(minimum) active tabs"
+        case .invalidSafariTabCount(let actual, let minT, let maxT):
+            return "B2: invalid_safari_tabs: \(actual) not in required \(minT)-\(maxT) active tabs"
         case .insufficientPosts(let actual, let minimum):
             return "B2: insufficient_posts: \(actual) < minimum \(minimum) sequential posts"
         case .invalidFilterRange(let minF, let maxF):
             return "B2: invalid_filter_range: expected 3-5 filters, got \(minF)-\(maxF)"
+        case .insufficientFreshPIDCompletions(let actual, let required):
+            return "B3: insufficient_fresh_pid_completions: got \(actual), required >= \(required)"
+        case .duplicateOrInvalidPID(let idx, let pid):
+            return "B3: duplicate_or_invalid_pid: run \(idx) recorded pid=\(pid)"
         case .jetsamKillsDetected(let count):
             return "B2: jetsam_kills_nonzero: recorded \(count) Jetsam kill(s) (limit 0)"
         case .unmatchedTerminationsDetected(let count):
             return "B3: unmatched_terminations_nonzero: recorded \(count) unmatched termination(s)"
+        case .unreadableCrashLogsDetected(let count):
+            return "B3: unreadable_crash_logs: \(count) candidate crash log(s) could not be read"
         case .inFlightMarkerNotCleared:
             return "B3: in_flight_marker_not_cleared: extension did not finish cleanly"
-        case .peakFootprintExceeded(let peak, let strictMax):
-            let peakStr = String(format: "%.2f", peak)
-            let maxStr = String(format: "%.2f", strictMax)
-            return "B2: peak_mib_exceeded: phys_footprint_peak_mib=\(peakStr) MiB "
+        case .uiTestFailed:
+            return "B3: ui_test_failed: XCTest harness returned non-zero status"
+        case .peakFootprintExceeded(let peakBytes, let strictMaxBytes):
+            let peakStr = String(format: "%.3f", MiB(bytes: peakBytes).rawValue)
+            let maxStr = String(format: "%.2f", MiB(bytes: strictMaxBytes).rawValue)
+            return "B2: peak_mib_exceeded: peak_bytes=\(peakBytes) (\(peakStr) MiB) "
                 + ">= strict limit \(maxStr) MiB"
         case .missingRequiredTelemetryField(let field):
             return "B1: missing_telemetry_field: required field '\(field)' is absent"
@@ -313,6 +420,13 @@ public enum IOSRealLoadGateViolation: Equatable, Hashable, Sendable, CustomStrin
             return "B1: invalid_latency_metric: \(field)=\(value) must be finite and >= 0"
         case .itemCountMismatch(let declared, let recorded):
             return "B2: item_count_mismatch: declared \(declared) posts, recorded \(recorded) items"
+        case .invalidItemSequence(let expected, let actual):
+            return "B2: invalid_item_sequence: expected item_index \(expected), got \(actual)"
+        case .itemFilterCountOutOfRange(let idx, let filters):
+            return "B2: item_filter_count_out_of_range: item \(idx) ran \(filters) filters"
+        case .missingStressFilterCoverage:
+            return "B2: missing_stress_filter_coverage: "
+                + "recorded items must cover both 3 and 4-5 filters"
         case .nonFiniteOutputDetected(let idx):
             return "B3: non_finite_output: item \(idx) produced non-finite probabilities"
         case .missingSequenceCopyReuse(let idx, let expected, let actual):
@@ -327,10 +441,14 @@ public enum IOSRealLoadGateEvaluator: Sendable {
     public static let productCapMiB: Double = 124.0
     public static let kernelJetsamLimitMiB: Double = 180.0
     public static let strictPeakLimitMiB: Double = 115.0
+    public static let strictPeakLimitBytes: UInt64 = 115 * MiB.bytesPerMiB
+    public static let requiredFreshPIDRuns = 3
     public static let minimumSequentialPosts = 20
     public static let minimumSafariTabs = 12
+    public static let maximumSafariTabs = 15
     public static let minimumProductionFilters = 3
     public static let minimumStressFilters = 4
+    public static let maximumStressFilters = 5
     public static let minimumDeviceRAMGiB = 8
     private static let peakRoundingToleranceMiB = 0.015
 
@@ -342,6 +460,7 @@ public enum IOSRealLoadGateEvaluator: Sendable {
         validateWorkloadParameters(telemetry, violations: &violations)
         validateMemoryAndCrashAudit(telemetry, violations: &violations)
         validateRequiredTelemetryFields(telemetry, violations: &violations)
+        validateFreshPIDRuns(telemetry, violations: &violations)
         validateItems(telemetry, violations: &violations)
         return violations
     }
@@ -359,9 +478,7 @@ public enum IOSRealLoadGateEvaluator: Sendable {
         if abs(telemetry.capMiB - productCapMiB) > 0.001 {
             violations.append(
                 .invalidCapOrLimit(
-                    field: "cap_mib",
-                    actual: telemetry.capMiB,
-                    expected: productCapMiB
+                    field: "cap_mib", actual: telemetry.capMiB, expected: productCapMiB
                 )
             )
         }
@@ -380,8 +497,7 @@ public enum IOSRealLoadGateEvaluator: Sendable {
         if telemetry.deviceRAMGiB < minimumDeviceRAMGiB {
             violations.append(
                 .insufficientDeviceRAM(
-                    actualGiB: telemetry.deviceRAMGiB,
-                    minimumGiB: minimumDeviceRAMGiB
+                    actualGiB: telemetry.deviceRAMGiB, minimumGiB: minimumDeviceRAMGiB
                 )
             )
         }
@@ -391,26 +507,27 @@ public enum IOSRealLoadGateEvaluator: Sendable {
         _ telemetry: IOSRealLoadSessionTelemetry,
         violations: inout [IOSRealLoadGateViolation]
     ) {
-        if telemetry.safariTabsOpen < minimumSafariTabs {
+        let validTabs =
+            telemetry.safariTabsOpen >= minimumSafariTabs
+            && telemetry.safariTabsOpen <= maximumSafariTabs
+        if !validTabs {
             violations.append(
-                .insufficientSafariTabs(
+                .invalidSafariTabCount(
                     actual: telemetry.safariTabsOpen,
-                    minimum: minimumSafariTabs
+                    minTabs: minimumSafariTabs,
+                    maxTabs: maximumSafariTabs
                 )
             )
         }
         if telemetry.postCount < minimumSequentialPosts {
             violations.append(
-                .insufficientPosts(
-                    actual: telemetry.postCount,
-                    minimum: minimumSequentialPosts
-                )
+                .insufficientPosts(actual: telemetry.postCount, minimum: minimumSequentialPosts)
             )
         }
         let invalidFilters =
-            telemetry.minFilterCount < minimumProductionFilters
+            telemetry.minFilterCount != minimumProductionFilters
             || telemetry.maxFilterCount < minimumStressFilters
-            || telemetry.minFilterCount > telemetry.maxFilterCount
+            || telemetry.maxFilterCount > maximumStressFilters
         if invalidFilters {
             violations.append(
                 .invalidFilterRange(
@@ -438,31 +555,41 @@ public enum IOSRealLoadGateEvaluator: Sendable {
                 )
             )
         }
-        let reportedPeak =
-            telemetry.physFootprintPeakMiB.isFinite ? telemetry.physFootprintPeakMiB : 0.0
-        let effectivePeak = max(computedMiB, reportedPeak)
-        if effectivePeak >= strictPeakLimitMiB {
+        if telemetry.physFootprintPeakBytes >= strictPeakLimitBytes {
             violations.append(
-                .peakFootprintExceeded(peakMiB: effectivePeak, strictMaxMiB: strictPeakLimitMiB)
+                .peakFootprintExceeded(
+                    peakBytes: telemetry.physFootprintPeakBytes,
+                    strictMaxBytes: strictPeakLimitBytes
+                )
             )
         }
-        if telemetry.crashLogAudit.jetsamKills != 0 {
-            violations.append(.jetsamKillsDetected(count: telemetry.crashLogAudit.jetsamKills))
+        let audit = telemetry.crashLogAudit
+        if !audit.uiTestPassed { violations.append(.uiTestFailed) }
+        if audit.jetsamKills != 0 {
+            violations.append(.jetsamKillsDetected(count: audit.jetsamKills))
         }
-        if telemetry.crashLogAudit.unmatchedTerminations != 0 {
-            violations.append(
-                .unmatchedTerminationsDetected(count: telemetry.crashLogAudit.unmatchedTerminations)
-            )
+        if audit.unmatchedTerminations != 0 {
+            violations.append(.unmatchedTerminationsDetected(count: audit.unmatchedTerminations))
         }
-        if !telemetry.crashLogAudit.inFlightMarkerCleared {
-            violations.append(.inFlightMarkerNotCleared)
+        if !audit.unreadableCrashLogs.isEmpty {
+            violations.append(.unreadableCrashLogsDetected(count: audit.unreadableCrashLogs.count))
         }
+        if !audit.inFlightMarkerCleared { violations.append(.inFlightMarkerNotCleared) }
     }
 
     private static func validateRequiredTelemetryFields(
         _ telemetry: IOSRealLoadSessionTelemetry,
         violations: inout [IOSRealLoadGateViolation]
     ) {
+        if telemetry.sourceCommit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            violations.append(.missingRequiredTelemetryField(field: "source_commit"))
+        }
+        if telemetry.runtimeBinarySHA256.count != 64 {
+            violations.append(.missingRequiredTelemetryField(field: "runtime_binary_sha256"))
+        }
+        if telemetry.modelSHA256.count != 64 {
+            violations.append(.missingRequiredTelemetryField(field: "model_sha256"))
+        }
         if telemetry.ruMajfltDelta == nil {
             violations.append(.missingRequiredTelemetryField(field: "ru_majflt_delta"))
         }
@@ -485,8 +612,59 @@ public enum IOSRealLoadGateEvaluator: Sendable {
             }
         }
     }
+}
 
-    private static func validateItems(
+extension IOSRealLoadGateEvaluator {
+    fileprivate static func validateFreshPIDRuns(
+        _ telemetry: IOSRealLoadSessionTelemetry,
+        violations: inout [IOSRealLoadGateViolation]
+    ) {
+        if telemetry.freshPIDRuns.count < requiredFreshPIDRuns {
+            violations.append(
+                .insufficientFreshPIDCompletions(
+                    actual: telemetry.freshPIDRuns.count,
+                    required: requiredFreshPIDRuns
+                )
+            )
+        }
+        var seenPIDs: Set<Int32> = []
+        for run in telemetry.freshPIDRuns {
+            if run.pid <= 0 || !seenPIDs.insert(run.pid).inserted {
+                violations.append(.duplicateOrInvalidPID(runIndex: run.runIndex, pid: run.pid))
+            }
+            if run.physFootprintPeakBytes >= strictPeakLimitBytes {
+                violations.append(
+                    .peakFootprintExceeded(
+                        peakBytes: run.physFootprintPeakBytes,
+                        strictMaxBytes: strictPeakLimitBytes
+                    )
+                )
+            }
+            if run.postCount < minimumSequentialPosts {
+                violations.append(
+                    .insufficientPosts(actual: run.postCount, minimum: minimumSequentialPosts)
+                )
+            }
+            if !(minimumSafariTabs...maximumSafariTabs).contains(run.safariTabsOpen) {
+                violations.append(
+                    .invalidSafariTabCount(
+                        actual: run.safariTabsOpen,
+                        minTabs: minimumSafariTabs,
+                        maxTabs: maximumSafariTabs
+                    )
+                )
+            }
+            if !run.inFlightMarkerCleared { violations.append(.inFlightMarkerNotCleared) }
+            if run.ruMajfltDelta == nil {
+                violations.append(.missingRequiredTelemetryField(field: "ru_majflt_delta"))
+            }
+            if run.taskPageinsDelta == nil {
+                violations.append(.missingRequiredTelemetryField(field: "task_pageins_delta"))
+            }
+        }
+    }
+
+    fileprivate static func validateItems(
         _ telemetry: IOSRealLoadSessionTelemetry,
         violations: inout [IOSRealLoadGateViolation]
     ) {
@@ -495,7 +673,29 @@ public enum IOSRealLoadGateEvaluator: Sendable {
                 .itemCountMismatch(declared: telemetry.postCount, recorded: telemetry.items.count)
             )
         }
-        for item in telemetry.items {
+        var sawProduction = false
+        var sawStress = false
+        for (offset, item) in telemetry.items.enumerated() {
+            let expectedIdx = offset + 1
+            if item.itemIndex != expectedIdx {
+                violations.append(
+                    .invalidItemSequence(expectedIndex: expectedIdx, actualIndex: item.itemIndex)
+                )
+            }
+            let inRange =
+                item.filterCount >= minimumProductionFilters
+                && item.filterCount <= maximumStressFilters
+                && item.filterCount >= telemetry.minFilterCount
+                && item.filterCount <= telemetry.maxFilterCount
+            if !inRange {
+                violations.append(
+                    .itemFilterCountOutOfRange(
+                        itemIndex: item.itemIndex, filterCount: item.filterCount
+                    )
+                )
+            }
+            if item.filterCount == minimumProductionFilters { sawProduction = true }
+            if item.filterCount >= minimumStressFilters { sawStress = true }
             if !item.allFinite {
                 violations.append(.nonFiniteOutputDetected(itemIndex: item.itemIndex))
             }
@@ -509,6 +709,9 @@ public enum IOSRealLoadGateEvaluator: Sendable {
                     )
                 )
             }
+        }
+        if !telemetry.items.isEmpty && (!sawProduction || !sawStress) {
+            violations.append(.missingStressFilterCoverage)
         }
     }
 }
