@@ -549,6 +549,27 @@ class ReleasePipelineTests(unittest.TestCase):
             self.assertNotEqual(dc_code, 0)
             self.assertIn("decisions check", dc_out)
 
+            # Spoofed full_package_build_pass command (substring inside echo, not exact && step) blocks release.
+            commit_file(repo, mod_rel, (repo / mod_rel).read_text(encoding="utf-8") + "\n", msg="Spoof cmd")
+            seed_floor_evidence(repo, include_decisions_check=True)
+            metal_file = sorted((repo / "docs/measurements/history").glob("*macos-metal*.json"))[-1]
+            metal_doc = json.loads(metal_file.read_text(encoding="utf-8"))
+            for row in metal_doc["values"]:
+                if row.get("metric") == "full_package_build_pass":
+                    row["command"] = (
+                        'echo "swift build --disable-keychain -Xswiftc -warnings-as-errors" && '
+                        'decisions check --profile macos-decision --contract-dir contract'
+                    )
+            commit_file(
+                repo,
+                metal_file.relative_to(repo).as_posix(),
+                json.dumps(metal_doc, indent=2) + "\n",
+                msg="Spoof build command",
+            )
+            spoof_code, spoof_out = run_release_publish(repo, head="HEAD")
+            self.assertNotEqual(spoof_code, 0)
+            self.assertIn("full_package_build_pass", spoof_out)
+
             # Missing required --perf11-artifact blocks release even with valid committed evidence.
             commit_file(repo, mod_rel, (repo / mod_rel).read_text(encoding="utf-8") + "\n", msg="With check")
             seed_floor_evidence(repo, include_decisions_check=True)
