@@ -1,4 +1,4 @@
-"""CI scope planning, protected-path gate (POL-01, SKL-02), and contract tagging (MODEL-08)."""
+"""CI scope planning and protected-path gate (POL-01, SKL-02)."""
 
 from __future__ import annotations
 
@@ -47,7 +47,6 @@ ROOT_CONFIG_PATTERNS = (
 )
 ACTIONLINT_TRIGGER_PATTERNS = (".github/workflows/**", ".github/actionlint.yaml")
 
-MAJOR_VERSION_RE = re.compile(r"^[1-9][0-9]*$")
 CI_TAGGER_NAME = "unpolar-ci"
 CI_TAGGER_EMAIL = "ci@unpolar.invalid"
 
@@ -322,14 +321,6 @@ def _read_git_file(root: Path, ref: str, rel_path: str) -> str | None:
     return proc.stdout.decode("utf-8", errors="replace").strip()
 
 
-def _parse_major_version(raw: str, label: str) -> int:
-    if not MAJOR_VERSION_RE.match(raw):
-        raise ValueError(
-            f"MODEL-08: invalid contract/VERSION '{raw}' at {label} (expected positive integer)"
-        )
-    return int(raw)
-
-
 def _is_shallow_repo(root: Path) -> bool:
     return (
         run_git(root, ["rev-parse", "--is-shallow-repository"], check=False)
@@ -337,130 +328,3 @@ def _is_shallow_repo(root: Path) -> bool:
         .strip()
         == "true"
     )
-
-
-def _resolve_base_commit(root: Path, base: str, head_sha: str) -> tuple[str | None, str | None]:
-    """Resolve base commit, deepening shallow clones and rejecting unresolvable shallow history."""
-    if run_git(root, ["rev-parse", "--verify", base], check=False).returncode == 0:
-        return base, None
-
-    if _is_shallow_repo(root):
-        run_git(root, ["fetch", "--deepen=2", "--tags", "origin"], check=False)
-        if run_git(root, ["rev-parse", "--verify", base], check=False).returncode == 0:
-            return base, None
-
-    parents = (
-        run_git(root, ["rev-list", "--parents", "-n", "1", head_sha])
-        .stdout.decode("utf-8", "replace")
-        .strip()
-        .split()
-    )
-    if len(parents) == 1 and not _is_shallow_repo(root):
-        return None, None
-    return None, f"MODEL-08: cannot resolve base '{base}' (shallow or missing parent history)"
-
-
-def _highest_major_tag(root: Path) -> int:
-    tags_raw = run_git(root, ["tag", "-l", "v*.0.0"], check=False).stdout.decode("utf-8", "replace")
-    highest = 0
-    for tag in tags_raw.splitlines():
-        match = re.match(r"^v([1-9][0-9]*)\.0\.0$", tag.strip())
-        if match:
-            highest = max(highest, int(match.group(1)))
-    return highest
-
-
-def _git_identity_args(root: Path) -> list[str]:
-    args: list[str] = []
-    if run_git(root, ["config", "user.name"], check=False).returncode != 0:
-        args.extend(["-c", f"user.name={CI_TAGGER_NAME}"])
-    if run_git(root, ["config", "user.email"], check=False).returncode != 0:
-        args.extend(["-c", f"user.email={CI_TAGGER_EMAIL}"])
-    return args
-
-
-def run_tag_contract_version(
-    root: Path,
-    base: str = "HEAD~1",
-    head: str = "HEAD",
-    push: bool = False,
-    dry_run: bool = False,
-) -> tuple[int, str]:
-    """Tag vMAJOR.0.0 when a merge to main raises contract/VERSION; tag nothing otherwise."""
-    head_sha = run_git(root, ["rev-parse", head]).stdout.decode("utf-8").strip()
-    head_raw = _read_git_file(root, head_sha, "contract/VERSION")
-    if head_raw is None:
-        return 0, "MODEL-08: no contract/VERSION present; tagging nothing."
-
-    try:
-        head_ver = _parse_major_version(head_raw, head_sha)
-    except ValueError as exc:
-        return 1, str(exc)
-
-    if push:
-        tag_fetch = run_git(root, ["fetch", "--tags", "origin"], check=False)
-        if tag_fetch.returncode != 0:
-            detail = tag_fetch.stderr.decode("utf-8", "replace").strip()
-            return 1, f"MODEL-08: failed to fetch remote tags from origin: {detail}"
-
-    resolved_base, base_err = _resolve_base_commit(root, base, head_sha)
-    if base_err is not None:
-        return 1, base_err
-
-    base_ver: int | None = None
-    base_raw = _read_git_file(root, resolved_base, "contract/VERSION") if resolved_base else None
-    if base_raw is not None:
-        try:
-            base_ver = _parse_major_version(base_raw, resolved_base or base)
-        except ValueError as exc:
-            return 1, str(exc)
-        if head_ver < base_ver:
-            return 1, f"MODEL-08: contract/VERSION decreased ({base_ver} -> {head_ver})"
-
-    highest_tag = _highest_major_tag(root)
-    if head_ver < highest_tag:
-        return 1, f"MODEL-08: contract/VERSION ({head_ver}) is below highest release tag v{highest_tag}.0.0"
-
-    tag_name = f"v{head_ver}.0.0"
-    existing = run_git(root, ["rev-parse", "--verify", f"refs/tags/{tag_name}"], check=False)
-    if existing.returncode == 0:
-        existing_commit = (
-            run_git(root, ["rev-list", "-n", "1", tag_name]).stdout.decode("utf-8").strip()
-        )
-        if existing_commit == head_sha:
-            return 0, f"MODEL-08: tag {tag_name} already points to {head_sha}."
-        is_ancestor = (
-            run_git(root, ["merge-base", "--is-ancestor", existing_commit, head_sha], check=False).returncode
-            == 0
-        )
-        if not is_ancestor and _is_shallow_repo(root):
-            unshallow = run_git(root, ["fetch", "--unshallow", "origin"], check=False)
-            if unshallow.returncode != 0:
-                detail = unshallow.stderr.decode("utf-8", "replace").strip()
-                return 1, f"MODEL-08: failed to unshallow history to verify {tag_name}: {detail}"
-            is_ancestor = (
-                run_git(root, ["merge-base", "--is-ancestor", existing_commit, head_sha], check=False).returncode
-                == 0
-            )
-        if base_ver == head_ver and is_ancestor:
-            return 0, f"MODEL-08: contract/VERSION unchanged ({head_ver}, already tagged {tag_name}); tagging nothing."
-        return 1, f"MODEL-08: tag {tag_name} already exists on {existing_commit}; never move tags."
-
-    if dry_run:
-        return 0, f"MODEL-08: dry-run would tag {tag_name} on {head_sha}"
-
-    run_git(
-        root,
-        [
-            *_git_identity_args(root),
-            "tag",
-            "-a",
-            tag_name,
-            "-m",
-            f"DecisionKit contract version {head_ver}",
-            head_sha,
-        ],
-    )
-    if push:
-        run_git(root, ["push", "origin", f"refs/tags/{tag_name}"])
-    return 0, f"MODEL-08: tagged {tag_name} on {head_sha}"

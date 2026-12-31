@@ -170,14 +170,14 @@ struct InferenceRepositoryBehaviorTests {
     }
 }
 
-@Suite("066c Contract version tagging behavior", .tags(.task066c))
+@Suite("066c Contract version tagging behavior", .tags(.task066c), .serialized)
 struct ContractTaggingBehaviorTests {
     @Test("@task-066c B5 raising contract/VERSION on main tags MAJOR")
     func contractVersionRaiseTagsMajor() throws {
         try RepositoryFixture.withDisposableRepo { repo in
             let curVer = ProfileContractSpec.currentR1ContractVersion
             let nextVer = curVer + 1
-            let tagArgs = ["tag-contract-version", "--base", "HEAD~1", "--head", "HEAD"]
+            let releaseArgs = ["release-publish", "--head", "HEAD"]
             try seedInitialContractTag(in: repo, version: curVer)
 
             try RepositoryFixture.commitFile(
@@ -186,11 +186,41 @@ struct ContractTaggingBehaviorTests {
                 message: "Raise contract to v\(nextVer)",
                 in: repo
             )
-            let secondTag = try RepositoryFixture.runInference(tagArgs, in: repo)
+            try RepositoryFixture.seedFloorDeviceEvidence(in: repo)
+            let secondTag = try RepositoryFixture.runInference(releaseArgs, in: repo)
             #expect(secondTag.status == 0, "\(secondTag.combinedOutput)")
             #expect(
                 try RepositoryFixture.gitTags(in: repo)
                     == ["v\(curVer).0.0", "v\(nextVer).0.0"]
+            )
+        }
+    }
+
+    @Test("@task-066c B5 shipped path change keeping contract/VERSION tags MINOR (078b)")
+    func shippedPathMergeKeepingContractTagsMinor() throws {
+        try RepositoryFixture.withDisposableRepo { repo in
+            let curVer = ProfileContractSpec.currentR1ContractVersion
+            try seedInitialContractTag(in: repo, version: curVer)
+
+            let modURL = repo.appendingPathComponent(
+                "Sources/DecisionContract/DecisionContractModule.swift"
+            )
+            let existing = try String(contentsOf: modURL, encoding: .utf8)
+            try RepositoryFixture.commitFile(
+                "Sources/DecisionContract/DecisionContractModule.swift",
+                content: existing + "\n",
+                message: "Shipped source change keeping contract/VERSION",
+                in: repo
+            )
+            try RepositoryFixture.seedFloorDeviceEvidence(in: repo)
+            let minorTag = try RepositoryFixture.runInference(
+                ["release-publish", "--head", "HEAD"],
+                in: repo
+            )
+            #expect(minorTag.status == 0, "\(minorTag.combinedOutput)")
+            #expect(
+                try RepositoryFixture.gitTags(in: repo)
+                    == ["v\(curVer).0.0", "v\(curVer).1.0"]
             )
         }
     }
@@ -206,17 +236,18 @@ struct ContractTaggingBehaviorTests {
                 in: repo
             )
         }
-        let firstTag = try RepositoryFixture.runInference(
-            ["tag-contract-version", "--base", "HEAD~1", "--head", "HEAD"],
+        let seedTag = try RepositoryFixture.run(
+            "/usr/bin/git",
+            arguments: ["tag", "-a", "v\(version).0.0", "-m", "Seed v\(version).0.0", "HEAD"],
             in: repo
         )
-        try #require(firstTag.status == 0, "\(firstTag.combinedOutput)")
+        try #require(seedTag.status == 0, "\(seedTag.combinedOutput)")
     }
 
-    @Test("@task-066c B5 tagging workflow job depends only on local inference jobs")
+    @Test("@task-066c B5 release workflow job depends only on local inference jobs")
     func pipelineTaggingStepHasNoAppReleaseDependency() throws {
         let jobs = try RepositoryFixture.parseWorkflowJobBlocks()
-        let tagLines = try tagJobLines(in: jobs)
+        let tagLines = try releaseJobLines(in: jobs)
         let needsLine = try #require(
             tagLines.first { $0.hasPrefix("needs: [") && $0.hasSuffix("]") }
         )
@@ -229,15 +260,15 @@ struct ContractTaggingBehaviorTests {
         #expect(Set(tagNeeds).isSubset(of: Set(jobs.keys)))
     }
 
-    @Test("@task-066c B5 tagging workflow job grants contents write permission")
+    @Test("@task-066c B5 release workflow job grants contents write permission")
     func taggingJobGrantsContentsWritePermission() throws {
-        let tagLines = try tagJobLines()
+        let tagLines = try releaseJobLines()
         #expect(tagLines.contains("contents: write"))
     }
 
-    @Test("@task-066c B5 tagging job workflow condition matches non-cancelled main push")
+    @Test("@task-066c B5 release workflow job condition matches non-cancelled main push")
     func taggingJobConditionMatchesMainPushGuard() throws {
-        let tagLines = try tagJobLines()
+        let tagLines = try releaseJobLines()
         let conditionLine = try #require(tagLines.first { $0.hasPrefix("if:") })
         let expectedCondition =
             "if: ${{ !cancelled() && needs.ci-gate.result == 'success' "
@@ -245,9 +276,9 @@ struct ContractTaggingBehaviorTests {
         #expect(conditionLine == expectedCondition)
     }
 
-    private func tagJobLines(in jobs: [String: [String]]? = nil) throws -> [String] {
+    private func releaseJobLines(in jobs: [String: [String]]? = nil) throws -> [String] {
         let resolvedJobs = try jobs ?? RepositoryFixture.parseWorkflowJobBlocks()
-        let lines = try #require(resolvedJobs["tag-contract-version"])
+        let lines = try #require(resolvedJobs["release"])
         return lines.map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
@@ -256,7 +287,7 @@ struct ContractTaggingBehaviorTests {
         try RepositoryFixture.withDisposableRepo { repo in
             let curVer = ProfileContractSpec.currentR1ContractVersion
             let nextVer = curVer + 1
-            let tagArgs = ["tag-contract-version", "--base", "HEAD~1", "--head", "HEAD"]
+            let releaseArgs = ["release-publish", "--head", "HEAD"]
             try seedInitialContractTag(in: repo, version: curVer)
 
             try RepositoryFixture.commitFile(
@@ -273,8 +304,9 @@ struct ContractTaggingBehaviorTests {
                 message: "Follow-up docs commit in same PR",
                 in: repo
             )
+            try RepositoryFixture.seedFloorDeviceEvidence(in: repo)
 
-            let tagRun = try RepositoryFixture.runInference(tagArgs, in: repo)
+            let tagRun = try RepositoryFixture.runInference(releaseArgs, in: repo)
             #expect(tagRun.status == 0, "\(tagRun.combinedOutput)")
             #expect(
                 try RepositoryFixture.gitTags(in: repo)
@@ -287,7 +319,7 @@ struct ContractTaggingBehaviorTests {
     func docsOnlyMergeTagsNothing() throws {
         try RepositoryFixture.withDisposableRepo { repo in
             let curVer = ProfileContractSpec.currentR1ContractVersion
-            let tagArgs = ["tag-contract-version", "--base", "HEAD~1", "--head", "HEAD"]
+            let releaseArgs = ["release-publish", "--head", "HEAD"]
             try seedInitialContractTag(in: repo, version: curVer)
 
             let readmeURL = repo.appendingPathComponent("README.md")
@@ -299,7 +331,7 @@ struct ContractTaggingBehaviorTests {
                 in: repo
             )
 
-            let tagRun = try RepositoryFixture.runInference(tagArgs, in: repo)
+            let tagRun = try RepositoryFixture.runInference(releaseArgs, in: repo)
             #expect(tagRun.status == 0, "\(tagRun.combinedOutput)")
             #expect(tagRun.combinedOutput.contains("tagging nothing"))
             #expect(try RepositoryFixture.gitTags(in: repo) == ["v\(curVer).0.0"])
@@ -310,7 +342,7 @@ struct ContractTaggingBehaviorTests {
     func shallowCloneDocsOnlyMergeTagsNothing() throws {
         try RepositoryFixture.withDisposableRepo { originRepo in
             let curVer = ProfileContractSpec.currentR1ContractVersion
-            let tagArgs = ["tag-contract-version", "--base", "HEAD~1", "--head", "HEAD"]
+            let releaseArgs = ["release-publish", "--head", "HEAD"]
             try seedInitialContractTag(in: originRepo, version: curVer)
 
             for step in 1...4 {
@@ -341,7 +373,7 @@ struct ContractTaggingBehaviorTests {
             )
             try #require(fetchTags.status == 0, "\(fetchTags.combinedOutput)")
 
-            let tagRun = try RepositoryFixture.runInference(tagArgs, in: shallowDir)
+            let tagRun = try RepositoryFixture.runInference(releaseArgs, in: shallowDir)
             #expect(tagRun.status == 0, "\(tagRun.combinedOutput)")
             #expect(tagRun.combinedOutput.contains("tagging nothing"))
         }

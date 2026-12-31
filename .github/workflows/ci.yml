@@ -200,11 +200,19 @@ jobs:
               perf/*|bump/*) target_ref="refs/heads/$PR_HEAD_REF" ;;
             esac
             printf '%s %s %s %s\n' "$target_ref" "$PR_HEAD_SHA" "$target_ref" "$PR_BASE_SHA" \
-              | python3 tools/inference check-pre-push-perf
+              | python3 tools/inference check-pre-push-perf --head "$PR_HEAD_SHA" --evidence-out build/perf11/perf11-evidence.json
           else
             printf '%s %s %s %s\n' "$PUSH_REF" "$HEAD_SHA" "$PUSH_REF" "${BEFORE_SHA:-0000000000000000000000000000000000000000}" \
-              | python3 tools/inference check-pre-push-perf
+              | python3 tools/inference check-pre-push-perf --head "$HEAD_SHA" --evidence-out build/perf11/perf11-evidence.json
           fi
+      - name: Verify REL-02 release-tag and binary-target invariants
+        run: python3 tools/inference check-rel02 --check-remote-tags
+      - name: Upload PERF-11 floor-device evidence artifact
+        if: ${{ hashFiles('build/perf11/perf11-evidence.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf11-evidence-${{ github.sha }}
+          path: build/perf11/perf11-evidence.json
 
   ci-gate:
     name: "ci-gate"
@@ -276,8 +284,8 @@ jobs:
           print("ci-gate passed.")
           PY
 
-  tag-contract-version:
-    name: "tag contract version on main (MODEL-08)"
+  release:
+    name: "publish DecisionKit release from green main (REL-02)"
     needs: [ci-gate]
     if: ${{ !cancelled() && needs.ci-gate.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
@@ -288,5 +296,33 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Tag contract/VERSION MAJOR release if raised
-        run: python3 tools/inference tag-contract-version --base HEAD~1 --head HEAD --push
+      - name: Download PERF-11 floor-device evidence artifact if present
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: perf11-evidence-${{ github.sha }}
+          path: build/perf11
+      - name: Enforce REL-02 and publish immutable DecisionKit release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          artifact_args=()
+          if [ -f build/perf11/perf11-evidence.json ]; then
+            artifact_args=(--perf11-artifact build/perf11/perf11-evidence.json)
+          fi
+          python3 tools/inference release-publish \
+            --head HEAD \
+            --push \
+            --publish-github-release \
+            --verify-remote-assets \
+            --evidence-ref "$CI_RUN_URL" \
+            --out build/release/release.json \
+            "${artifact_args[@]}"
+      - name: Upload release.json workflow artifact
+        if: ${{ hashFiles('build/release/release.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: decisionkit-release-${{ github.sha }}
+          path: build/release/release.json

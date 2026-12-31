@@ -12,10 +12,10 @@ _SHOULD_OFFLOAD := $(if $(and $(_IS_DARWIN),$(strip $(UNPOLAR_LINUX_HOST)),$(if 
 
 export UNPOLAR_OFFLOAD_CMD = $(value CMD)
 
-.PHONY: help install-hooks skills-sync check-skills gen-arch-diagram check-arch-diagram check-perf-reports check-metrics-history check-device-perf perf-charts check-perf-charts check-contract-version check-runtime-build check-tokenizer-parity check-tokenizer-parity-3way check-fast-portable-local check-fast-portable check-fast-staged check-hygiene check-format-swift check-lint-swift check-fast check-swift check test mac-preflight offload-check-host offload-fast offload-rust offload-cmd
+.PHONY: help install-hooks skills-sync check-skills gen-arch-diagram check-arch-diagram check-perf-reports check-metrics-history check-device-perf check-rel02 perf-charts check-perf-charts check-contract-version check-runtime-build check-tokenizer-parity check-tokenizer-parity-3way check-fast-portable-local check-fast-portable check-fast-staged check-hygiene check-format-swift check-lint-swift check-fast check-swift check test mac-preflight offload-check-host offload-fast offload-rust offload-cmd
 
 help:
-	@echo "Targets: install-hooks, skills-sync REF=<commit>, check-skills, gen-arch-diagram, check-arch-diagram, check-perf-reports, check-metrics-history, check-device-perf, perf-charts, check-perf-charts, check-contract-version, check-tokenizer-parity, check-fast, check-fast-portable, check-swift, check, test, offload-check-host, offload-fast, offload-rust, offload-cmd"
+	@echo "Targets: install-hooks, skills-sync REF=<commit>, check-skills, gen-arch-diagram, check-arch-diagram, check-perf-reports, check-metrics-history, check-device-perf, check-rel02, perf-charts, check-perf-charts, check-contract-version, check-tokenizer-parity, check-fast, check-fast-portable, check-swift, check, test, offload-check-host, offload-fast, offload-rust, offload-cmd"
 
 install-hooks:
 	@sh tools/install-hooks.sh
@@ -75,6 +75,10 @@ check-metrics-history:
 # Kept out of host-safe local feature-PR `make check` by design (ADR-0064, ADR-0092).
 check-device-perf:
 	@$(PYTHON) tools/inference check-device-perf --head "$(PERF_HEAD)"
+
+# REL-02 release-tag and binary-target integrity gate (078b, ADR-0052).
+check-rel02:
+	@$(PYTHON) tools/inference check-rel02 --head "$(PERF_HEAD)"
 
 # Deterministic HIST-02 performance charts rendered from docs/measurements/history/ (078a, ADR-0052).
 perf-charts check-perf-charts:

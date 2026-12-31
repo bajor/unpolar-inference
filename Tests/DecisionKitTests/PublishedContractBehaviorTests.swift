@@ -306,32 +306,34 @@ struct PublishedContractBehaviorTests {
         }
     }
 
-    @Test("@task-066a B3 VERSION raise on main tags MAJOR; merge without raise tags nothing")
-    func versionRaiseTagsMajorAndNoRaiseTagsNothing() throws {
+    @Test("@task-066a B3 release step tags MAJOR on raise, MINOR on shipped edit, none on docs")
+    func versionRaiseTagsMajorShippedTagsMinorAndDocsTagsNothing() throws {
         try RepositoryFixture.withDisposableRepo { repo in
             let curVer = ProfileContractSpec.currentR1ContractVersion
             let nextVer = curVer + 1
-            let initialTagName = "v\(curVer).0.0"
-            let nextTagName = "v\(nextVer).0.0"
-            let tagArgs = ["tag-contract-version", "--base", "HEAD~1", "--head", "HEAD"]
-            let initialTag = try RepositoryFixture.runInference(tagArgs, in: repo)
-            try #require(initialTag.status == 0, "\(initialTag.combinedOutput)")
-            #expect(try RepositoryFixture.gitTags(in: repo) == [initialTagName])
+            let releaseArgs = ["release-publish", "--head", "HEAD"]
 
-            let readme = try String(
-                contentsOf: repo.appendingPathComponent("README.md"),
-                encoding: .utf8
-            )
+            try RepositoryFixture.seedInitialReleaseTag(version: curVer, in: repo)
+            #expect(try RepositoryFixture.gitTags(in: repo) == ["v\(curVer).0.0"])
+
             try RepositoryFixture.commitFile(
                 "README.md",
-                content: readme + "\nUnrelated note.\n",
-                message: "Non-contract merge on main",
+                content: "# Unrelated note.\n",
+                message: "Docs-only merge on main",
                 in: repo
             )
-            let noRaise = try RepositoryFixture.runInference(tagArgs, in: repo)
-            #expect(noRaise.status == 0, "\(noRaise.combinedOutput)")
-            #expect(noRaise.combinedOutput.contains("tagging nothing"))
-            #expect(try RepositoryFixture.gitTags(in: repo) == [initialTagName])
+            let docsOnly = try RepositoryFixture.runInference(releaseArgs, in: repo)
+            #expect(docsOnly.status == 0, "\(docsOnly.combinedOutput)")
+            #expect(docsOnly.combinedOutput.contains("tagging nothing"))
+            #expect(try RepositoryFixture.gitTags(in: repo) == ["v\(curVer).0.0"])
+
+            try RepositoryFixture.commitShippedSourceEdit(in: repo)
+            try RepositoryFixture.seedFloorDeviceEvidence(in: repo)
+            let minorRelease = try RepositoryFixture.runInference(releaseArgs, in: repo)
+            #expect(minorRelease.status == 0, "\(minorRelease.combinedOutput)")
+            #expect(
+                try RepositoryFixture.gitTags(in: repo) == ["v\(curVer).0.0", "v\(curVer).1.0"]
+            )
 
             try RepositoryFixture.commitFile(
                 "contract/VERSION",
@@ -339,9 +341,13 @@ struct PublishedContractBehaviorTests {
                 message: "Raise contract/VERSION to \(nextVer)",
                 in: repo
             )
-            let raised = try RepositoryFixture.runInference(tagArgs, in: repo)
+            try RepositoryFixture.seedFloorDeviceEvidence(in: repo)
+            let raised = try RepositoryFixture.runInference(releaseArgs, in: repo)
             #expect(raised.status == 0, "\(raised.combinedOutput)")
-            #expect(try RepositoryFixture.gitTags(in: repo) == [initialTagName, nextTagName])
+            #expect(
+                try RepositoryFixture.gitTags(in: repo)
+                    == ["v\(curVer).0.0", "v\(curVer).1.0", "v\(nextVer).0.0"]
+            )
         }
     }
 
@@ -370,11 +376,7 @@ struct PublishedContractBehaviorTests {
         let decisionsBin = try RepositoryFixture.decisionsBinaryPath()
         try RepositoryFixture.withDisposableRepo { repo in
             let curVer = ProfileContractSpec.currentR1ContractVersion
-            let tag = try RepositoryFixture.runInference(
-                ["tag-contract-version", "--base", "HEAD~1", "--head", "HEAD"],
-                in: repo
-            )
-            try #require(tag.status == 0, "\(tag.combinedOutput)")
+            try RepositoryFixture.seedInitialReleaseTag(version: curVer, in: repo)
             let checkout = try RepositoryFixture.run(
                 "/usr/bin/git",
                 arguments: ["checkout", "v\(curVer).0.0"],
