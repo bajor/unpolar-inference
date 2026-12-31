@@ -532,25 +532,50 @@ class Test078pIOSRealLoadRunner(unittest.TestCase):
         )
         self.assertFalse(mobile_floor.is_ddi_metadata_ready({"result": {}}))
 
-        # resolve_signed_build_device pins to target-device.local.json and rejects conflicting --device-id.
+        # resolve_signed_build_device requires both target-device.local.json and generated .xcodeproj,
+        # pins to the recorded device, and rejects conflicting --device-id overrides.
         with tempfile.TemporaryDirectory() as td:
             ios_dir = Path(td)
-            (ios_dir / mobile_floor.LOCAL_TARGET_DEVICE_FILE).write_text(
-                json.dumps({"target_device_id": "UDID-IPAD"}), encoding="utf-8"
-            )
+            proj = ios_dir / "project" / "ios" / "HandlerMemoryProbe.xcodeproj"
             with (
                 mock.patch.object(mobile_floor, "list_devicectl_devices", return_value=both_payload),
                 mock.patch.object(mobile_floor, "is_device_reachable", return_value=True),
                 mock.patch.object(mobile_floor, "is_device_xcode_eligible", return_value=True),
             ):
+                # Missing local pin must fail rather than falling back to another device.
+                with self.assertRaises(RuntimeError):
+                    mobile_floor.resolve_signed_build_device(
+                        ios_dir, project_path=proj, scheme="HandlerMemoryProbe"
+                    )
+                (ios_dir / mobile_floor.LOCAL_TARGET_DEVICE_FILE).write_text(
+                    json.dumps({"target_device_id": "UDID-IPAD"}), encoding="utf-8"
+                )
+                # Missing generated .xcodeproj must fail rather than skipping -showdestinations.
+                with self.assertRaises(RuntimeError):
+                    mobile_floor.resolve_signed_build_device(
+                        ios_dir, project_path=proj, scheme="HandlerMemoryProbe"
+                    )
+                proj.mkdir(parents=True)
                 resolved = mobile_floor.resolve_signed_build_device(
-                    ios_dir, override_device_id="UDID-IPAD"
+                    ios_dir,
+                    override_device_id="UDID-IPAD",
+                    project_path=proj,
+                    scheme="HandlerMemoryProbe",
                 )
                 self.assertEqual(resolved["hardware_model"], "iPad15,3")
                 with self.assertRaises(RuntimeError):
                     mobile_floor.resolve_signed_build_device(
-                        ios_dir, override_device_id="UDID-IPHONE"
+                        ios_dir,
+                        override_device_id="UDID-IPHONE",
+                        project_path=proj,
+                        scheme="HandlerMemoryProbe",
                     )
+
+        # sanitize_shared_build_provenance strips any legacy target_device_id before report export.
+        sanitized = mobile_floor.sanitize_shared_build_provenance(
+            {"source_commit": "abc", "target_device_id": "SECRET-UDID", "no_metal_verified": True}
+        )
+        self.assertEqual(sanitized, {"source_commit": "abc", "no_metal_verified": True})
 
         # build_ios_qualification.sh keeps target_device_id out of shared build-provenance.json.
         build_sh = (

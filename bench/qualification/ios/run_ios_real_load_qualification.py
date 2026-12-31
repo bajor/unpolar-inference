@@ -568,8 +568,8 @@ def main() -> int:
 
         device = resolve_signed_build_device(
             ios_dir,
-            project_path=project_path if project_path.exists() else None,
-            scheme="HandlerMemoryProbe" if project_path.exists() else None,
+            project_path=project_path,
+            scheme="HandlerMemoryProbe",
         )
         core_id = device["core_id"]
         dest_id = device["udid"] or core_id
