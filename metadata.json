@@ -1,0 +1,36 @@
+{
+  "cli_version": "0.12.2",
+  "checkpoint_id": "01MB61Z6R0WTY9XX2771AX0ZK6",
+  "strategy": "manual-commit",
+  "branch": "feat/mobile-floor-iphone-air-first",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "bench/qualification/ios/build_ios_qualification.sh",
+    "bench/qualification/ios/mobile_floor.py",
+    "bench/qualification/ios/run_ios_qualification.py",
+    "bench/qualification/ios/run_ios_real_load_qualification.py",
+    "tools/tests/test_078p_ios_real_load.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": ""
+    }
+  ],
+  "redaction": {
+    "replacements": 0,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
