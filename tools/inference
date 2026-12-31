@@ -142,11 +142,11 @@ def _build_parser() -> argparse.ArgumentParser:
     rel02_cmd.add_argument("--require-perf11", action="store_true")
     rel02_cmd.add_argument("--verify-remote-assets", action="store_true")
     rel02_cmd.add_argument("--check-remote-tags", action="store_true")
+    rel02_cmd.add_argument("--verify-post-078b-tag-perf11", action="store_true")
     rel02_cmd.add_argument("--known-tags-json", type=Path, default=None)
 
     rel_info_cmd = sub.add_parser("release-info")
     rel_info_cmd.add_argument("tag")
-    rel_info_cmd.add_argument("--evidence-ref", default=None)
     rel_info_cmd.add_argument("--perf11-artifact", type=Path, default=None)
 
     rel_pub_cmd = sub.add_parser("release-publish")
@@ -160,6 +160,7 @@ def _build_parser() -> argparse.ArgumentParser:
     rel_pub_cmd.add_argument("--verify-remote-assets", action="store_true")
     rel_pub_cmd.add_argument("--evidence-ref", default=None)
     rel_pub_cmd.add_argument("--perf11-artifact", type=Path, default=None)
+    rel_pub_cmd.add_argument("--require-perf11-artifact", action="store_true")
     rel_pub_cmd.add_argument("--out", type=Path, default=None)
     rel_pub_cmd.add_argument("--repo", default="bajor/unpolar-inference")
     rel_pub_cmd.add_argument("--known-tags-json", type=Path, default=None)
@@ -423,6 +424,7 @@ def main(argv: list[str] | None = None) -> int:
                 require_perf11=args.require_perf11,
                 verify_remote_assets=args.verify_remote_assets,
                 check_remote_tags=args.check_remote_tags,
+                verify_post_078b_tag_perf11=args.verify_post_078b_tag_perf11,
                 known_tags=known_tags,
             ),
         )
@@ -430,7 +432,6 @@ def main(argv: list[str] | None = None) -> int:
         payload, info_errs = build_release_info(
             root,
             args.tag,
-            evidence_ref=args.evidence_ref,
             perf11_artifact=args.perf11_artifact,
         )
         if info_errs or payload is None:
@@ -456,6 +457,7 @@ def main(argv: list[str] | None = None) -> int:
             verify_remote_assets=args.verify_remote_assets,
             evidence_ref=args.evidence_ref,
             perf11_artifact=args.perf11_artifact,
+            require_perf11_artifact=args.require_perf11_artifact,
             out_path=args.out,
             repo_slug=args.repo,
             known_tags=known_tags,
@@ -630,7 +632,7 @@ def main(argv: list[str] | None = None) -> int:
             print(note)
         result_code = _print_result("check-pre-push-perf", errors)
         if result_code == 0 and args.evidence_out is not None:
-            if any(note.startswith("PERF-11: verified") for note in notes):
+            if any(note.startswith("PERF-11: verified refs/heads/main") for note in notes):
                 ev_code, ev_msg = write_perf11_evidence(
                     root, head=args.head, out_path=args.evidence_out
                 )

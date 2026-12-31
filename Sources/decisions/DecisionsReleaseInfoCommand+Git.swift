@@ -98,6 +98,91 @@ extension DecisionsReleaseInfoCommand {
         return entries
     }
 
+    static func validatePerf11Artifact(
+        _ url: URL,
+        repoRoot: URL,
+        sourceCommit: String
+    ) throws -> [CanonicalJSONValue] {
+        let rawData: Data
+        do {
+            rawData = try Data(contentsOf: url)
+        } catch {
+            throw ReleaseInfoError("REL-02: perf11 artifact not found: \(url.lastPathComponent)")
+        }
+        guard
+            let doc = (try? JSONSerialization.jsonObject(with: rawData)) as? [String: Any],
+            (doc["outcome"] as? String) == "pass"
+        else {
+            throw ReleaseInfoError("REL-02: perf11 artifact must record outcome == 'pass'")
+        }
+        let effective = resolveEffectiveMeasuredCommit(repoRoot: repoRoot, commitSHA: sourceCommit)
+        guard let expectedTree = computeCodeTreeHash(repoRoot: repoRoot, commitSHA: effective)
+        else {
+            throw ReleaseInfoError("REL-02: failed to compute code_tree_hash for \(effective)")
+        }
+        let artTree = (doc["code_tree_hash"] as? String) ?? ""
+        guard artTree == expectedTree else {
+            throw ReleaseInfoError(
+                "REL-02: perf11 artifact code_tree_hash '\(artTree)' != tagged tree '\(expectedTree)'"
+            )
+        }
+        let artHead = (doc["head_commit"] as? String) ?? ""
+        let artMeasured = (doc["measured_commit"] as? String) ?? ""
+        guard artHead == sourceCommit || artMeasured == effective else {
+            throw ReleaseInfoError("REL-02: perf11 artifact commit does not match tagged commit")
+        }
+        guard let rawEntries = doc["history_entries"] as? [[String: Any]], !rawEntries.isEmpty
+        else {
+            throw ReleaseInfoError("REL-02: perf11 artifact must contain non-empty history_entries")
+        }
+        return try normalizeArtifactEntries(rawEntries, expectedTree: expectedTree)
+    }
+
+    private static func normalizeArtifactEntries(
+        _ rawEntries: [[String: Any]],
+        expectedTree: String
+    ) throws -> [CanonicalJSONValue] {
+        let mobileClasses: Set<String> = ["floor-mobile", "floor-ipad", "floor-iphone"]
+        var seenBuilds: Set<String> = []
+        var hasMobile = false
+        var rows: [(path: String, json: CanonicalJSONValue)] = []
+        for item in rawEntries {
+            let dev = (item["device_or_host"] as? String) ?? ""
+            let bld = (item["build"] as? String) ?? ""
+            let outcome = (item["outcome"] as? String) ?? ""
+            let entryTree = (item["code_tree_hash"] as? String) ?? ""
+            guard outcome == "pass", entryTree == expectedTree else {
+                throw ReleaseInfoError(
+                    "REL-02: perf11 artifact entry for \(dev) (\(bld)) failed outcome or tree check"
+                )
+            }
+            seenBuilds.insert("\(dev):\(bld)")
+            if mobileClasses.contains(dev) && bld == "ios-cpu-blas" { hasMobile = true }
+            let path = (item["path"] as? String) ?? ""
+            rows.append(
+                (
+                    path: path,
+                    json: .object([
+                        "build": .string(bld),
+                        "code_tree_hash": .string(entryTree),
+                        "device_or_host": .string(dev),
+                        "outcome": .string(outcome),
+                        "path": .string(path),
+                        "record_id": .string((item["record_id"] as? String) ?? ""),
+                        "sha256": .string((item["sha256"] as? String) ?? ""),
+                    ])
+                )
+            )
+        }
+        guard seenBuilds.contains("floor-mac:macos-metal"),
+            seenBuilds.contains("floor-mac:macos-cpu-ref"),
+            hasMobile
+        else {
+            throw ReleaseInfoError("REL-02: perf11 artifact missing required floor-device builds")
+        }
+        return rows.sorted { $0.path < $1.path }.map(\.json)
+    }
+
     static func collectChartIndex(repoRoot: URL, ref: String) throws -> CanonicalJSONValue {
         let indexPath = "\(chartsDir)/README.md"
         guard

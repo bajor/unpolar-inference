@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import urllib.error
 import urllib.request
@@ -20,7 +21,7 @@ from .metrics_history_git import (
     resolve_effective_measured_commit,
     resolve_entry_commit,
 )
-from .perf11_gate import CHARTS_DIR_REL, check_perf11
+from .perf11_gate import CHARTS_DIR_REL, MOBILE_FLOOR_CLASSES, check_perf11
 
 RELEASE_TAG_RE = re.compile(r"^v([1-9][0-9]*)\.([0-9]+)\.0$")
 MAJOR_VERSION_RE = re.compile(r"^[1-9][0-9]*$")
@@ -184,20 +185,55 @@ def parse_package_binary_targets(
     return targets, errors
 
 
-def _default_check_remote_asset(url: str) -> tuple[bool, str]:
-    req = urllib.request.Request(
-        url,
-        method="HEAD",
-        headers={"User-Agent": "unpolar-inference-rel02"},
-    )
+def _default_check_remote_asset(url: str, expected_sha256: str) -> tuple[bool, str]:
+    """Verify remote XCFramework asset exists AND its SHA-256 matches Package.swift checksum."""
+    match = LLAMACPP_ASSET_URL_RE.match(url)
+    if not match:
+        return False, "invalid XCFramework release asset URL"
+    tag, asset_name = match.group(1), match.group(2)
+    api_url = f"https://api.github.com/repos/bajor/unpolar-inference/releases/tags/{tag}"
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "unpolar-inference-rel02",
+    }
+    token = (os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or "").strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            status = getattr(resp, "status", 200)
-            return (200 <= status < 300), f"HTTP {status}"
+        with urllib.request.urlopen(urllib.request.Request(api_url, headers=headers), timeout=20) as resp:
+            rel_doc = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        return False, f"HTTP {exc.code}"
+        return False, f"GitHub Releases API HTTP {exc.code}"
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+        return False, f"GitHub Releases API error: {exc}"
+
+    assets = rel_doc.get("assets") if isinstance(rel_doc, dict) else None
+    asset = next(
+        (a for a in (assets or []) if isinstance(a, dict) and a.get("name") == asset_name),
+        None,
+    )
+    if asset is None:
+        return False, f"asset '{asset_name}' not found on release '{tag}'"
+    digest = str(asset.get("digest") or "").strip().lower()
+    if digest.startswith("sha256:"):
+        actual = digest[len("sha256:") :]
+        if actual != expected_sha256.lower():
+            return False, f"asset digest mismatch (expected {expected_sha256}, got {actual})"
+        return True, f"sha256 verified via GitHub Releases API ({tag}/{asset_name})"
+
+    # Fallback: stream-download asset bytes and hash directly if API omitted digest.
+    dl_req = urllib.request.Request(url, headers={"User-Agent": "unpolar-inference-rel02"})
+    try:
+        hasher = hashlib.sha256()
+        with urllib.request.urlopen(dl_req, timeout=60) as resp:
+            for chunk in iter(lambda: resp.read(1024 * 1024), b""):
+                hasher.update(chunk)
+        actual = hasher.hexdigest()
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        return False, str(exc)
+        return False, f"failed to download asset for checksum verification: {exc}"
+    if actual != expected_sha256.lower():
+        return False, f"downloaded asset SHA-256 mismatch (expected {expected_sha256}, got {actual})"
+    return True, f"sha256 verified via download ({tag}/{asset_name})"
 
 
 def _extract_profiles_binary_facts(
@@ -311,17 +347,17 @@ def verify_binary_targets_at_ref(
     ref: str,
     *,
     verify_remote_assets: bool = False,
-    asset_checker: Callable[[str], tuple[bool, str]] | None = None,
+    asset_checker: Callable[[str, str], tuple[bool, str]] | None = None,
 ) -> tuple[dict[str, BinaryTargetRecord], list[str]]:
     """Verify committed .binaryTarget URLs/checksums match contract/profiles.yaml and exist."""
     targets, _, _, errors = _load_and_verify_binary_facts_at_ref(root, ref)
     if verify_remote_assets:
         checker = asset_checker or _default_check_remote_asset
         for name, rec in sorted(targets.items()):
-            ok, detail = checker(rec.url)
+            ok, detail = checker(rec.url, rec.checksum)
             if not ok:
                 errors.append(
-                    f"REL-02: .binaryTarget '{name}' asset URL unreachable ({detail}): {rec.url}"
+                    f"REL-02: .binaryTarget '{name}' asset verification failed ({detail}): {rec.url}"
                 )
     return targets, errors
 
@@ -404,14 +440,139 @@ def format_canonical_json(payload: dict[str, Any]) -> str:
     return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
+def check_decisions_check_evidence_at_ref(root: Path, source_commit: str) -> list[str]:
+    """Verify the floor-mac metal entry for source_commit carries passing decisions check fixture readouts."""
+    eff_sha, eff_err = resolve_effective_measured_commit(root, head=source_commit)
+    if eff_err is not None or eff_sha is None:
+        return [eff_err or f"REL-02: cannot resolve effective measured commit for {source_commit}"]
+    expected_tree_hash = compute_code_tree_hash(root, ref=eff_sha)
+    ls_proc = run_git(
+        root, ["ls-tree", "-r", "--name-only", "-z", source_commit, "--", HISTORY_DIR_REL], check=False
+    )
+    if ls_proc.returncode != 0:
+        return [f"REL-02: missing decisions check fixture evidence at {source_commit[:12]}"]
+    passed_profiles: set[str] = set()
+    for raw_path in ls_proc.stdout.split(b"\x00"):
+        if not raw_path:
+            continue
+        rel = raw_path.decode("utf-8", errors="replace")
+        if Path(rel).name.startswith(".") or Path(rel).suffix.lower() != ".json":
+            continue
+        blob = read_git_bytes(root, source_commit, rel)
+        if blob is None:
+            continue
+        try:
+            data = json.loads(blob.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict) or data.get("outcome") != "pass":
+            continue
+        if str(data.get("code_tree_hash") or "") != expected_tree_hash:
+            continue
+        for item in data.get("values") or []:
+            if not isinstance(item, dict):
+                continue
+            workload = str(item.get("workload") or "")
+            if (
+                item.get("metric") == "readout_all_finite"
+                and item.get("value") is True
+                and item.get("outcome") == "pass"
+                and workload.startswith("decisions-check:")
+            ):
+                passed_profiles.add(workload.split(":", 1)[1])
+    missing = [p for p in ("ios-decision", "macos-decision") if p not in passed_profiles]
+    if missing:
+        return [
+            "REL-02: missing passing commit-bound 'decisions check' fixture readout evidence "
+            f"(readout_all_finite=true) for profile(s): {', '.join(missing)}"
+        ]
+    return []
+
+
+def validate_perf11_artifact(
+    root: Path,
+    artifact_path: Path,
+    *,
+    source_commit: str,
+) -> tuple[list[dict[str, str]], list[str]]:
+    """Validate PERF-11 artifact provenance against source_commit, code_tree_hash, and all floor builds."""
+    if not artifact_path.is_file():
+        return [], [f"REL-02: perf11 artifact not found: {artifact_path.name}"]
+    try:
+        doc = json.loads(artifact_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return [], [f"REL-02: invalid perf11 artifact JSON: {exc}"]
+    if not isinstance(doc, dict):
+        return [], ["REL-02: perf11 artifact must be a JSON object"]
+    if doc.get("outcome") != "pass":
+        return [], ["REL-02: perf11 artifact must record outcome == 'pass'"]
+
+    eff_sha, eff_err = resolve_effective_measured_commit(root, head=source_commit)
+    if eff_err is not None or eff_sha is None:
+        return [], [eff_err or f"REL-02: cannot resolve effective measured commit for {source_commit}"]
+    expected_tree = compute_code_tree_hash(root, ref=eff_sha)
+
+    errors: list[str] = []
+    art_tree = str(doc.get("code_tree_hash") or "")
+    if art_tree != expected_tree:
+        errors.append(
+            f"REL-02: perf11 artifact code_tree_hash '{art_tree}' != tagged tree '{expected_tree}'"
+        )
+    art_head = str(doc.get("head_commit") or "")
+    art_measured = str(doc.get("measured_commit") or "")
+    if art_head != source_commit and art_measured != eff_sha:
+        errors.append(
+            f"REL-02: perf11 artifact commit (head='{art_head[:12]}', measured='{art_measured[:12]}') "
+            f"does not match tagged commit {source_commit[:12]}"
+        )
+    raw_entries = doc.get("history_entries")
+    if not isinstance(raw_entries, list) or not raw_entries:
+        errors.append("REL-02: perf11 artifact must contain non-empty 'history_entries'")
+        return [], errors
+
+    normalized: list[dict[str, str]] = []
+    seen_builds: set[tuple[str, str]] = set()
+    for item in raw_entries:
+        if not isinstance(item, dict):
+            errors.append("REL-02: perf11 artifact history_entries item must be an object")
+            continue
+        dev = str(item.get("device_or_host") or "")
+        bld = str(item.get("build") or "")
+        outcome = str(item.get("outcome") or "")
+        entry_tree = str(item.get("code_tree_hash") or "")
+        if outcome != "pass":
+            errors.append(f"REL-02: perf11 artifact entry for {dev} ({bld}) has outcome '{outcome}'")
+        if entry_tree != expected_tree:
+            errors.append(f"REL-02: perf11 artifact entry for {dev} ({bld}) has mismatched code_tree_hash")
+        seen_builds.add((dev, bld))
+        normalized.append(
+            {
+                "build": bld,
+                "code_tree_hash": entry_tree,
+                "device_or_host": dev,
+                "outcome": outcome,
+                "path": str(item.get("path") or ""),
+                "record_id": str(item.get("record_id") or ""),
+                "sha256": str(item.get("sha256") or ""),
+            }
+        )
+    if ("floor-mac", "macos-metal") not in seen_builds:
+        errors.append("REL-02: perf11 artifact missing required floor-mac (macos-metal) record")
+    if ("floor-mac", "macos-cpu-ref") not in seen_builds:
+        errors.append("REL-02: perf11 artifact missing required floor-mac (macos-cpu-ref) record")
+    if not any(dev in MOBILE_FLOOR_CLASSES and bld == "ios-cpu-blas" for dev, bld in seen_builds):
+        errors.append("REL-02: perf11 artifact missing required floor-mobile (ios-cpu-blas) record")
+    normalized.sort(key=lambda row: row["path"])
+    return normalized, errors
+
+
 def build_release_info(
     root: Path,
     tag: str,
     *,
-    evidence_ref: str | None = None,
     perf11_artifact: Path | None = None,
 ) -> tuple[dict[str, Any] | None, list[str]]:
-    """Build deterministic canonical release.json facts strictly from a tagged git commit."""
+    """Build deterministic canonical release.json facts from a tagged git commit (and optional validated artifact)."""
     if parse_release_tag(tag) is None:
         return None, [f"REL-02: invalid release tag '{tag}' (expected vMAJOR.MINOR.0)"]
     rev = run_git(root, ["rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}"], check=False)
@@ -430,26 +591,15 @@ def build_release_info(
     history_entries, hist_errs = _collect_history_entries_at_ref(root, source_commit)
     errors.extend(hist_errs)
 
-    artifact_payload: dict[str, Any] | None = None
     if perf11_artifact is not None:
-        if not perf11_artifact.is_file():
-            errors.append(f"REL-02: perf11 artifact not found: {perf11_artifact.name}")
-        else:
-            raw_art = perf11_artifact.read_bytes()
-            try:
-                art_doc = json.loads(raw_art.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-                errors.append(f"REL-02: invalid perf11 artifact JSON: {exc}")
-            else:
-                if not isinstance(art_doc, dict) or art_doc.get("outcome") != "pass":
-                    errors.append("REL-02: perf11 artifact must record outcome == 'pass'")
-                else:
-                    artifact_payload = {
-                        "name": perf11_artifact.name,
-                        "sha256": hashlib.sha256(raw_art).hexdigest(),
-                    }
+        art_entries, art_errs = validate_perf11_artifact(
+            root, perf11_artifact, source_commit=source_commit
+        )
+        errors.extend(art_errs)
+        if not history_entries and not art_errs:
+            history_entries = art_entries
 
-    if not history_entries and artifact_payload is None:
+    if not history_entries:
         errors.append(
             f"REL-02: no matching PERF-11 measurement history entry found for {tag} ({source_commit[:12]})"
         )
@@ -474,10 +624,6 @@ def build_release_info(
         "source_commit": source_commit,
         "tag": tag,
     }
-    if evidence_ref:
-        payload["evidence_ref"] = evidence_ref.strip()
-    if artifact_payload is not None:
-        payload["perf11_artifact"] = artifact_payload
     return payload, []
 
 

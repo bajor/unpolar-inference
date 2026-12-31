@@ -131,6 +131,7 @@ def seed_floor_evidence(
     repo: Path,
     *,
     include_mobile: bool = True,
+    include_decisions_check: bool = True,
     mobile_peak: float = 108.20,
     mobile_cause: dict[str, str] | None = None,
 ) -> str:
@@ -176,6 +177,33 @@ def seed_floor_evidence(
         ("macos-metal", MAC_METAL_SHA, 242.50),
         ("macos-cpu-ref", MAC_CPU_SHA, 188.90),
     ):
+        mac_values: list[dict[str, Any]] = [
+            {
+                "metric": "engine_peak_mib", "statistic": "peak", "unit": "MiB",
+                "value": peak, "min_value": round(peak - 0.5, 2),
+                "max_value": round(peak + 0.5, 2),
+                "profile": "macos-decision", "workload": f"bench:{bld}-qualification",
+                "command": "bench/qualification/macos/run_macos_qualification.py",
+                "threshold_pct": 1.0, "outcome": "pass",
+            },
+            {
+                "metric": "artifact_bytes", "statistic": "exact", "unit": "bytes",
+                "value": 811_843_104, "profile": "macos-decision",
+                "workload": f"bench:{bld}-qualification",
+                "command": "bench/qualification/macos/run_macos_qualification.py",
+                "threshold_pct": 0, "outcome": "pass",
+            },
+        ]
+        if bld == "macos-metal" and include_decisions_check:
+            for prof in ("ios-decision", "macos-decision"):
+                mac_values.append(
+                    {
+                        "metric": "readout_all_finite", "statistic": "exact", "unit": "boolean",
+                        "value": True, "profile": prof, "workload": f"decisions-check:{prof}",
+                        "command": f"tools/inference run-decisions-check --profile {prof}",
+                        "threshold_pct": 0, "outcome": "pass",
+                    }
+                )
         write_history_entry(
             repo,
             measured_commit="HEAD",
@@ -186,23 +214,7 @@ def seed_floor_evidence(
             tool_versions=FIXED_TOOL_VERSIONS,
             observed_envelope=MAC_ENV,
             observed_binary_sha256=sha,
-            values=[
-                {
-                    "metric": "engine_peak_mib", "statistic": "peak", "unit": "MiB",
-                    "value": peak, "min_value": round(peak - 0.5, 2),
-                    "max_value": round(peak + 0.5, 2),
-                    "profile": "macos-decision", "workload": f"bench:{bld}-qualification",
-                    "command": "bench/qualification/macos/run_macos_qualification.py",
-                    "threshold_pct": 1.0, "outcome": "pass",
-                },
-                {
-                    "metric": "artifact_bytes", "statistic": "exact", "unit": "bytes",
-                    "value": 811_843_104, "profile": "macos-decision",
-                    "workload": f"bench:{bld}-qualification",
-                    "command": "bench/qualification/macos/run_macos_qualification.py",
-                    "threshold_pct": 0, "outcome": "pass",
-                },
-            ],
+            values=mac_values,
         )
     _render_charts(repo)
     _git(repo, "add", "docs/measurements/history", "docs/measurements/charts")
@@ -234,7 +246,7 @@ class ReleasePipelineTests(unittest.TestCase):
                 repo,
                 head="HEAD",
                 verify_remote_assets=True,
-                asset_checker=lambda _url: (True, "HTTP 200"),
+                asset_checker=lambda _url, _sha: (True, "sha256 verified"),
             )
             self.assertEqual(code, 0, out)
             self.assertEqual(
@@ -330,12 +342,13 @@ class ReleasePipelineTests(unittest.TestCase):
             self.assertEqual(code, 0, out)
             tag = f"v{cur_ver}.0.0"
 
-            p1, e1 = build_release_info(repo, tag, perf11_artifact=ev_path)
+            p1, e1 = build_release_info(repo, tag)
             p2, e2 = build_release_info(repo, tag, perf11_artifact=ev_path)
             self.assertEqual(e1, [])
             self.assertEqual(e2, [])
             assert p1 is not None and p2 is not None
             self.assertEqual(format_canonical_json(p1), format_canonical_json(p2))
+            self.assertEqual(rel_out.read_text(encoding="utf-8"), format_canonical_json(p1) + "\n")
             self.assertEqual(p1["tag"], tag)
             self.assertEqual(p1["source_commit"], head_sha)
             self.assertEqual(p1["contract_version"], cur_ver)
@@ -344,7 +357,14 @@ class ReleasePipelineTests(unittest.TestCase):
             self.assertEqual(len(p1["history_entries"]), 3)
             self.assertEqual(p1["chart_index"]["path"], "docs/measurements/charts/README.md")
             self.assertGreater(p1["chart_index"]["chart_count"], 0)
-            self.assertEqual(p1["perf11_artifact"]["name"], "perf11-evidence.json")
+
+            # Tampered/wrong-commit perf11-evidence.json is rejected.
+            bad_ev = repo / "build/perf11/bad-evidence.json"
+            bad_doc = json.loads(ev_path.read_text(encoding="utf-8"))
+            bad_doc["code_tree_hash"] = "0" * 64
+            bad_ev.write_text(json.dumps(bad_doc), encoding="utf-8")
+            _, bad_errs = build_release_info(repo, tag, perf11_artifact=bad_ev)
+            self.assertTrue(any("code_tree_hash" in e for e in bad_errs), bad_errs)
         finally:
             shutil.rmtree(repo, ignore_errors=True)
 
@@ -353,15 +373,32 @@ class ReleasePipelineTests(unittest.TestCase):
         repo = init_release_fixture_repo()
         try:
             cur_ver = int((repo / "contract/VERSION").read_text(encoding="utf-8").strip())
-            first_sha = _git(repo, "rev-parse", "HEAD")
-            _git(repo, "tag", "-a", f"v{cur_ver}.0.0", "-m", f"Seed v{cur_ver}.0.0", first_sha)
+            root_sha = _git(repo, "rev-list", "--max-parents=0", "HEAD").splitlines()[-1]
+            first_sha = seed_floor_evidence(repo)
+            pub0_code, pub0_out = run_release_publish(repo, head="HEAD")
+            self.assertEqual(pub0_code, 0, pub0_out)
+
+            # Record durable tools/release-tags.json baseline for v{cur_ver}.0.0.
+            ledger_doc = {
+                "schema": 1,
+                "root_commit": root_sha,
+                "releases": {
+                    f"v{cur_ver}.0.0": {"commit": first_sha, "legacy_pre_078b": True}
+                },
+            }
+            commit_file(
+                repo,
+                "tools/release-tags.json",
+                json.dumps(ledger_doc, indent=2) + "\n",
+                msg="Add release tag ledger",
+            )
 
             # Non-release asset tags (llamacpp-*, picot-*) are distinct and ignored by REL-02.
             _git(repo, "tag", "llamacpp-b12110-54c34245c6b8", first_sha)
             _git(repo, "tag", "picot-f13a8cd5-e2c70b02ac52-r1", first_sha)
             self.assertEqual(check_rel02(repo, require_main=True), [])
 
-            # Seeded deviation 2: reuse previous tag's history entry for a changed tree -> fails.
+            # Seeded deviation 2: reuse previous passing tag's history for a changed tree -> fails.
             mod_rel = "Sources/DecisionContract/DecisionContractModule.swift"
             changed_sha = commit_file(
                 repo, mod_rel, (repo / mod_rel).read_text(encoding="utf-8") + "\n", msg="Changed without re-measure"
@@ -369,6 +406,13 @@ class ReleasePipelineTests(unittest.TestCase):
             code, out = run_release_publish(repo, head="HEAD")
             self.assertNotEqual(code, 0)
             self.assertIn("HIST-01", out)
+            self.assertEqual(set(_git(repo, "tag", "-l", "v*").splitlines()), {f"v{cur_ver}.0.0"})
+
+            # Manually pushed post-078b tag without PERF-11 fails --verify-post-078b-tag-perf11.
+            _git(repo, "tag", "-a", f"v{cur_ver}.1.0", "-m", "Manual unmeasured tag", changed_sha)
+            post_errs = check_rel02(repo, require_main=True, verify_post_078b_tag_perf11=True)
+            self.assertTrue(any(f"v{cur_ver}.1.0" in e for e in post_errs), post_errs)
+            _git(repo, "tag", "-d", f"v{cur_ver}.1.0")
 
             # Seeded deviation 1: tag a MINOR for a contract raise -> REL-02 fails.
             next_ver = cur_ver + 1
@@ -378,15 +422,14 @@ class ReleasePipelineTests(unittest.TestCase):
             self.assertTrue(any("MINOR release" in e and "contract/VERSION" in e for e in errs), errs)
             _git(repo, "tag", "-d", f"v{cur_ver}.1.0")
 
-            # Seeded deviation 3a: move an existing vMAJOR.MINOR.0 tag -> REL-02 fails.
-            known = {f"v{cur_ver}.0.0": first_sha}
+            # Seeded deviation 3a: move an existing vMAJOR.MINOR.0 tag -> caught by durable ledger alone.
             _git(repo, "tag", "-f", "-a", f"v{cur_ver}.0.0", "-m", "Moved tag", changed_sha)
-            moved_errs = check_rel02(repo, known_tags=known)
+            moved_errs = check_rel02(repo)
             self.assertTrue(any("moved" in e for e in moved_errs), moved_errs)
 
-            # Seeded deviation 3b: delete an existing vMAJOR.MINOR.0 tag -> REL-02 fails.
+            # Seeded deviation 3b: delete an existing vMAJOR.MINOR.0 tag -> caught by durable ledger alone.
             _git(repo, "tag", "-d", f"v{cur_ver}.0.0")
-            del_errs = check_rel02(repo, known_tags=known)
+            del_errs = check_rel02(repo)
             self.assertTrue(any("deleted" in e for e in del_errs), del_errs)
             _git(repo, "tag", "-a", f"v{cur_ver}.0.0", "-m", "Restore tag", first_sha)
 
@@ -397,15 +440,103 @@ class ReleasePipelineTests(unittest.TestCase):
             off_errs = check_rel02(repo, main_ref="main")
             self.assertTrue(any("outside main" in e for e in off_errs), off_errs)
 
-            # Branch release attempt with require_main=True fails.
+            # Branch release attempt with require_main=True fails; --allow-non-main fails with --push.
             pub_code, pub_out = run_release_publish(repo, head="HEAD", main_ref="main", require_main=True)
             self.assertNotEqual(pub_code, 0)
             self.assertIn("outside main", pub_out)
+            non_main_push_code, non_main_push_out = run_release_publish(
+                repo, head="HEAD", require_main=False, push=True
+            )
+            self.assertNotEqual(non_main_push_code, 0)
+            self.assertIn("--allow-non-main is forbidden", non_main_push_out)
         finally:
             shutil.rmtree(repo, ignore_errors=True)
 
-    def test_remote_binary_target_asset_verification_fails_when_missing(self) -> None:
-        """@task-078b Deliver 1: missing remote XCFramework release asset fails REL-02."""
+    def test_decisions_check_perf11_artifact_and_release_resume_guards(self) -> None:
+        """Verify decisions-check gate, --require-perf11-artifact, --base push range, and GH Release resume."""
+        repo = init_release_fixture_repo()
+        try:
+            cur_ver = int((repo / "contract/VERSION").read_text(encoding="utf-8").strip())
+            mod_rel = "Sources/DecisionContract/DecisionContractModule.swift"
+
+            # Missing decisions-check readout evidence blocks release.
+            seed_floor_evidence(repo, include_decisions_check=False)
+            dc_code, dc_out = run_release_publish(repo, head="HEAD")
+            self.assertNotEqual(dc_code, 0)
+            self.assertIn("decisions check", dc_out)
+
+            # Missing required --perf11-artifact blocks release even with valid committed evidence.
+            commit_file(repo, mod_rel, (repo / mod_rel).read_text(encoding="utf-8") + "\n", msg="With check")
+            seed_floor_evidence(repo, include_decisions_check=True)
+            req_code, req_out = run_release_publish(repo, head="HEAD", require_perf11_artifact=True)
+            self.assertNotEqual(req_code, 0)
+            self.assertIn("--perf11-artifact", req_out)
+
+            # Publish initial release v{cur_ver}.0.0, then resume incomplete GitHub Release + asset upload.
+            rel_out = repo / "build/release/release.json"
+            ok_code, ok_out = run_release_publish(repo, head="HEAD", out_path=rel_out)
+            self.assertEqual(ok_code, 0, ok_out)
+            tag = f"v{cur_ver}.0.0"
+
+            gh_calls: list[list[str]] = []
+
+            def fake_gh_missing_release(args: list[str]) -> subprocess.CompletedProcess[str]:
+                gh_calls.append(args)
+                if args[:3] == ["gh", "release", "view"]:
+                    return subprocess.CompletedProcess(args, 1, "", "release not found")
+                return subprocess.CompletedProcess(args, 0, "ok", "")
+
+            res_code, res_out = run_release_publish(
+                repo,
+                head="HEAD",
+                publish_github_release=True,
+                out_path=rel_out,
+                gh_runner=fake_gh_missing_release,
+            )
+            self.assertEqual(res_code, 0, res_out)
+            self.assertTrue(any(c[:3] == ["gh", "release", "create"] for c in gh_calls), gh_calls)
+
+            gh_calls.clear()
+
+            def fake_gh_missing_asset(args: list[str]) -> subprocess.CompletedProcess[str]:
+                gh_calls.append(args)
+                if args[:3] == ["gh", "release", "view"]:
+                    return subprocess.CompletedProcess(args, 0, '{"assets": []}', "")
+                return subprocess.CompletedProcess(args, 0, "uploaded", "")
+
+            up_code, up_out = run_release_publish(
+                repo,
+                head="HEAD",
+                publish_github_release=True,
+                out_path=rel_out,
+                gh_runner=fake_gh_missing_asset,
+            )
+            self.assertEqual(up_code, 0, up_out)
+            self.assertTrue(any(c[:3] == ["gh", "release", "upload"] for c in gh_calls), gh_calls)
+
+            # --base scoping: docs-only push after an unreleased shipped edit tags nothing.
+            orig_src = (repo / mod_rel).read_text(encoding="utf-8")
+            unreleased_sha = commit_file(repo, mod_rel, orig_src + "// pending\n", msg="Pending src")
+            docs_sha = commit_file(repo, "docs/after-pending.md", "# Docs\n", msg="Docs after pending")
+            base_code, base_out = run_release_publish(repo, head=docs_sha, base=unreleased_sha)
+            self.assertEqual(base_code, 0, base_out)
+            self.assertIn("tagging nothing", base_out)
+            self.assertEqual(set(_git(repo, "tag", "-l", "v*").splitlines()), {tag})
+
+            # --base scoping: reverting shipped source back to prior tree still triggers a MINOR release.
+            commit_file(repo, mod_rel, orig_src, msg="Revert src")
+            rev_ev_sha = seed_floor_evidence(repo)
+            rev_code, rev_out = run_release_publish(repo, head=rev_ev_sha, base=docs_sha)
+            self.assertEqual(rev_code, 0, rev_out)
+            self.assertEqual(
+                set(_git(repo, "tag", "-l", "v*").splitlines()),
+                {tag, f"v{cur_ver}.1.0"},
+            )
+        finally:
+            shutil.rmtree(repo, ignore_errors=True)
+
+    def test_remote_binary_target_asset_verification_fails_when_missing_or_mismatched(self) -> None:
+        """@task-078b Deliver 1: missing or digest-mismatched remote XCFramework asset fails REL-02."""
         repo = init_release_fixture_repo()
         try:
             seed_floor_evidence(repo)
@@ -413,10 +544,10 @@ class ReleasePipelineTests(unittest.TestCase):
                 repo,
                 head="HEAD",
                 verify_remote_assets=True,
-                asset_checker=lambda _url: (False, "HTTP 404"),
+                asset_checker=lambda _url, _sha: (False, "asset digest mismatch"),
             )
             self.assertNotEqual(code, 0)
-            self.assertIn("unreachable", out)
+            self.assertIn("asset digest mismatch", out)
             self.assertEqual(_git(repo, "tag", "-l").splitlines(), [])
         finally:
             shutil.rmtree(repo, ignore_errors=True)
