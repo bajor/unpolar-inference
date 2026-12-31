@@ -604,10 +604,12 @@ class Test078pIOSRealLoadRunner(unittest.TestCase):
                 mobile_floor.is_device_xcode_eligible("core-1", "UDID-1", scheme="")
             )
 
-        # build_ios_qualification.sh keeps target_device_id out of shared build-provenance.json.
+        # build_ios_qualification.sh skips Xcode-managed provisioning profiles and keeps
+        # target_device_id out of shared build-provenance.json.
         build_sh = (
             REPO_ROOT / "bench" / "qualification" / "ios" / "build_ios_qualification.sh"
         ).read_text(encoding="utf-8")
+        self.assertIn("IsXcodeManaged", build_sh)
         self.assertIn("target-device.local.json", build_sh)
         prov_block = build_sh.split("out_file.write_text(", 1)[1].split("local_target_file.write_text(", 1)[0]
         self.assertNotIn("target_device_id", prov_block)
