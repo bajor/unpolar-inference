@@ -9,7 +9,9 @@ import unittest
 from pathlib import Path
 
 from lib.contract_checks import check_contract_package, check_contract_version
-from lib.policy_and_release import run_policy_gate, run_tag_contract_version
+from lib.policy_and_release import run_policy_gate
+from lib.release_pipeline import run_release_publish
+from tests.test_078b_release_pipeline import seed_floor_evidence
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -32,7 +34,11 @@ def _init_fixture_repo() -> Path:
         dst = tmp / name
         if src.is_dir():
             dst.parent.mkdir(parents=True, exist_ok=True)
-            ignore = shutil.ignore_patterns("history") if name == "docs/measurements" else None
+            ignore = (
+                shutil.ignore_patterns("history", "charts")
+                if name == "docs/measurements"
+                else None
+            )
             shutil.copytree(src, dst, ignore=ignore)
         elif src.is_file():
             dst.parent.mkdir(parents=True, exist_ok=True)
@@ -164,28 +170,39 @@ class PublishedContractUnitTests(unittest.TestCase):
         finally:
             shutil.rmtree(repo, ignore_errors=True)
 
-    def test_b3_tagging_step_tags_only_when_version_rises(self) -> None:
-        """@task-066a B3 tag-contract-version creates MAJOR tag on VERSION raise and none otherwise."""
+    def test_b3_release_step_tags_major_minor_and_skips_docs(self) -> None:
+        """@task-066a B3 release step tags MAJOR on VERSION raise, MINOR on shipped edit, none on docs."""
         repo = _init_fixture_repo()
         try:
-            code, out = run_tag_contract_version(repo, base="HEAD~1", head="HEAD")
-            self.assertEqual(code, 0, out)
+            cur_ver = int((repo / "contract/VERSION").read_text(encoding="utf-8").strip())
+            subprocess.run(
+                ["git", "tag", "-a", f"v{cur_ver}.0.0", "-m", f"Seed v{cur_ver}.0.0", "HEAD"],
+                cwd=repo,
+                check=True,
+                capture_output=True,
+            )
             _commit(repo, "README.md", "# Updated\n", msg="Docs only")
-            code, out = run_tag_contract_version(repo, base="HEAD~1", head="HEAD")
+            code, out = run_release_publish(repo, head="HEAD")
             self.assertEqual(code, 0, out)
             self.assertIn("tagging nothing", out)
 
-            cur_ver = int((repo / "contract/VERSION").read_text(encoding="utf-8").strip())
+            mod_rel = "Sources/DecisionContract/DecisionContractModule.swift"
+            _commit(repo, mod_rel, (repo / mod_rel).read_text(encoding="utf-8") + "\n", msg="Shipped edit")
+            seed_floor_evidence(repo)
+            code, out = run_release_publish(repo, head="HEAD")
+            self.assertEqual(code, 0, out)
+
             next_ver = cur_ver + 1
             _commit(repo, "contract/VERSION", f"{next_ver}\n", msg="Raise VERSION")
-            code, out = run_tag_contract_version(repo, base="HEAD~1", head="HEAD")
+            seed_floor_evidence(repo)
+            code, out = run_release_publish(repo, head="HEAD")
             self.assertEqual(code, 0, out)
             tags = set(
                 subprocess.run(
                     ["git", "tag", "-l"], cwd=repo, check=True, capture_output=True, text=True
                 ).stdout.splitlines()
             )
-            self.assertEqual(tags, {f"v{cur_ver}.0.0", f"v{next_ver}.0.0"})
+            self.assertEqual(tags, {f"v{cur_ver}.0.0", f"v{cur_ver}.1.0", f"v{next_ver}.0.0"})
         finally:
             shutil.rmtree(repo, ignore_errors=True)
 

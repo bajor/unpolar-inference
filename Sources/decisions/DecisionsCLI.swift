@@ -51,10 +51,12 @@ struct DecisionsCLI {
             #endif
         case "tokenize-swift":
             exit(DecisionsTokenizeSwiftCommand.run(Array(args.dropFirst()), writeError: writeError))
+        case "release-info":
+            exit(DecisionsReleaseInfoCommand.run(Array(args.dropFirst()), writeError: writeError))
         default:
             writeError(
                 "Unsupported subcommand '\(subcommand)'. "
-                    + "Expected: check, derive, benchmark-quant, backends, serve, tokenize-swift"
+                    + "Expected: check, derive, benchmark-quant, backends, serve, tokenize-swift, release-info"
             )
             exit(2)
         }

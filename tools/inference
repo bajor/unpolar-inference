@@ -33,9 +33,16 @@ from lib.perf11_gate import (
     check_perf_charts_portable,
     check_pre_push_perf,
 )
-from lib.policy_and_release import run_plan, run_policy_gate, run_tag_contract_version
+from lib.policy_and_release import run_plan, run_policy_gate
 from lib.qualification_history import QUALIFICATION_BUILD_KINDS, extract_qualification_values
 from lib.r2_doc_guards import check_r2_doc_guards
+from lib.release_pipeline import (
+    build_release_info,
+    check_rel02,
+    format_canonical_json,
+    run_release_publish,
+    write_perf11_evidence,
+)
 from lib.runtime_checks import (
     check_ios_bundle_no_metal,
     check_macos_slice_metal_negative_control,
@@ -117,11 +124,34 @@ def _build_parser() -> argparse.ArgumentParser:
     pol_cmd.add_argument("--head", default="HEAD")
     pol_cmd.add_argument("--github-output", default=None)
 
-    tag_cmd = sub.add_parser("tag-contract-version")
-    tag_cmd.add_argument("--base", default="HEAD~1")
-    tag_cmd.add_argument("--head", default="HEAD")
-    tag_cmd.add_argument("--push", action="store_true")
-    tag_cmd.add_argument("--dry-run", action="store_true")
+    rel02_cmd = sub.add_parser("check-rel02")
+    rel02_cmd.add_argument("--head", default="HEAD")
+    rel02_cmd.add_argument("--main-ref", default=None)
+    rel02_cmd.add_argument("--require-main", action="store_true")
+    rel02_cmd.add_argument("--require-perf11", action="store_true")
+    rel02_cmd.add_argument("--verify-remote-assets", action="store_true")
+    rel02_cmd.add_argument("--check-remote-tags", action="store_true")
+    rel02_cmd.add_argument("--known-tags-json", type=Path, default=None)
+
+    rel_info_cmd = sub.add_parser("release-info")
+    rel_info_cmd.add_argument("tag")
+    rel_info_cmd.add_argument("--evidence-ref", default=None)
+    rel_info_cmd.add_argument("--perf11-artifact", type=Path, default=None)
+
+    rel_pub_cmd = sub.add_parser("release-publish")
+    rel_pub_cmd.add_argument("--head", default="HEAD")
+    rel_pub_cmd.add_argument("--base", default=None)
+    rel_pub_cmd.add_argument("--main-ref", default=None)
+    rel_pub_cmd.add_argument("--allow-non-main", action="store_true")
+    rel_pub_cmd.add_argument("--push", action="store_true")
+    rel_pub_cmd.add_argument("--publish-github-release", action="store_true")
+    rel_pub_cmd.add_argument("--dry-run", action="store_true")
+    rel_pub_cmd.add_argument("--verify-remote-assets", action="store_true")
+    rel_pub_cmd.add_argument("--evidence-ref", default=None)
+    rel_pub_cmd.add_argument("--perf11-artifact", type=Path, default=None)
+    rel_pub_cmd.add_argument("--out", type=Path, default=None)
+    rel_pub_cmd.add_argument("--repo", default="bajor/unpolar-inference")
+    rel_pub_cmd.add_argument("--known-tags-json", type=Path, default=None)
 
     cv_cmd = sub.add_parser("check-contract-version")
     cv_cmd.add_argument("--base", default=None)
@@ -177,6 +207,8 @@ def _build_parser() -> argparse.ArgumentParser:
 
     pre_push_perf_cmd = sub.add_parser("check-pre-push-perf")
     pre_push_perf_cmd.add_argument("--require-all-refs", action="store_true")
+    pre_push_perf_cmd.add_argument("--evidence-out", type=Path, default=None)
+    pre_push_perf_cmd.add_argument("--head", default="HEAD")
 
     charts_portable_cmd = sub.add_parser("check-perf-charts-portable")
     charts_portable_cmd.add_argument("--charts-dir", default="docs/measurements/charts")
@@ -341,6 +373,7 @@ def main(argv: list[str] | None = None) -> int:
             *check_runtime_build(root, require_binaries=False),
             *check_r2_doc_guards(root),
             *check_metrics_history(root, require_fresh=False),
+            *check_rel02(root, require_main=False, require_perf11=False),
         ]
         return _print_result("check-fast-portable", all_errors)
     if args.command == "run-swift-tool":
@@ -364,13 +397,71 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(output, file=sys.stderr if code == 1 else sys.stdout)
         return code
-    if args.command == "tag-contract-version":
-        code, output = run_tag_contract_version(
+    if args.command == "check-rel02":
+        known_tags: dict[str, str] | None = None
+        if args.known_tags_json is not None:
+            try:
+                loaded = json.loads(args.known_tags_json.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                print(f"REL-02: failed to read --known-tags-json: {exc}", file=sys.stderr)
+                return 2
+            if not isinstance(loaded, dict):
+                print("REL-02: --known-tags-json must contain a JSON object", file=sys.stderr)
+                return 2
+            known_tags = {str(k): str(v) for k, v in loaded.items()}
+        return _print_result(
+            "check-rel02",
+            check_rel02(
+                root,
+                head=args.head,
+                main_ref=args.main_ref,
+                require_main=args.require_main,
+                require_perf11=args.require_perf11,
+                verify_remote_assets=args.verify_remote_assets,
+                check_remote_tags=args.check_remote_tags,
+                known_tags=known_tags,
+            ),
+        )
+    if args.command == "release-info":
+        payload, info_errs = build_release_info(
             root,
-            base=args.base,
+            args.tag,
+            evidence_ref=args.evidence_ref,
+            perf11_artifact=args.perf11_artifact,
+        )
+        if info_errs or payload is None:
+            for err in info_errs or ["REL-02: failed to build release info"]:
+                print(err, file=sys.stderr)
+            return 1
+        print(format_canonical_json(payload))
+        return 0
+    if args.command == "release-publish":
+        known_tags = None
+        if args.known_tags_json is not None:
+            try:
+                loaded = json.loads(args.known_tags_json.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                print(f"REL-02: failed to read --known-tags-json: {exc}", file=sys.stderr)
+                return 2
+            if not isinstance(loaded, dict):
+                print("REL-02: --known-tags-json must contain a JSON object", file=sys.stderr)
+                return 2
+            known_tags = {str(k): str(v) for k, v in loaded.items()}
+        code, output = run_release_publish(
+            root,
             head=args.head,
+            base=args.base,
+            main_ref=args.main_ref,
+            require_main=not args.allow_non_main,
             push=args.push,
+            publish_github_release=args.publish_github_release,
             dry_run=args.dry_run,
+            verify_remote_assets=args.verify_remote_assets,
+            evidence_ref=args.evidence_ref,
+            perf11_artifact=args.perf11_artifact,
+            out_path=args.out,
+            repo_slug=args.repo,
+            known_tags=known_tags,
         )
         print(output, file=sys.stderr if code != 0 else sys.stdout)
         return code
@@ -540,7 +631,15 @@ def main(argv: list[str] | None = None) -> int:
         )
         for note in notes:
             print(note)
-        return _print_result("check-pre-push-perf", errors)
+        result_code = _print_result("check-pre-push-perf", errors)
+        if result_code == 0 and args.evidence_out is not None:
+            if any(note.startswith("PERF-11: verified") for note in notes):
+                ev_code, ev_msg = write_perf11_evidence(
+                    root, head=args.head, out_path=args.evidence_out
+                )
+                print(ev_msg, file=sys.stderr if ev_code != 0 else sys.stdout)
+                return ev_code
+        return result_code
     if args.command == "check-perf-charts-portable":
         return _print_result(
             "check-perf-charts-portable",
