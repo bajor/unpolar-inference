@@ -22,6 +22,7 @@ from .metrics_history_git import (
     resolve_effective_measured_commit,
     resolve_entry_commit,
 )
+from .metrics_history_record import FULL_PACKAGE_BUILD_STEP
 from .perf11_gate import CHARTS_DIR_REL, MOBILE_FLOOR_CLASSES, check_perf11
 
 RELEASE_TAG_RE = re.compile(r"^v([1-9][0-9]*)\.(0|[1-9][0-9]*)\.0$")
@@ -501,8 +502,8 @@ def check_decisions_check_evidence_at_ref(root: Path, source_commit: str) -> lis
             val = item.get("value")
             if key in required_bools and val is True:
                 if key[1] == "full_package_build_pass":
-                    cmd_text = str(item.get("command") or "")
-                    if "swift build --disable-keychain -Xswiftc -warnings-as-errors" not in cmd_text:
+                    setup_steps = [part.strip() for part in str(item.get("command") or "").split("&&")[:-1]]
+                    if FULL_PACKAGE_BUILD_STEP not in setup_steps:
                         continue
                 seen.add(key)
             elif (

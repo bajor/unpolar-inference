@@ -142,6 +142,9 @@ def _find_profile_device_checks(
     return {}
 
 
+FULL_PACKAGE_BUILD_STEP = "swift build --disable-keychain -Xswiftc -warnings-as-errors"
+
+
 def validate_decisions_check_command(profile: str, command: str) -> None:
     """Validate that a decisions-check source command builds/invokes decisions check for profile."""
     text = command.strip()
@@ -150,9 +153,8 @@ def validate_decisions_check_command(profile: str, command: str) -> None:
             f"HIST-01: invalid --decisions-check-command for '{profile}': must be a runnable command without placeholders"
         )
     parts = [part.strip() for part in text.split("&&")]
-    full_build_step = "swift build --disable-keychain -Xswiftc -warnings-as-errors"
     allowed_setup_steps = {
-        full_build_step,
+        FULL_PACKAGE_BUILD_STEP,
         "swift build --disable-keychain --product decisions",
         "swift build --disable-keychain --product decisions-reference",
         'BIN_DIR="$(swift build --disable-keychain --show-bin-path)"',
@@ -178,30 +180,25 @@ def validate_decisions_check_command(profile: str, command: str) -> None:
         "swift build --disable-keychain --product decisions",
         "swift build --disable-keychain --product decisions-reference",
     )
-    has_builds = full_build_step in setup_set or all(step in setup_set for step in legacy_builds)
+    has_builds = FULL_PACKAGE_BUILD_STEP in setup_set or all(step in setup_set for step in legacy_builds)
     has_bin_dir = (
         'BIN_DIR="$(swift build --disable-keychain --show-bin-path)"' in setup_set
         or "BIN_DIR=$(swift build --disable-keychain --show-bin-path)" in setup_set
     )
     if len(tokens) >= 4 and tokens[:4] == ["swift", "run", "decisions", "check"]:
-        if not has_builds or not has_bin_dir:
-            raise ValueError(
-                f"HIST-01: --decisions-check-command for '{profile}' must build DecisionKit "
-                "and resolve BIN_DIR before invoking decisions check"
-            )
         rest = tokens[4:]
     elif len(tokens) >= 2 and tokens[1] == "check" and (
         tokens[0] in ("decisions", "$BIN_DIR/decisions") or tokens[0].endswith("/decisions")
     ):
-        if not has_builds or not has_bin_dir:
-            raise ValueError(
-                f"HIST-01: --decisions-check-command for '{profile}' must build DecisionKit "
-                "and resolve BIN_DIR before invoking decisions check"
-            )
         rest = tokens[2:]
     else:
         raise ValueError(
             f"HIST-01: --decisions-check-command for '{profile}' must invoke 'decisions check' directly (not '{tokens[0] if tokens else ''}')"
+        )
+    if not has_builds or not has_bin_dir:
+        raise ValueError(
+            f"HIST-01: --decisions-check-command for '{profile}' must build DecisionKit "
+            "and resolve BIN_DIR before invoking decisions check"
         )
 
     flags: dict[str, str] = {}
@@ -339,7 +336,7 @@ def run_decisions_check_with_provenance(
     model_env = "IOS_MODEL_DIR" if profile == "ios-decision" else "MAC_MODEL_DIR"
     manifest_arg = _portable_arg_path(root, manifest, model_env)
     repro_parts = [
-        "swift build --disable-keychain -Xswiftc -warnings-as-errors &&",
+        f"{FULL_PACKAGE_BUILD_STEP} &&",
         'BIN_DIR="$(swift build --disable-keychain --show-bin-path)" &&',
         f'"$BIN_DIR/decisions" check --manifest "{manifest_arg}"',
         f"--profile {profile} --contract-dir contract",
