@@ -18,12 +18,25 @@ sys.path.insert(0, str(SCRIPT_DIR.parent))
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from device_lock import device_lock
-from mobile_floor import MOBILE_FLOOR_PRIORITY, discover_reachable_mobile_floor_device
+from mobile_floor import (
+    MOBILE_FLOOR_PRIORITY,
+    discover_reachable_mobile_floor_device,
+    read_provenance_target_device_id,
+)
 
 
-def _discover_floor_mobile() -> tuple[str, str, str, str, str, str]:
-    """Dynamically locate one reachable floor-mobile device (iPhone Air first, iPad Air M3 fallback)."""
-    dev = discover_reachable_mobile_floor_device(require_reachable=True)
+def _discover_floor_mobile(
+    *,
+    project_path: Path | None = None,
+    pinned_device_id: str | None = None,
+) -> tuple[str, str, str, str, str, str]:
+    """Dynamically locate one reachable Xcode-eligible floor-mobile device (iPhone Air first, iPad Air M3 fallback)."""
+    dev = discover_reachable_mobile_floor_device(
+        require_reachable=True,
+        project_path=project_path,
+        scheme="HandlerMemoryProbe" if project_path is not None else None,
+        pinned_device_id=pinned_device_id,
+    )
     return (
         dev["core_id"],
         dev["udid"],
@@ -39,24 +52,49 @@ def main() -> int:
     parser.add_argument("--build-dir", type=Path, required=True)
     parser.add_argument("--raw-out-dir", type=Path, required=True)
     parser.add_argument("--out-json", type=Path, required=True)
+    parser.add_argument("--model-dir", type=Path, default=None, help="Optional pico-t dir to build under device_lock before running")
+    parser.add_argument("--device-id", type=str, default=None, help="Optional pinned UDID or CoreDevice ID matching the signed build")
     args = parser.parse_args()
 
     ios_dir = args.build_dir / "ios-picot"
     derived_dir = ios_dir / "DerivedData"
     app_path = derived_dir / "Build" / "Products" / "Release-iphoneos" / "HandlerMemoryProbe.app"
-    xctestrun_candidates = sorted(
-        (derived_dir / "Build" / "Products").glob("HandlerMemoryProbe*.xctestrun")
-    )
-    if not xctestrun_candidates:
-        raise RuntimeError(f"Missing .xctestrun under {derived_dir / 'Build/Products'}")
-    xctestrun = xctestrun_candidates[-1]
+    project_path = ios_dir / "project" / "ios" / "HandlerMemoryProbe.xcodeproj"
 
     args.raw_out_dir.mkdir(parents=True, exist_ok=True)
     run_started_epoch = time.time() - 5.0
 
     with device_lock("floor-mobile"):
-        core_id, udid, hardware_model, marketing_name, os_ver, os_build = _discover_floor_mobile()
+        pinned_id = args.device_id or (
+            None if args.model_dir is not None else read_provenance_target_device_id(ios_dir)
+        )
+        core_id, udid, hardware_model, marketing_name, os_ver, os_build = _discover_floor_mobile(
+            project_path=project_path if project_path.exists() else None,
+            pinned_device_id=pinned_id,
+        )
         dest_id = udid or core_id
+
+        if args.model_dir is not None:
+            subprocess.run(
+                [
+                    "sh",
+                    str(SCRIPT_DIR / "build_ios_qualification.sh"),
+                    "--model-dir",
+                    str(args.model_dir),
+                    "--out-dir",
+                    str(args.build_dir),
+                    "--device-id",
+                    dest_id,
+                ],
+                check=True,
+            )
+
+        xctestrun_candidates = sorted(
+            (derived_dir / "Build" / "Products").glob("HandlerMemoryProbe*.xctestrun")
+        )
+        if not xctestrun_candidates:
+            raise RuntimeError(f"Missing .xctestrun under {derived_dir / 'Build/Products'}")
+        xctestrun = xctestrun_candidates[-1]
 
         # Install the signed app carrying embedded BenchBundledModel.framework (with pico-t-Q8_0.gguf).
         subprocess.run(

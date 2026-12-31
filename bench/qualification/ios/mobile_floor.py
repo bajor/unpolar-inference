@@ -38,6 +38,9 @@ def ordered_mobile_floor_devices_from_payload(data: dict[str, Any]) -> list[dict
             continue
         if str(conn.get("tunnelState") or "") == "unavailable":
             continue
+        dev_mode = props.get("developerModeStatus")
+        if dev_mode is not None and str(dev_mode) != "enabled":
+            continue
         candidates.append(
             (
                 priority.get(product_type, len(MOBILE_FLOOR_PRIORITY)),
@@ -101,6 +104,87 @@ def is_device_reachable(core_id: str) -> bool:
         lock_json.unlink(missing_ok=True)
 
 
+def parse_eligible_ios_destination_ids(showdestinations_output: str) -> set[str]:
+    """Extract eligible physical iOS destination IDs from xcodebuild -showdestinations output."""
+    eligible: set[str] = set()
+    in_ineligible = False
+    for raw_line in showdestinations_output.splitlines():
+        line = raw_line.strip()
+        if line.startswith("Ineligible destinations"):
+            in_ineligible = True
+            continue
+        if line.startswith("Available destinations"):
+            in_ineligible = False
+            continue
+        if in_ineligible or "platform:iOS," not in line:
+            continue
+        for part in line.strip("{}").split(","):
+            token = part.strip()
+            if token.startswith("id:"):
+                dest_id = token[3:].strip()
+                if dest_id and "placeholder" not in dest_id.lower():
+                    eligible.add(dest_id)
+    return eligible
+
+
+def is_device_xcode_eligible(
+    core_id: str,
+    udid: str,
+    *,
+    project_path: Path | None = None,
+    scheme: str | None = None,
+) -> bool:
+    """Return True when Developer Disk Image services and (if given) Xcode destinations accept the device."""
+    if not core_id:
+        return False
+    with tempfile.NamedTemporaryFile(
+        prefix="unpolar-floor-ddi-", suffix=".json", delete=False
+    ) as tf:
+        ddi_json = Path(tf.name)
+    try:
+        proc = subprocess.run(
+            [
+                "xcrun",
+                "devicectl",
+                "device",
+                "info",
+                "ddiServices",
+                "--device",
+                core_id,
+                "--json-output",
+                str(ddi_json),
+            ],
+            capture_output=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return False
+    finally:
+        ddi_json.unlink(missing_ok=True)
+
+    if project_path is not None and scheme and project_path.exists():
+        dest_proc = subprocess.run(
+            [
+                "xcodebuild",
+                "-project",
+                str(project_path),
+                "-scheme",
+                scheme,
+                "-showdestinations",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if dest_proc.returncode != 0:
+            return False
+        eligible_ids = parse_eligible_ios_destination_ids(
+            f"{dest_proc.stdout}\n{dest_proc.stderr}"
+        )
+        return any(ident and ident in eligible_ids for ident in (udid, core_id))
+    return True
+
+
 def list_devicectl_devices() -> dict[str, Any]:
     """Query xcrun devicectl list devices as JSON."""
     with tempfile.NamedTemporaryFile(
@@ -118,23 +202,57 @@ def list_devicectl_devices() -> dict[str, Any]:
         tmp_json.unlink(missing_ok=True)
 
 
-def discover_reachable_mobile_floor_device(*, require_reachable: bool = True) -> dict[str, Any]:
-    """Select one floor-mobile device (iPhone Air first, iPad Air M3 fallback) verifying lockState."""
+def read_provenance_target_device_id(ios_dir: Path) -> str | None:
+    """Return target_device_id recorded in ios-picot/build-provenance.json, if present."""
+    prov_path = ios_dir / "build-provenance.json"
+    if not prov_path.is_file():
+        return None
+    try:
+        data = json.loads(prov_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    val = str(data.get("target_device_id") or "").strip()
+    return val or None
+
+
+def discover_reachable_mobile_floor_device(
+    *,
+    require_reachable: bool = True,
+    project_path: Path | None = None,
+    scheme: str | None = None,
+    pinned_device_id: str | None = None,
+) -> dict[str, Any]:
+    """Select one floor-mobile device (iPhone Air first, iPad Air M3 fallback) verifying lockState & Xcode eligibility."""
     ordered = ordered_mobile_floor_devices_from_payload(list_devicectl_devices())
+    if pinned_device_id:
+        ordered = [
+            cand
+            for cand in ordered
+            if pinned_device_id in (cand["udid"], cand["core_id"])
+        ]
+        if not ordered:
+            raise RuntimeError(
+                f"Pinned signed floor-mobile device '{pinned_device_id}' is not paired or has Developer Mode disabled."
+            )
     if not ordered:
         raise RuntimeError(
             f"No paired admitted mobile floor device ({list(MOBILE_FLOOR_PRIORITY)}) "
-            "found via xcrun devicectl list devices"
+            "with Developer Mode enabled found via xcrun devicectl list devices"
         )
     for cand in ordered:
-        if is_device_reachable(cand["core_id"]):
-            return cand
+        if not is_device_reachable(cand["core_id"]):
+            continue
+        if not is_device_xcode_eligible(
+            cand["core_id"], cand["udid"], project_path=project_path, scheme=scheme
+        ):
+            continue
+        return cand
     if not require_reachable:
         return ordered[0]
     models = ", ".join(cand["hardware_model"] for cand in ordered)
     raise RuntimeError(
-        f"Paired floor-mobile device(s) ({models}) are locked or unreachable via "
-        "xcrun devicectl device info lockState; unlock one device or record a blocked history entry."
+        f"Paired floor-mobile device(s) ({models}) are locked, unreachable, or ineligible for Xcode "
+        "(lockState / ddiServices / -showdestinations); unlock/prepare one device or record a blocked history entry."
     )
 
 
@@ -144,10 +262,18 @@ def main() -> int:
     parser.add_argument(
         "--require-reachable",
         action="store_true",
-        help="Fail when paired candidates do not answer lockState",
+        help="Fail when paired candidates do not answer lockState or fail Xcode eligibility",
     )
+    parser.add_argument("--project", type=Path, default=None, help="Optional .xcodeproj for -showdestinations check")
+    parser.add_argument("--scheme", type=str, default=None, help="Optional Xcode scheme for -showdestinations check")
+    parser.add_argument("--device-id", type=str, default=None, help="Optional pinned UDID or CoreDevice ID")
     args = parser.parse_args()
-    device = discover_reachable_mobile_floor_device(require_reachable=args.require_reachable)
+    device = discover_reachable_mobile_floor_device(
+        require_reachable=args.require_reachable,
+        project_path=args.project,
+        scheme=args.scheme,
+        pinned_device_id=args.device_id,
+    )
     if args.udid:
         print(device["udid"] or device["core_id"])
     else:
