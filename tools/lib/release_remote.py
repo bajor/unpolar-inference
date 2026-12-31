@@ -87,84 +87,103 @@ def fetch_remote_release_snapshot(
         ledger, errs = load_git_ref_tag_ledger(root)
         return RemoteReleaseSnapshot(False, None, {}, (), ledger), errs
 
-    ls_proc = run_git(
-        root,
-        ["ls-remote", remote, "refs/heads/main", "refs/tags/*", REMOTE_TAG_LEDGER_REF],
-        check=False,
-    )
-    if ls_proc.returncode != 0:
-        detail = ls_proc.stderr.decode("utf-8", errors="replace").strip()
-        return (
-            RemoteReleaseSnapshot(True, None, {}, (), {}),
-            [f"REL-02: failed to query remote snapshot from '{remote}': {detail}"],
+    for _attempt in range(3):
+        ls_proc = run_git(
+            root,
+            ["ls-remote", remote, "refs/heads/main", "refs/tags/*", REMOTE_TAG_LEDGER_REF],
+            check=False,
         )
-
-    main_sha: str | None = None
-    has_remote_ledger = False
-    direct: dict[str, str] = {}
-    peeled: dict[str, str] = {}
-    noncanonical: set[str] = set()
-    for raw_line in ls_proc.stdout.decode("utf-8", errors="replace").splitlines():
-        parts = raw_line.split()
-        if len(parts) != 2:
-            continue
-        sha, ref_name = parts[0], parts[1]
-        if ref_name == "refs/heads/main":
-            main_sha = sha
-        elif ref_name == REMOTE_TAG_LEDGER_REF:
-            has_remote_ledger = True
-        elif ref_name.startswith("refs/tags/"):
-            tag_raw = ref_name[len("refs/tags/") :]
-            is_peeled = tag_raw.endswith("^{}")
-            tag = tag_raw[:-3] if is_peeled else tag_raw
-            if NONCANONICAL_RELEASE_TAG_RE.match(tag):
-                noncanonical.add(tag)
-            elif parse_release_tag(tag) is not None:
-                if is_peeled:
-                    peeled[tag] = sha
-                else:
-                    direct[tag] = sha
-
-    remote_tags = dict(direct)
-    remote_tags.update(peeled)
-
-    local_proc = run_git(
-        root, ["for-each-ref", "--format=%(refname:short)", "refs/tags"], check=False
-    )
-    local_names = (
-        set(local_proc.stdout.decode("utf-8", errors="replace").splitlines())
-        if local_proc.returncode == 0
-        else set()
-    )
-
-    refspecs: list[str] = []
-    if main_sha is not None:
-        refspecs.append("refs/heads/main:refs/remotes/origin/main")
-    if has_remote_ledger:
-        refspecs.append(f"+{REMOTE_TAG_LEDGER_REF}:{REMOTE_TAG_LEDGER_REF}")
-    for tag in sorted(remote_tags):
-        if tag not in local_names:
-            refspecs.append(f"refs/tags/{tag}:refs/tags/{tag}")
-
-    if refspecs:
-        fetch_proc = run_git(root, ["fetch", "--no-tags", remote, *refspecs], check=False)
-        if fetch_proc.returncode != 0:
-            detail = fetch_proc.stderr.decode("utf-8", errors="replace").strip()
+        if ls_proc.returncode != 0:
+            detail = ls_proc.stderr.decode("utf-8", errors="replace").strip()
             return (
-                RemoteReleaseSnapshot(True, main_sha, remote_tags, tuple(sorted(noncanonical)), {}),
-                [f"REL-02: failed to fetch remote release snapshot from '{remote}': {detail}"],
+                RemoteReleaseSnapshot(True, None, {}, (), {}),
+                [f"REL-02: failed to query remote snapshot from '{remote}': {detail}"],
             )
 
-    ledger, ledger_errs = load_git_ref_tag_ledger(root)
+        main_sha: str | None = None
+        remote_ledger_sha: str | None = None
+        direct: dict[str, str] = {}
+        peeled: dict[str, str] = {}
+        noncanonical: set[str] = set()
+        for raw_line in ls_proc.stdout.decode("utf-8", errors="replace").splitlines():
+            parts = raw_line.split()
+            if len(parts) != 2:
+                continue
+            sha, ref_name = parts[0], parts[1]
+            if ref_name == "refs/heads/main":
+                main_sha = sha
+            elif ref_name == REMOTE_TAG_LEDGER_REF:
+                remote_ledger_sha = sha
+            elif ref_name.startswith("refs/tags/"):
+                tag_raw = ref_name[len("refs/tags/") :]
+                is_peeled = tag_raw.endswith("^{}")
+                tag = tag_raw[:-3] if is_peeled else tag_raw
+                if NONCANONICAL_RELEASE_TAG_RE.match(tag):
+                    noncanonical.add(tag)
+                elif parse_release_tag(tag) is not None:
+                    if is_peeled:
+                        peeled[tag] = sha
+                    else:
+                        direct[tag] = sha
+
+        remote_tags = dict(direct)
+        remote_tags.update(peeled)
+
+        local_proc = run_git(
+            root, ["for-each-ref", "--format=%(refname:short)", "refs/tags"], check=False
+        )
+        local_names = (
+            set(local_proc.stdout.decode("utf-8", errors="replace").splitlines())
+            if local_proc.returncode == 0
+            else set()
+        )
+
+        refspecs: list[str] = []
+        if main_sha is not None:
+            refspecs.append("+refs/heads/main:refs/remotes/origin/main")
+        if remote_ledger_sha is not None:
+            refspecs.append(f"+{REMOTE_TAG_LEDGER_REF}:{REMOTE_TAG_LEDGER_REF}")
+        for tag in sorted(remote_tags):
+            if tag not in local_names:
+                refspecs.append(f"refs/tags/{tag}:refs/tags/{tag}")
+
+        if refspecs:
+            fetch_proc = run_git(root, ["fetch", "--no-tags", remote, *refspecs], check=False)
+            if fetch_proc.returncode != 0:
+                detail = fetch_proc.stderr.decode("utf-8", errors="replace").strip()
+                return (
+                    RemoteReleaseSnapshot(True, main_sha, remote_tags, tuple(sorted(noncanonical)), {}),
+                    [f"REL-02: failed to fetch remote release snapshot from '{remote}': {detail}"],
+                )
+
+        # Verify fetched refs match the advertised ls-remote snapshot (retry if another release raced).
+        drifted = False
+        if main_sha is not None:
+            got_main = run_git(root, ["rev-parse", "--verify", "refs/remotes/origin/main"], check=False)
+            if got_main.returncode != 0 or got_main.stdout.decode("utf-8").strip() != main_sha:
+                drifted = True
+        if remote_ledger_sha is not None:
+            got_ledger = run_git(root, ["rev-parse", "--verify", REMOTE_TAG_LEDGER_REF], check=False)
+            if got_ledger.returncode != 0 or got_ledger.stdout.decode("utf-8").strip() != remote_ledger_sha:
+                drifted = True
+        if drifted:
+            continue
+
+        ledger, ledger_errs = load_git_ref_tag_ledger(root)
+        return (
+            RemoteReleaseSnapshot(
+                has_origin=True,
+                main_sha=main_sha,
+                remote_tags=remote_tags,
+                noncanonical_tags=tuple(sorted(noncanonical)),
+                ledger_known=ledger,
+            ),
+            ledger_errs,
+        )
+
     return (
-        RemoteReleaseSnapshot(
-            has_origin=True,
-            main_sha=main_sha,
-            remote_tags=remote_tags,
-            noncanonical_tags=tuple(sorted(noncanonical)),
-            ledger_known=ledger,
-        ),
-        ledger_errs,
+        RemoteReleaseSnapshot(True, None, {}, (), {}),
+        [f"REL-02: remote snapshot on '{remote}' kept drifting during fetch; retry release"],
     )
 
 
@@ -398,3 +417,95 @@ def publish_github_release(
         detail = (proc.stderr or proc.stdout).strip()
         return 1, f"REL-02: gh release create {tag} failed: {detail}"
     return 0, f"REL-02: published GitHub Release {tag} on {repo_slug}"
+
+
+def fetch_candidate_ci_artifact(
+    root: Path,
+    *,
+    commit_sha: str,
+    repo_slug: str,
+    out_dir: Path,
+    gh_runner: Callable[[list[str]], subprocess.CompletedProcess[str]] | None = None,
+) -> tuple[str, str | None, Path | None, str]:
+    """Verify commit_sha has its own green main CI run and download its perf11-evidence artifact.
+
+    Returns (status, run_url, artifact_path, detail) where status is one of:
+    'passed', 'failed', 'pending', 'error'.
+    """
+    def _run_gh(args: list[str]) -> subprocess.CompletedProcess[str]:
+        if gh_runner is not None:
+            return gh_runner(args)
+        return subprocess.run(args, cwd=root, capture_output=True, text=True, check=False)
+
+    api_proc = _run_gh(
+        [
+            "gh", "api",
+            f"repos/{repo_slug}/actions/runs?head_sha={commit_sha}&event=push&branch=main",
+        ]
+    )
+    if api_proc.returncode != 0:
+        detail = (api_proc.stderr or api_proc.stdout).strip()
+        return "error", None, None, f"failed querying CI runs for {commit_sha[:12]}: {detail}"
+    try:
+        doc = json.loads(api_proc.stdout or "{}")
+    except json.JSONDecodeError as exc:
+        return "error", None, None, f"invalid CI runs JSON for {commit_sha[:12]}: {exc}"
+    runs = [r for r in (doc.get("workflow_runs") or []) if isinstance(r, dict)]
+    if not runs:
+        return "pending", None, None, f"no main push CI run recorded yet for {commit_sha[:12]}"
+
+    successful = [r for r in runs if r.get("status") == "completed" and r.get("conclusion") == "success"]
+    if successful:
+        chosen = successful[0]
+        run_id = str(chosen.get("id") or "")
+        run_url = str(chosen.get("html_url") or "") or None
+        art_dir = out_dir / "ci-artifacts" / commit_sha[:12]
+        art_dir.mkdir(parents=True, exist_ok=True)
+        dl = _run_gh(
+            [
+                "gh", "run", "download", run_id,
+                "--name", f"perf11-evidence-{commit_sha}",
+                "--repo", repo_slug,
+                "--dir", str(art_dir),
+            ]
+        )
+        art_file = art_dir / "perf11-evidence.json"
+        if dl.returncode != 0 or not art_file.is_file():
+            detail = (dl.stderr or dl.stdout).strip()
+            return "error", run_url, None, f"missing perf11-evidence artifact for green run {run_id}: {detail}"
+        return "passed", run_url, art_file, f"verified green CI run {run_id}"
+
+    if any(r.get("status") != "completed" for r in runs):
+        return "pending", None, None, f"main push CI run still in progress for {commit_sha[:12]}"
+    return "failed", None, None, f"main push CI run did not succeed for {commit_sha[:12]}"
+
+
+def is_github_release_complete(
+    root: Path,
+    *,
+    tag: str,
+    repo_slug: str,
+    asset_name: str = "release.json",
+    gh_runner: Callable[[list[str]], subprocess.CompletedProcess[str]] | None = None,
+) -> tuple[bool, str | None]:
+    """Return (is_complete, error) where is_complete is True iff published non-draft with asset_name."""
+    def _run_gh(args: list[str]) -> subprocess.CompletedProcess[str]:
+        if gh_runner is not None:
+            return gh_runner(args)
+        return subprocess.run(args, cwd=root, capture_output=True, text=True, check=False)
+
+    view = _run_gh(["gh", "release", "view", tag, "--repo", repo_slug, "--json", "isDraft,assets"])
+    if view.returncode != 0:
+        return False, None
+    try:
+        doc = json.loads(view.stdout or "{}")
+    except json.JSONDecodeError as exc:
+        return False, f"REL-02: invalid gh release view output for {tag}: {exc}"
+    if doc.get("isDraft") is True:
+        return False, None
+    has_asset = any(
+        isinstance(a, dict) and str(a.get("name") or "") == asset_name
+        for a in (doc.get("assets") or [])
+    )
+    return has_asset, None
+

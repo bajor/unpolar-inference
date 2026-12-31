@@ -19,11 +19,7 @@ extension HistoryLoader {
             checkMode
             ? try loadAndVerifyChartTagSnapshot(chartsDir: chartsDir, liveTags: liveTags)
             : nil
-        let selectedTags =
-            committed
-            ?? filterSnapshotTagsForRender(
-                liveTags: liveTags, repoRoot: repoRoot, entries: entries
-            )
+        let selectedTags = committed ?? liveTags
         let tagsByCommit = mapTagsToCommits(
             tagToCommit: selectedTags, repoRoot: repoRoot, entries: entries
         )
@@ -36,10 +32,7 @@ extension HistoryLoader {
         entries: [HistoryEntryRecord] = []
     ) -> [String: [String]] {
         let liveTags = collectLiveReleaseTags(repoRoot: repoRoot)
-        let filtered = filterSnapshotTagsForRender(
-            liveTags: liveTags, repoRoot: repoRoot, entries: entries
-        )
-        return mapTagsToCommits(tagToCommit: filtered, repoRoot: repoRoot, entries: entries)
+        return mapTagsToCommits(tagToCommit: liveTags, repoRoot: repoRoot, entries: entries)
     }
 
     private static func collectLiveReleaseTags(repoRoot: URL) -> [String: String] {
@@ -93,28 +86,6 @@ extension HistoryLoader {
             }
         }
         return releases
-    }
-
-    private static func filterSnapshotTagsForRender(
-        liveTags: [String: String],
-        repoRoot: URL,
-        entries: [HistoryEntryRecord]
-    ) -> [String: String] {
-        let latestEntry = entries.max {
-            ($0.recordedAtUTC, $0.fileName) < ($1.recordedAtUTC, $1.fileName)
-        }
-        let latestCommit = latestEntry?.measuredCommit
-        let latestTree = latestEntry?.codeTreeHash
-        var selected: [String: String] = [:]
-        for (tagName, commitSHA) in liveTags {
-            let eff = resolveEffectiveMeasuredCommit(repoRoot: repoRoot, commitSHA: commitSHA)
-            let tree = computeCodeTreeHash(repoRoot: repoRoot, commitSHA: eff)
-            let isLatestCommit = (latestCommit == commitSHA || latestCommit == eff)
-            let isLatestTree = latestTree.map { !$0.isEmpty && tree == $0 } ?? false
-            if isLatestCommit || isLatestTree { continue }
-            selected[tagName] = commitSHA
-        }
-        return selected
     }
 
     private static func mapTagsToCommits(

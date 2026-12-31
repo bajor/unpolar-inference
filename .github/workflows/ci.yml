@@ -200,10 +200,13 @@ jobs:
               perf/*|bump/*) target_ref="refs/heads/$PR_HEAD_REF" ;;
             esac
             printf '%s %s %s %s\n' "$target_ref" "$PR_HEAD_SHA" "$target_ref" "$PR_BASE_SHA" \
-              | python3 tools/inference check-pre-push-perf --head "$PR_HEAD_SHA" --evidence-out build/perf11/perf11-evidence.json
-          else
+              | python3 tools/inference check-pre-push-perf --head "$PR_HEAD_SHA"
+          elif [ "$PUSH_REF" = "refs/heads/main" ]; then
             printf '%s %s %s %s\n' "$PUSH_REF" "$HEAD_SHA" "$PUSH_REF" "${BEFORE_SHA:-0000000000000000000000000000000000000000}" \
               | python3 tools/inference check-pre-push-perf --head "$HEAD_SHA" --evidence-out build/perf11/perf11-evidence.json
+          else
+            printf '%s %s %s %s\n' "$PUSH_REF" "$HEAD_SHA" "$PUSH_REF" "${BEFORE_SHA:-0000000000000000000000000000000000000000}" \
+              | python3 tools/inference check-pre-push-perf --head "$HEAD_SHA"
           fi
       - name: Verify REL-02 release-tag and binary-target invariants
         run: python3 tools/inference check-rel02 --check-remote-tags --verify-post-078b-tag-perf11
@@ -332,8 +335,8 @@ jobs:
             "${base_args[@]}" \
             "${artifact_args[@]}"
       - name: Upload release.json workflow artifact
-        if: ${{ hashFiles('build/release/release.json') != '' }}
+        if: ${{ hashFiles('build/release/**/release.json') != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: decisionkit-release-${{ github.sha }}
-          path: build/release/release.json
+          path: build/release

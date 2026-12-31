@@ -389,15 +389,10 @@ extension DecisionsReleaseInfoCommand {
     }
 
     private static func parseLlamaCppReleaseTag(from url: String) -> String? {
-        let prefix = "https://github.com/bajor/unpolar-inference/releases/download/"
-        guard url.hasPrefix(prefix) else { return nil }
-        let parts = url.dropFirst(prefix.count).split(
-            separator: "/", omittingEmptySubsequences: false)
-        guard parts.count == 2 else { return nil }
-        let tag = String(parts[0])
-        let asset = String(parts[1])
-        guard tag.hasPrefix("llamacpp-"), asset.hasSuffix(".xcframework.zip") else { return nil }
-        return tag
+        let pattern =
+            "^https://github\\.com/bajor/unpolar-inference/releases/download/"
+            + "(llamacpp-[A-Za-z0-9._-]+-[0-9a-f]{8,})/([A-Za-z0-9._-]+\\.xcframework\\.zip)$"
+        return firstRegexCapture(in: url, pattern: pattern)
     }
 
     private struct ExpectedXCFramework {

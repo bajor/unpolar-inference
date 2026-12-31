@@ -473,11 +473,12 @@ class ReleasePipelineTests(unittest.TestCase):
             self.assertTrue(any(f"v{next_ver}.0.0" in e for e in jump_errs), jump_errs)
             _git(repo, "tag", "-d", "v99.1.0")
 
-            # Noncanonical leading-zero MINOR tag (v7.01.0) is rejected.
-            _git(repo, "tag", "-a", f"v{cur_ver}.01.0", "-m", "Leading zero minor", "HEAD")
-            noncanon_errs = check_rel02(repo, require_main=True)
-            self.assertTrue(any("noncanonical" in e for e in noncanon_errs), noncanon_errs)
-            _git(repo, "tag", "-d", f"v{cur_ver}.01.0")
+            # Noncanonical leading-zero MINOR/patch tags (v7.01.0, v7.1.00) are rejected.
+            for bad_tag in (f"v{cur_ver}.01.0", f"v{cur_ver}.1.00"):
+                _git(repo, "tag", "-a", bad_tag, "-m", "Leading zero", "HEAD")
+                noncanon_errs = check_rel02(repo, require_main=True)
+                self.assertTrue(any("noncanonical" in e for e in noncanon_errs), noncanon_errs)
+                _git(repo, "tag", "-d", bad_tag)
 
             # Top-level outcome="fail" floor record fails post-078b tag PERF-11 audit.
             seed_floor_evidence(repo)
@@ -551,9 +552,21 @@ class ReleasePipelineTests(unittest.TestCase):
             self.assertNotEqual(req_code, 0)
             self.assertIn("--perf11-artifact", req_out)
 
-            # Publish initial release v{cur_ver}.0.0, then resume incomplete GitHub Release + asset upload.
+            # Publish initial release v{cur_ver}.0.0 without origin: --publish-github-release refuses.
             rel_out = repo / "build/release/release.json"
-            ok_code, ok_out = run_release_publish(repo, head="HEAD", out_path=rel_out)
+            no_orig_code, no_orig_out = run_release_publish(
+                repo, head="HEAD", publish_github_release=True, out_path=rel_out
+            )
+            self.assertNotEqual(no_orig_code, 0)
+            self.assertIn("origin", no_orig_out)
+
+            # Attach bare origin remote and push main + initial v{cur_ver}.0.0 atomically.
+            origin = Path(tempfile.mkdtemp(prefix="unpolar-078b-resume-origin-"))
+            self.addCleanup(shutil.rmtree, origin, True)
+            _git(origin, "init", "--bare", "-b", "main")
+            _git(repo, "remote", "add", "origin", str(origin))
+            _git(repo, "push", "-u", "origin", "main")
+            ok_code, ok_out = run_release_publish(repo, head="HEAD", push=True, out_path=rel_out)
             self.assertEqual(ok_code, 0, ok_out)
             tag = f"v{cur_ver}.0.0"
 
@@ -666,6 +679,7 @@ class ReleasePipelineTests(unittest.TestCase):
 
             # Evidence-only follow-up push for unreleased shipped commit emits PERF-11 artifact AND publishes!
             ev_followup_sha = seed_floor_evidence(repo)
+            _git(repo, "push", "origin", "main")
             ev_art = repo / "build/perf11/evidence-followup.json"
             pre_push_proc = subprocess.run(
                 [
@@ -689,6 +703,7 @@ class ReleasePipelineTests(unittest.TestCase):
                 repo,
                 head=ev_followup_sha,
                 base=docs_sha,
+                push=True,
                 perf11_artifact=ev_art,
                 require_perf11_artifact=True,
             )
@@ -739,13 +754,68 @@ class ReleasePipelineTests(unittest.TestCase):
             c2_sha = seed_floor_evidence(repo)
             _git(repo, "push", "origin", "main")
 
-            # Running release_publish on C2 with reconcile_main=True tags C1 FIRST then C2 SECOND!
+            # Pending CI on C1 stops reconciliation without advancing tags to C2.
+            c2_art = repo / "build/perf11/c2.json"
+            self.assertEqual(write_perf11_evidence(repo, head=c2_sha, out_path=c2_art)[0], 0)
+            c1_art = repo / "build/perf11/c1.json"
+            self.assertEqual(write_perf11_evidence(repo, head=c1_sha, out_path=c1_art)[0], 0)
+
+            pend_code, pend_out = run_release_publish(
+                repo,
+                head=c2_sha,
+                push=True,
+                reconcile_main=True,
+                perf11_artifact=c2_art,
+                require_perf11_artifact=True,
+                ci_verifier=lambda _sha: ("pending", None, None, "still running"),
+            )
+            self.assertNotEqual(pend_code, 0)
+            self.assertIn("CI status=pending", pend_out)
+
+            # Retryable remote asset error on C1 stops reconciliation without skipping to C2.
+            err_code, err_out = run_release_publish(
+                repo,
+                head=c2_sha,
+                push=True,
+                reconcile_main=True,
+                verify_remote_assets=True,
+                perf11_artifact=c2_art,
+                require_perf11_artifact=True,
+                asset_checker=lambda _url, _sha: (False, "HTTP 503"),
+                ci_verifier=lambda _sha: ("passed", "https://example/run/1", c1_art, "ok"),
+            )
+            self.assertNotEqual(err_code, 0)
+            self.assertIn("retryable remote asset check failed", err_out)
+
+            # Once C1's own CI + artifact pass, reconciliation tags C1 FIRST then C2 SECOND using canonical release.json!
+            gh_created: list[list[str]] = []
+
+            def fake_gh(args: list[str]) -> subprocess.CompletedProcess[str]:
+                if args[:3] == ["gh", "release", "view"]:
+                    return subprocess.CompletedProcess(args, 1, "", "not found")
+                if args[:3] == ["gh", "release", "create"]:
+                    gh_created.append(args)
+                return subprocess.CompletedProcess(args, 0, "ok", "")
+
             rec_code, rec_out = run_release_publish(
-                repo, head=c2_sha, push=True, reconcile_main=True
+                repo,
+                head=c2_sha,
+                push=True,
+                publish_github_release=True,
+                reconcile_main=True,
+                out_path=repo / "build/release/release.json",
+                perf11_artifact=c2_art,
+                require_perf11_artifact=True,
+                gh_runner=fake_gh,
+                ci_verifier=lambda _sha: ("passed", "https://example/run/1", c1_art, "ok"),
             )
             self.assertEqual(rec_code, 0, rec_out)
             self.assertEqual(_git(origin, "rev-parse", f"v{cur_ver}.1.0^{{commit}}"), c1_sha)
             self.assertEqual(_git(origin, "rev-parse", f"v{cur_ver}.2.0^{{commit}}"), c2_sha)
+            self.assertTrue(
+                all(Path(c[4]).name == "release.json" for c in gh_created),
+                f"Every reconciled release asset must be named release.json: {gh_created}",
+            )
 
             # GitHub-only publication refuses when origin tag mismatches local target commit.
             _git(repo, "tag", "-f", "-a", f"v{cur_ver}.2.0", "-m", "Local mismatch", c1_sha)
