@@ -204,7 +204,11 @@ def seed_floor_evidence(
                 ("macos-decision", "reference_delta"),
                 ("ios-decision", "trim_divergence"),
             ):
-                cmd = f"tools/inference run-decisions-check --profile {prof}"
+                cmd = (
+                    'swift build --disable-keychain -Xswiftc -warnings-as-errors && '
+                    'BIN_DIR="$(swift build --disable-keychain --show-bin-path)" && '
+                    f'"$BIN_DIR/decisions" check --profile {prof} --contract-dir contract'
+                )
                 wl = f"decisions-check:{prof}"
                 mac_values.extend(
                     [
@@ -672,6 +676,7 @@ class ReleasePipelineTests(unittest.TestCase):
             orig_src = (repo / mod_rel).read_text(encoding="utf-8")
             unreleased_sha = commit_file(repo, mod_rel, orig_src + "// pending\n", msg="Pending src")
             docs_sha = commit_file(repo, "docs/after-pending.md", "# Docs\n", msg="Docs after pending")
+            _git(repo, "push", "origin", "main")
             base_code, base_out = run_release_publish(repo, head=docs_sha, base=unreleased_sha)
             self.assertEqual(base_code, 0, base_out)
             self.assertIn("tagging nothing", base_out)
@@ -747,7 +752,12 @@ class ReleasePipelineTests(unittest.TestCase):
             c0_code, c0_out = run_release_publish(repo, head="HEAD", push=True)
             self.assertEqual(c0_code, 0, c0_out)
 
-            # Two overlapping green commits C1 and C2 land on main before release runs.
+            # Multi-commit push containing unmeasured intermediate commits skips them cleanly
+            # during --reconcile-main without querying CI for intermediate commits!
+            c0_sha = _git(repo, "rev-parse", "HEAD")
+            c0_art = repo / "build/perf11/c0.json"
+            self.assertEqual(write_perf11_evidence(repo, head=c0_sha, out_path=c0_art)[0], 0)
+            commit_file(repo, mod_rel, (repo / mod_rel).read_text(encoding="utf-8") + "\n", msg="Unmeasured intermediate")
             commit_file(repo, mod_rel, (repo / mod_rel).read_text(encoding="utf-8") + "\n", msg="C1")
             c1_sha = seed_floor_evidence(repo)
             commit_file(repo, mod_rel, (repo / mod_rel).read_text(encoding="utf-8") + "\n", msg="C2")
@@ -773,6 +783,10 @@ class ReleasePipelineTests(unittest.TestCase):
             self.assertIn("CI status=pending", pend_out)
 
             # Retryable remote asset error on C1 stops reconciliation without skipping to C2.
+            artifacts_by_sha = {
+                c0_sha: ("passed", "https://example/run/0", c0_art, "ok"),
+                c1_sha: ("passed", "https://example/run/1", c1_art, "ok"),
+            }
             err_code, err_out = run_release_publish(
                 repo,
                 head=c2_sha,
@@ -782,12 +796,13 @@ class ReleasePipelineTests(unittest.TestCase):
                 perf11_artifact=c2_art,
                 require_perf11_artifact=True,
                 asset_checker=lambda _url, _sha: (False, "HTTP 503"),
-                ci_verifier=lambda _sha: ("passed", "https://example/run/1", c1_art, "ok"),
+                ci_verifier=lambda sha: artifacts_by_sha[sha],
             )
             self.assertNotEqual(err_code, 0)
             self.assertIn("retryable remote asset check failed", err_out)
 
-            # Once C1's own CI + artifact pass, reconciliation tags C1 FIRST then C2 SECOND using canonical release.json!
+            # Reconciliation resumes incomplete v{cur_ver}.0.0 with its own original CI run/artifact,
+            # then tags C1 FIRST and C2 SECOND using canonical release.json!
             gh_created: list[list[str]] = []
 
             def fake_gh(args: list[str]) -> subprocess.CompletedProcess[str]:
@@ -800,6 +815,7 @@ class ReleasePipelineTests(unittest.TestCase):
             rec_code, rec_out = run_release_publish(
                 repo,
                 head=c2_sha,
+                base=c1_sha,
                 push=True,
                 publish_github_release=True,
                 reconcile_main=True,
@@ -807,11 +823,12 @@ class ReleasePipelineTests(unittest.TestCase):
                 perf11_artifact=c2_art,
                 require_perf11_artifact=True,
                 gh_runner=fake_gh,
-                ci_verifier=lambda _sha: ("passed", "https://example/run/1", c1_art, "ok"),
+                ci_verifier=lambda sha: artifacts_by_sha[sha],
             )
             self.assertEqual(rec_code, 0, rec_out)
             self.assertEqual(_git(origin, "rev-parse", f"v{cur_ver}.1.0^{{commit}}"), c1_sha)
             self.assertEqual(_git(origin, "rev-parse", f"v{cur_ver}.2.0^{{commit}}"), c2_sha)
+            self.assertEqual(len(gh_created), 3, gh_created)
             self.assertTrue(
                 all(Path(c[4]).name == "release.json" for c in gh_created),
                 f"Every reconciled release asset must be named release.json: {gh_created}",
