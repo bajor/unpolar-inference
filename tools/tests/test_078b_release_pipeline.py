@@ -62,37 +62,11 @@ def _git(repo: Path, *args: str) -> str:
     return proc.stdout.strip()
 
 
+from _release_charts_helper import render_charts
+
+
 def _render_charts(repo: Path) -> None:
-    swiftc = shutil.which("swiftc")
-    sources = sorted((REPO_ROOT / "Sources" / "perf-charts").glob("*.swift"))
-    assert swiftc and sources, "swiftc and Sources/perf-charts required"
-    hasher = hashlib.sha256()
-    for src in sources:
-        hasher.update(src.name.encode("utf-8"))
-        hasher.update(src.read_bytes())
-    cache_dir = Path(tempfile.gettempdir()) / "unpolar-perf-charts-bin"
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    bin_path = cache_dir / f"perf-charts-{hasher.hexdigest()[:16]}"
-    if not bin_path.is_file():
-        tmp_bin = cache_dir / f".perf-charts-test-{os.getpid()}-{hasher.hexdigest()[:12]}"
-        subprocess.run(
-            [swiftc, "-parse-as-library", "-O", *[str(p) for p in sources], "-o", str(tmp_bin)],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        os.replace(tmp_bin, bin_path)
-    subprocess.run(
-        [
-            str(bin_path),
-            "--repo-root", str(repo),
-            "--history-dir", str(repo / "docs/measurements/history"),
-            "--charts-dir", str(repo / "docs/measurements/charts"),
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    render_charts(repo, REPO_ROOT)
 
 
 def init_release_fixture_repo() -> Path:
