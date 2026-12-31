@@ -25,7 +25,9 @@ from .metrics_history_git import (
 from .perf11_gate import CHARTS_DIR_REL, MOBILE_FLOOR_CLASSES, check_perf11
 
 RELEASE_TAG_RE = re.compile(r"^v([1-9][0-9]*)\.(0|[1-9][0-9]*)\.0$")
-NONCANONICAL_RELEASE_TAG_RE = re.compile(r"^v(?:0[0-9]*\.[0-9]+\.0|[1-9][0-9]*\.0[0-9]+\.0)$")
+NONCANONICAL_RELEASE_TAG_RE = re.compile(
+    r"^v(?:0[0-9]*\.[0-9]+\.0+|[1-9][0-9]*\.0[0-9]+\.0+|[1-9][0-9]*\.(?:0|[1-9][0-9]*)\.0{2,})$"
+)
 MAJOR_VERSION_RE = re.compile(r"^[1-9][0-9]*$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 LLAMACPP_ASSET_URL_RE = re.compile(

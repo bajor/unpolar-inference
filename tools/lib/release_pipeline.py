@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import subprocess
+import tempfile
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from .contract_checks import check_contract_package
 from .format2_golden import check_format2_golden
@@ -28,9 +30,11 @@ from .release_info import (
 from .release_remote import (
     REMOTE_TAG_LEDGER_REF,
     RemoteReleaseSnapshot,
+    fetch_candidate_ci_artifact,
     fetch_remote_release_snapshot,
     git_identity_args,
     has_origin_remote,
+    is_github_release_complete,
     load_git_ref_tag_ledger,
     prepare_local_ledger_entry,
     publish_github_release,
@@ -466,6 +470,23 @@ def determine_next_release(
     return ReleasePlan(next_tag, reason), None
 
 
+@contextmanager
+def _checkout_commit_tree(root: Path, commit_sha: str) -> Iterator[Path]:
+    """Yield root directly when commit_sha == HEAD, else a clean temporary detached worktree."""
+    head_proc = run_git(root, ["rev-parse", "--verify", "HEAD^{commit}"], check=False)
+    head_sha = head_proc.stdout.decode("utf-8", errors="replace").strip() if head_proc.returncode == 0 else ""
+    if commit_sha == head_sha:
+        yield root
+        return
+    with tempfile.TemporaryDirectory(prefix="rel02-candidate-tree-") as tmp_dir:
+        wt_path = Path(tmp_dir) / "wt"
+        run_git(root, ["worktree", "add", "--detach", str(wt_path), commit_sha])
+        try:
+            yield wt_path
+        finally:
+            run_git(root, ["worktree", "remove", "--force", str(wt_path)], check=False)
+
+
 def _check_release_qualification(
     root: Path,
     head_sha: str,
@@ -484,26 +505,27 @@ def _check_release_qualification(
     )
     errors = list(bin_errs)
     if require_perf11:
-        errors.extend(check_contract_package(root))
-        errors.extend(check_format2_golden(root))
-        if require_perf11_artifact and perf11_artifact is None:
-            errors.append(
-                "REL-02: missing required live PERF-11 workflow evidence artifact (--perf11-artifact)"
+        with _checkout_commit_tree(root, head_sha) as tree_root:
+            errors.extend(check_contract_package(tree_root))
+            errors.extend(check_format2_golden(tree_root))
+            if require_perf11_artifact and perf11_artifact is None:
+                errors.append(
+                    "REL-02: missing required live PERF-11 workflow evidence artifact (--perf11-artifact)"
+                )
+            if perf11_artifact is not None:
+                _, art_errs = validate_perf11_artifact(root, perf11_artifact, source_commit=head_sha)
+                errors.extend(art_errs)
+            errors.extend(
+                check_perf11(
+                    root,
+                    head=head_sha,
+                    branch="main",
+                    committed_only=True,
+                    require_floor_devices=True,
+                )
             )
-        if perf11_artifact is not None:
-            _, art_errs = validate_perf11_artifact(root, perf11_artifact, source_commit=head_sha)
-            errors.extend(art_errs)
-        errors.extend(
-            check_perf11(
-                root,
-                head=head_sha,
-                branch="main",
-                committed_only=True,
-                require_floor_devices=True,
-            )
-        )
-        errors.extend(check_decisions_check_evidence_at_ref(root, head_sha))
-        errors.extend(check_perf_charts_portable(root))
+            errors.extend(check_decisions_check_evidence_at_ref(root, head_sha))
+            errors.extend(check_perf_charts_portable(tree_root))
     return errors
 
 
@@ -667,6 +689,7 @@ def _reconcile_earlier_main_commits(
     publish_gh: bool,
     dry_run: bool,
     verify_remote_assets: bool,
+    require_perf11_artifact: bool,
     evidence_ref: str | None,
     out_dir: Path,
     repo_slug: str,
@@ -674,21 +697,63 @@ def _reconcile_earlier_main_commits(
     has_origin: bool,
     asset_checker: Callable[[str, str], tuple[bool, str]] | None,
     gh_runner: Callable[[list[str]], subprocess.CompletedProcess[str]] | None,
+    ci_verifier: Callable[[str], tuple[str, str | None, Path | None, str]] | None,
 ) -> tuple[list[str], str | None]:
-    """Publish any eligible qualified green main commits ahead of latest tag in ancestry order."""
+    """Reconcile incomplete post-078b releases and publish eligible green main commits in order."""
+    published_notes: list[str] = []
+
+    # 1. Resume any post-078b tag whose atomic Git push succeeded but GitHub Release did not complete.
+    if publish_gh:
+        ref_ledger, _ = load_git_ref_tag_ledger(root)
+        for tag_name, tag_sha in sorted(
+            ref_ledger.items(), key=lambda kv: parse_release_tag(kv[0]) or (0, 0)
+        ):
+            if tag_sha == target_head_sha:
+                continue
+            complete, check_err = is_github_release_complete(
+                root, tag=tag_name, repo_slug=repo_slug, gh_runner=gh_runner
+            )
+            if check_err is not None:
+                return published_notes, check_err
+            if complete:
+                continue
+            rel_json = out_dir / "reconciled" / tag_name / "release.json"
+            resume_plan = ReleasePlan(tag_name, f"reconcile incomplete GitHub Release {tag_name}", already_tagged=True)
+            code, msg = _publish_single_commit(
+                root,
+                commit_sha=tag_sha,
+                plan=resume_plan,
+                push=False,
+                publish_gh=True,
+                dry_run=dry_run,
+                verify_remote_assets=verify_remote_assets,
+                evidence_ref=evidence_ref,
+                perf11_artifact=None,
+                require_perf11_artifact=False,
+                out_path=rel_json,
+                repo_slug=repo_slug,
+                remote_tags=remote_tags,
+                has_origin=has_origin,
+                asset_checker=asset_checker,
+                gh_runner=gh_runner,
+            )
+            if code != 0:
+                return published_notes, msg
+            published_notes.append(msg)
+
+    # 2. Walk every commit after the latest release tag up to target_head_sha in ancestry order.
     tags = list_release_tags(root)
     range_spec = f"{tags[-1].commit}..{main_sha}" if tags else main_sha
     rev_proc = run_git(
         root, ["rev-list", "--first-parent", "--reverse", range_spec], check=False
     )
     if rev_proc.returncode != 0:
-        return [], "REL-02: failed to enumerate main commits for reconciliation"
+        return published_notes, "REL-02: failed to enumerate main commits for reconciliation"
     commits = [
         ln.strip()
         for ln in rev_proc.stdout.decode("utf-8", errors="replace").splitlines()
         if ln.strip()
     ]
-    published_notes: list[str] = []
     for commit_sha in commits:
         if commit_sha == target_head_sha:
             break
@@ -701,17 +766,51 @@ def _reconcile_earlier_main_commits(
         plan, plan_err = determine_next_release(root, head_sha=commit_sha, base=parent_sha)
         if plan_err is not None or plan.tag is None or plan.already_tagged:
             continue
-        # Only publish earlier commits that independently satisfy full REL-02 + PERF-11 qualification.
-        qual_errs = _check_release_qualification(
+
+        # Check commit's own green CI + PERF-11 artifact when live CI evidence is required.
+        cand_artifact: Path | None = None
+        cand_evidence_ref = evidence_ref
+        if require_perf11_artifact:
+            verifier = ci_verifier or (
+                lambda sha: fetch_candidate_ci_artifact(
+                    root, commit_sha=sha, repo_slug=repo_slug, out_dir=out_dir, gh_runner=gh_runner
+                )
+            )
+            ci_status, run_url, art_path, detail = verifier(commit_sha)
+            if ci_status == "failed":
+                continue
+            if ci_status != "passed":
+                return (
+                    published_notes,
+                    f"REL-02: cannot advance release sequence past {commit_sha[:12]} "
+                    f"(CI status={ci_status}: {detail}); retry once complete",
+                )
+            cand_artifact = art_path
+            cand_evidence_ref = run_url
+
+        # Separate definitive tree qualification from retryable remote asset verification.
+        tree_errs = _check_release_qualification(
             root,
             commit_sha,
             require_perf11=True,
-            verify_remote_assets=verify_remote_assets,
-            asset_checker=asset_checker,
+            verify_remote_assets=False,
+            perf11_artifact=cand_artifact,
+            require_perf11_artifact=require_perf11_artifact,
         )
-        if qual_errs:
+        if tree_errs:
             continue
-        rel_json = out_dir / f"release-{commit_sha[:12]}.json"
+        if verify_remote_assets:
+            _, remote_errs = verify_binary_targets_at_ref(
+                root, commit_sha, verify_remote_assets=True, asset_checker=asset_checker
+            )
+            if remote_errs:
+                return (
+                    published_notes,
+                    f"REL-02: retryable remote asset check failed for {commit_sha[:12]}; "
+                    f"stopping before advancing tag sequence: {'; '.join(remote_errs)}",
+                )
+
+        rel_json = out_dir / "reconciled" / plan.tag / "release.json"
         code, msg = _publish_single_commit(
             root,
             commit_sha=commit_sha,
@@ -719,10 +818,10 @@ def _reconcile_earlier_main_commits(
             push=push,
             publish_gh=publish_gh,
             dry_run=dry_run,
-            verify_remote_assets=verify_remote_assets,
-            evidence_ref=evidence_ref,
-            perf11_artifact=None,
-            require_perf11_artifact=False,
+            verify_remote_assets=False,
+            evidence_ref=cand_evidence_ref,
+            perf11_artifact=cand_artifact,
+            require_perf11_artifact=require_perf11_artifact,
             out_path=rel_json,
             repo_slug=repo_slug,
             remote_tags=remote_tags,
@@ -756,6 +855,7 @@ def run_release_publish(
     known_tags: dict[str, str] | None = None,
     asset_checker: Callable[[str, str], tuple[bool, str]] | None = None,
     gh_runner: Callable[[list[str]], subprocess.CompletedProcess[str]] | None = None,
+    ci_verifier: Callable[[str], tuple[str, str | None, Path | None, str]] | None = None,
 ) -> tuple[int, str]:
     """Execute the REL-02 release step on main: validate, reconcile, tag vMAJOR.MINOR.0, publish."""
     publishing = push or publish_github_release
@@ -773,11 +873,21 @@ def run_release_publish(
         )
 
     origin_present = has_origin_remote(root)
+    if publishing and not origin_present:
+        return (
+            1,
+            "REL-02: canonical 'origin' remote is required for --push or --publish-github-release",
+        )
     snapshot: RemoteReleaseSnapshot | None = None
-    if publishing and origin_present:
+    if publishing:
         snapshot, snap_errs = fetch_remote_release_snapshot(root)
         if snap_errs:
             return 1, "\n".join(snap_errs)
+        if snapshot.main_sha is None:
+            return (
+                1,
+                "REL-02: origin does not advertise refs/heads/main; refusing to publish from cached ref",
+            )
 
     rev = run_git(root, ["rev-parse", "--verify", f"{head}^{{commit}}"], check=False)
     if rev.returncode != 0:
@@ -788,19 +898,18 @@ def run_release_publish(
         root,
         main_ref=main_ref,
         known_tags=known_tags,
-        check_remote_tags=(publishing and origin_present),
+        check_remote_tags=publishing,
         snapshot=snapshot,
     )
     main_sha: str | None = None
     if require_main:
-        main_sha, main_err = _resolve_main_commit(
-            root,
-            main_ref,
-            require_origin=(publishing and origin_present),
-        )
-        if main_err is not None:
-            tag_errors.append(main_err)
-        elif main_sha is not None and not _is_ancestor(root, head_sha, main_sha):
+        if publishing and snapshot is not None and snapshot.main_sha is not None:
+            main_sha = snapshot.main_sha
+        else:
+            main_sha, main_err = _resolve_main_commit(root, main_ref, require_origin=publishing)
+            if main_err is not None:
+                tag_errors.append(main_err)
+        if main_sha is not None and not _is_ancestor(root, head_sha, main_sha):
             tag_errors.append(
                 f"REL-02: commit {head_sha[:12]} is outside main; never release from a branch"
             )
@@ -819,6 +928,7 @@ def run_release_publish(
             publish_gh=publish_github_release,
             dry_run=dry_run,
             verify_remote_assets=verify_remote_assets,
+            require_perf11_artifact=require_perf11_artifact,
             evidence_ref=evidence_ref,
             out_dir=reconcile_dir,
             repo_slug=repo_slug,
@@ -826,6 +936,7 @@ def run_release_publish(
             has_origin=origin_present,
             asset_checker=asset_checker,
             gh_runner=gh_runner,
+            ci_verifier=ci_verifier,
         )
         if rec_err is not None:
             return 1, rec_err
