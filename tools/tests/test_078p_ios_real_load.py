@@ -384,11 +384,93 @@ class Test078pIOSRealLoadRunner(unittest.TestCase):
                 "is_device_reachable",
                 side_effect=lambda cid: cid == "ipad-1",
             ),
+            mock.patch.object(mobile_floor, "is_device_xcode_eligible", return_value=True),
         ):
             chosen = mobile_floor.discover_reachable_mobile_floor_device(require_reachable=True)
             self.assertEqual(chosen["hardware_model"], "iPad15,3")
             # run_ios_qualification shares the exact same selector.
             self.assertEqual(run_ios_qualification._discover_floor_mobile()[2], "iPad15,3")
+
+        # Reachable iPhone that fails Xcode eligibility (e.g. unsupported OS / Ineligible destinations)
+        # falls back to eligible iPad Air M3.
+        with (
+            mock.patch.object(mobile_floor, "list_devicectl_devices", return_value=both_payload),
+            mock.patch.object(mobile_floor, "is_device_reachable", return_value=True),
+            mock.patch.object(
+                mobile_floor,
+                "is_device_xcode_eligible",
+                side_effect=lambda cid, _udid, **_kw: cid == "ipad-1",
+            ),
+        ):
+            chosen = mobile_floor.discover_reachable_mobile_floor_device(require_reachable=True)
+            self.assertEqual(chosen["hardware_model"], "iPad15,3")
+
+        # Developer Mode disabled on iPhone18,4 is skipped in favor of enabled iPad15,3.
+        devmode_payload = {
+            "result": {
+                "devices": [
+                    {
+                        "identifier": "iphone-dev-off",
+                        "hardwareProperties": {"productType": "iPhone18,4", "udid": "UDID-IPHONE"},
+                        "connectionProperties": {"pairingState": "paired", "tunnelState": "connected"},
+                        "deviceProperties": {
+                            "developerModeStatus": "disabled",
+                            "osVersionNumber": "27.2.1",
+                            "osBuildUpdate": "24B156",
+                        },
+                    },
+                    {
+                        "identifier": "ipad-dev-on",
+                        "hardwareProperties": {"productType": "iPad15,3", "udid": "UDID-IPAD"},
+                        "connectionProperties": {"pairingState": "paired", "tunnelState": "disconnected"},
+                        "deviceProperties": {
+                            "developerModeStatus": "enabled",
+                            "osVersionNumber": "27.2.1",
+                            "osBuildUpdate": "24B156",
+                        },
+                    },
+                ]
+            }
+        }
+        ordered_dm = mobile_floor.ordered_mobile_floor_devices_from_payload(devmode_payload)
+        self.assertEqual([d["hardware_model"] for d in ordered_dm], ["iPad15,3"])
+
+        # parse_eligible_ios_destination_ids ignores Ineligible destinations lines.
+        showdest = (
+            "Available destinations for the \"HandlerMemoryProbe\" scheme:\n"
+            "\t{ platform:iOS, arch:arm64, id:UDID-IPAD, name:iPad (2) }\n"
+            "Ineligible destinations for the \"HandlerMemoryProbe\" scheme:\n"
+            "\t{ platform:iOS, id:UDID-IPHONE, name:iPhone Air, error:OS unsupported }\n"
+        )
+        self.assertEqual(
+            mobile_floor.parse_eligible_ios_destination_ids(showdest),
+            {"UDID-IPAD"},
+        )
+
+        # Pinned device ID (from build-provenance.json) stays pinned to that signed device
+        # and fails if that signed device is unreachable rather than switching devices.
+        with (
+            mock.patch.object(mobile_floor, "list_devicectl_devices", return_value=both_payload),
+            mock.patch.object(mobile_floor, "is_device_reachable", return_value=True),
+            mock.patch.object(mobile_floor, "is_device_xcode_eligible", return_value=True),
+        ):
+            pinned = mobile_floor.discover_reachable_mobile_floor_device(
+                require_reachable=True, pinned_device_id="UDID-IPAD"
+            )
+            self.assertEqual(pinned["hardware_model"], "iPad15,3")
+        with (
+            mock.patch.object(mobile_floor, "list_devicectl_devices", return_value=both_payload),
+            mock.patch.object(
+                mobile_floor,
+                "is_device_reachable",
+                side_effect=lambda cid: cid == "iphone-1",
+            ),
+            mock.patch.object(mobile_floor, "is_device_xcode_eligible", return_value=True),
+        ):
+            with self.assertRaises(RuntimeError):
+                mobile_floor.discover_reachable_mobile_floor_device(
+                    require_reachable=True, pinned_device_id="UDID-IPAD"
+                )
 
         # When neither paired device answers lockState, require_reachable=True raises RuntimeError.
         with (

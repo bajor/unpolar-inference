@@ -85,7 +85,7 @@ xcodegen generate \
   --project "$PROJ_DIR/ios"
 
 if [ -z "$DEVICE_ID" ]; then
-  DEVICE_ID="$(python3 "$SCRIPT_DIR/mobile_floor.py" --udid 2>/dev/null || true)"
+  DEVICE_ID="$(python3 "$SCRIPT_DIR/mobile_floor.py" --udid --require-reachable --project "$PROJ_DIR/ios/HandlerMemoryProbe.xcodeproj" --scheme HandlerMemoryProbe)"
 fi
 
 DEST="generic/platform=iOS"
@@ -177,8 +177,8 @@ python3 -c '
 import hashlib, json, subprocess, sys
 from pathlib import Path
 
-repo, app_path, derived_dir, out_file = (
-    Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4])
+repo, app_path, derived_dir, out_file, target_device_id = (
+    Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]), sys.argv[5]
 )
 
 def sha256_file(p: Path) -> str:
@@ -198,6 +198,7 @@ if not linked_runtime.is_file():
 
 out_file.write_text(json.dumps({
     "source_commit": sha,
+    "target_device_id": target_device_id,
     "gguf_bytes": gguf.stat().st_size,
     "gguf_sha256": sha256_file(gguf),
     "runtime_binary_sha256": sha256_file(linked_runtime),
@@ -205,6 +206,6 @@ out_file.write_text(json.dumps({
     "app_binary_sha256": sha256_file(app_bin),
     "no_metal_verified": True,
 }, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-' "$REPO_ROOT" "$APP_PATH" "$DERIVED_DIR" "$IOS_DIR/build-provenance.json"
+' "$REPO_ROOT" "$APP_PATH" "$DERIVED_DIR" "$IOS_DIR/build-provenance.json" "$DEVICE_ID"
 
 echo "build_ios_qualification: PASS app=$APP_PATH"

@@ -30,6 +30,7 @@ from mobile_floor import (
     discover_reachable_mobile_floor_device,
     is_device_reachable,
     ordered_mobile_floor_devices_from_payload,
+    read_provenance_target_device_id,
 )
 
 APP_BUNDLE_ID = "org.unpolar.HandlerMemoryProbe"
@@ -239,8 +240,17 @@ def inspect_crash_log_text(
     return False, False, False
 
 
-def _discover_mobile_floor_device() -> dict[str, Any]:
-    return discover_reachable_mobile_floor_device(require_reachable=True)
+def _discover_mobile_floor_device(
+    *,
+    project_path: Path | None = None,
+    pinned_device_id: str | None = None,
+) -> dict[str, Any]:
+    return discover_reachable_mobile_floor_device(
+        require_reachable=True,
+        project_path=project_path,
+        scheme="HandlerMemoryProbe" if project_path is not None else None,
+        pinned_device_id=pinned_device_id,
+    )
 
 
 def _snapshot_crash_logs(core_id: str) -> dict[str, tuple[int, str]]:
@@ -540,7 +550,13 @@ def main() -> int:
     run_rcs: list[int] = []
 
     with device_lock("floor-mobile"):
-        device = _discover_mobile_floor_device()
+        ios_dir = args.build_dir / "ios-picot"
+        project_path = ios_dir / "project" / "ios" / "HandlerMemoryProbe.xcodeproj"
+        pinned_id = read_provenance_target_device_id(ios_dir) if args.skip_build else None
+        device = _discover_mobile_floor_device(
+            project_path=project_path if project_path.exists() else None,
+            pinned_device_id=pinned_id,
+        )
         core_id = device["core_id"]
         dest_id = device["udid"] or core_id
 
