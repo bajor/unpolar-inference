@@ -36,13 +36,12 @@ from lib.perf11_gate import (
 from lib.policy_and_release import run_plan, run_policy_gate
 from lib.qualification_history import QUALIFICATION_BUILD_KINDS, extract_qualification_values
 from lib.r2_doc_guards import check_r2_doc_guards
-from lib.release_pipeline import (
+from lib.release_info import (
     build_release_info,
-    check_rel02,
     format_canonical_json,
-    run_release_publish,
     write_perf11_evidence,
 )
+from lib.release_pipeline import check_rel02, run_release_publish
 from lib.runtime_checks import (
     check_ios_bundle_no_metal,
     check_macos_slice_metal_negative_control,
@@ -57,6 +56,18 @@ from lib.tok01_parity import (
     describe_parity_scope,
     write_tok01_parity_fixtures,
 )
+
+
+def _load_known_tags_arg(path: Path | None) -> tuple[dict[str, str] | None, str | None]:
+    if path is None:
+        return None, None
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return None, f"REL-02: failed to read --known-tags-json: {exc}"
+    if not isinstance(loaded, dict):
+        return None, "REL-02: --known-tags-json must contain a JSON object"
+    return {str(k): str(v) for k, v in loaded.items()}, None
 
 
 def _print_result(name: str, errors: list[str]) -> int:
@@ -398,17 +409,10 @@ def main(argv: list[str] | None = None) -> int:
         print(output, file=sys.stderr if code == 1 else sys.stdout)
         return code
     if args.command == "check-rel02":
-        known_tags: dict[str, str] | None = None
-        if args.known_tags_json is not None:
-            try:
-                loaded = json.loads(args.known_tags_json.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
-                print(f"REL-02: failed to read --known-tags-json: {exc}", file=sys.stderr)
-                return 2
-            if not isinstance(loaded, dict):
-                print("REL-02: --known-tags-json must contain a JSON object", file=sys.stderr)
-                return 2
-            known_tags = {str(k): str(v) for k, v in loaded.items()}
+        known_tags, err = _load_known_tags_arg(args.known_tags_json)
+        if err is not None:
+            print(err, file=sys.stderr)
+            return 2
         return _print_result(
             "check-rel02",
             check_rel02(
@@ -436,17 +440,10 @@ def main(argv: list[str] | None = None) -> int:
         print(format_canonical_json(payload))
         return 0
     if args.command == "release-publish":
-        known_tags = None
-        if args.known_tags_json is not None:
-            try:
-                loaded = json.loads(args.known_tags_json.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
-                print(f"REL-02: failed to read --known-tags-json: {exc}", file=sys.stderr)
-                return 2
-            if not isinstance(loaded, dict):
-                print("REL-02: --known-tags-json must contain a JSON object", file=sys.stderr)
-                return 2
-            known_tags = {str(k): str(v) for k, v in loaded.items()}
+        known_tags, err = _load_known_tags_arg(args.known_tags_json)
+        if err is not None:
+            print(err, file=sys.stderr)
+            return 2
         code, output = run_release_publish(
             root,
             head=args.head,

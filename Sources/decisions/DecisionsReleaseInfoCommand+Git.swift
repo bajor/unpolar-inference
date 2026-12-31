@@ -10,7 +10,6 @@ extension DecisionsReleaseInfoCommand {
     private static let chartsDir = "docs/measurements/charts"
 
     private struct BinaryTargetEntry {
-        let name: String
         let url: String
         let checksum: String
         let releaseTag: String
@@ -160,8 +159,7 @@ extension DecisionsReleaseInfoCommand {
         expectedTreeHash: String
     ) -> CanonicalJSONValue? {
         let fileName = (rel as NSString).lastPathComponent
-        let isHiddenOrReadme = fileName == "README.md" || fileName.hasPrefix(".")
-        if isHiddenOrReadme || !fileName.lowercased().hasSuffix(".json") {
+        if fileName.hasPrefix(".") || !fileName.lowercased().hasSuffix(".json") {
             return nil
         }
         guard
@@ -227,7 +225,6 @@ extension DecisionsReleaseInfoCommand {
                 throw ReleaseInfoError("REL-02: .binaryTarget '\(name)' has invalid SHA-256")
             }
             results[name] = BinaryTargetEntry(
-                name: name,
                 url: url,
                 checksum: lowerChecksum,
                 releaseTag: releaseTag
@@ -253,7 +250,6 @@ extension DecisionsReleaseInfoCommand {
     ) throws -> ([String: CanonicalJSONValue], [String: CanonicalJSONValue]) {
         var slices: [String: String] = [:]
         var models: [String: [String: String]] = [:]
-        var currentProfile: String?
         var stack: [(indent: Int, key: String)] = []
 
         for rawLine in yamlText.components(separatedBy: .newlines) {
@@ -268,13 +264,11 @@ extension DecisionsReleaseInfoCommand {
                 .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
             if rawVal.isEmpty {
                 stack.append((indent, key))
-                if stack.map(\.key) == ["profiles", key] { currentProfile = key }
                 continue
             }
             recordProfileFact(
                 path: stack.map(\.key) + [key],
                 value: rawVal,
-                profile: currentProfile,
                 slices: &slices,
                 models: &models
             )
@@ -320,7 +314,6 @@ extension DecisionsReleaseInfoCommand {
     private static func recordProfileFact(
         path: [String],
         value: String,
-        profile: String?,
         slices: inout [String: String],
         models: inout [String: [String: String]]
     ) {
@@ -354,10 +347,9 @@ extension DecisionsReleaseInfoCommand {
             slices[targetKey] = value
             return
         }
-        if let prof = profile, path == ["profiles", prof, "model", "value"] {
-            models[prof, default: [:]]["value"] = value
-        } else if let prof = profile, path == ["profiles", prof, "model", "sha256"] {
-            models[prof, default: [:]]["sha256"] = value
+        guard path.count == 4, path[0] == "profiles", path[2] == "model" else { return }
+        if path[3] == "value" || path[3] == "sha256" {
+            models[path[1], default: [:]][path[3]] = value
         }
     }
 

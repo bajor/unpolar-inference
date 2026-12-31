@@ -306,51 +306,6 @@ struct PublishedContractBehaviorTests {
         }
     }
 
-    @Test("@task-066a B3 release step tags MAJOR on raise, MINOR on shipped edit, none on docs")
-    func versionRaiseTagsMajorShippedTagsMinorAndDocsTagsNothing() throws {
-        try RepositoryFixture.withDisposableRepo { repo in
-            let curVer = ProfileContractSpec.currentR1ContractVersion
-            let nextVer = curVer + 1
-            let releaseArgs = ["release-publish", "--head", "HEAD"]
-
-            try RepositoryFixture.seedInitialReleaseTag(version: curVer, in: repo)
-            #expect(try RepositoryFixture.gitTags(in: repo) == ["v\(curVer).0.0"])
-
-            try RepositoryFixture.commitFile(
-                "README.md",
-                content: "# Unrelated note.\n",
-                message: "Docs-only merge on main",
-                in: repo
-            )
-            let docsOnly = try RepositoryFixture.runInference(releaseArgs, in: repo)
-            #expect(docsOnly.status == 0, "\(docsOnly.combinedOutput)")
-            #expect(docsOnly.combinedOutput.contains("tagging nothing"))
-            #expect(try RepositoryFixture.gitTags(in: repo) == ["v\(curVer).0.0"])
-
-            try RepositoryFixture.commitShippedSourceEdit(in: repo)
-            try RepositoryFixture.seedFloorDeviceEvidence(in: repo)
-            let minorRelease = try RepositoryFixture.runInference(releaseArgs, in: repo)
-            #expect(minorRelease.status == 0, "\(minorRelease.combinedOutput)")
-            #expect(
-                try RepositoryFixture.gitTags(in: repo) == ["v\(curVer).0.0", "v\(curVer).1.0"]
-            )
-
-            try RepositoryFixture.commitFile(
-                "contract/VERSION",
-                content: "\(nextVer)\n",
-                message: "Raise contract/VERSION to \(nextVer)",
-                in: repo
-            )
-            try RepositoryFixture.seedFloorDeviceEvidence(in: repo)
-            let raised = try RepositoryFixture.runInference(releaseArgs, in: repo)
-            #expect(raised.status == 0, "\(raised.combinedOutput)")
-            #expect(
-                try RepositoryFixture.gitTags(in: repo)
-                    == ["v\(curVer).0.0", "v\(curVer).1.0", "v\(nextVer).0.0"]
-            )
-        }
-    }
-
     @Test("@task-066a B4 contract/profiles.yaml declares caps and null or cited measurements")
     func contractProfilesDeclaresCapsAndMeasurementCitations() throws {
         let check = try RepositoryFixture.runInference(

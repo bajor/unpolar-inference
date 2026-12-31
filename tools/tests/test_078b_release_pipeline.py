@@ -13,14 +13,13 @@ from pathlib import Path
 from typing import Any
 
 from lib.metrics_history_record import write_history_entry
-from lib.release_pipeline import (
+from lib.release_info import (
     build_release_info,
-    check_rel02,
     format_canonical_json,
     parse_package_binary_targets,
-    run_release_publish,
     write_perf11_evidence,
 )
+from lib.release_pipeline import check_rel02, run_release_publish
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CI_YML = REPO_ROOT / ".github" / "workflows" / "ci.yml"
@@ -132,7 +131,6 @@ def seed_floor_evidence(
     repo: Path,
     *,
     include_mobile: bool = True,
-    include_mac: bool = True,
     mobile_peak: float = 108.20,
     mobile_cause: dict[str, str] | None = None,
 ) -> str:
@@ -174,39 +172,38 @@ def seed_floor_evidence(
                 },
             ],
         )
-    if include_mac:
-        for bld, sha, peak in (
-            ("macos-metal", MAC_METAL_SHA, 242.50),
-            ("macos-cpu-ref", MAC_CPU_SHA, 188.90),
-        ):
-            write_history_entry(
-                repo,
-                measured_commit="HEAD",
-                device_or_host="floor-mac",
-                build=bld,
-                hardware_model="Mac16,12",
-                os_version=MAC_OS_VERSION,
-                tool_versions=FIXED_TOOL_VERSIONS,
-                observed_envelope=MAC_ENV,
-                observed_binary_sha256=sha,
-                values=[
-                    {
-                        "metric": "engine_peak_mib", "statistic": "peak", "unit": "MiB",
-                        "value": peak, "min_value": round(peak - 0.5, 2),
-                        "max_value": round(peak + 0.5, 2),
-                        "profile": "macos-decision", "workload": f"bench:{bld}-qualification",
-                        "command": "bench/qualification/macos/run_macos_qualification.py",
-                        "threshold_pct": 1.0, "outcome": "pass",
-                    },
-                    {
-                        "metric": "artifact_bytes", "statistic": "exact", "unit": "bytes",
-                        "value": 811_843_104, "profile": "macos-decision",
-                        "workload": f"bench:{bld}-qualification",
-                        "command": "bench/qualification/macos/run_macos_qualification.py",
-                        "threshold_pct": 0, "outcome": "pass",
-                    },
-                ],
-            )
+    for bld, sha, peak in (
+        ("macos-metal", MAC_METAL_SHA, 242.50),
+        ("macos-cpu-ref", MAC_CPU_SHA, 188.90),
+    ):
+        write_history_entry(
+            repo,
+            measured_commit="HEAD",
+            device_or_host="floor-mac",
+            build=bld,
+            hardware_model="Mac16,12",
+            os_version=MAC_OS_VERSION,
+            tool_versions=FIXED_TOOL_VERSIONS,
+            observed_envelope=MAC_ENV,
+            observed_binary_sha256=sha,
+            values=[
+                {
+                    "metric": "engine_peak_mib", "statistic": "peak", "unit": "MiB",
+                    "value": peak, "min_value": round(peak - 0.5, 2),
+                    "max_value": round(peak + 0.5, 2),
+                    "profile": "macos-decision", "workload": f"bench:{bld}-qualification",
+                    "command": "bench/qualification/macos/run_macos_qualification.py",
+                    "threshold_pct": 1.0, "outcome": "pass",
+                },
+                {
+                    "metric": "artifact_bytes", "statistic": "exact", "unit": "bytes",
+                    "value": 811_843_104, "profile": "macos-decision",
+                    "workload": f"bench:{bld}-qualification",
+                    "command": "bench/qualification/macos/run_macos_qualification.py",
+                    "threshold_pct": 0, "outcome": "pass",
+                },
+            ],
+        )
     _render_charts(repo)
     _git(repo, "add", "docs/measurements/history", "docs/measurements/charts")
     _git(repo, "commit", "-m", "Record floor-device PERF-11 evidence and HIST-02 charts")
@@ -215,7 +212,7 @@ def seed_floor_evidence(
 
 class ReleasePipelineTests(unittest.TestCase):
     def test_b1_b3_shipped_minor_and_docs_only_release_rules(self) -> None:
-        """@task-078b B1/B3: shipped edit keeping contract tags MINOR without mutating Package.swift; docs tags none."""
+        """@task-078b B1/B3 @task-066a B3: shipped edit tags MINOR without mutating Package.swift; docs tags none."""
         repo = init_release_fixture_repo()
         try:
             cur_ver = int((repo / "contract/VERSION").read_text(encoding="utf-8").strip())
@@ -249,7 +246,7 @@ class ReleasePipelineTests(unittest.TestCase):
             shutil.rmtree(repo, ignore_errors=True)
 
     def test_b2_contract_version_raise_tags_next_major(self) -> None:
-        """@task-078b B2: raising contract/VERSION tags next MAJOR."""
+        """@task-078b B2 @task-066a B3: raising contract/VERSION tags next MAJOR."""
         repo = init_release_fixture_repo()
         try:
             cur_ver = int((repo / "contract/VERSION").read_text(encoding="utf-8").strip())
@@ -277,7 +274,7 @@ class ReleasePipelineTests(unittest.TestCase):
             # Missing floor-mobile entry fails naming floor-mobile and makes no tag.
             mod_rel = "Sources/DecisionContract/DecisionContractModule.swift"
             commit_file(repo, mod_rel, (repo / mod_rel).read_text(encoding="utf-8") + "\n", msg="Shipped edit 1")
-            seed_floor_evidence(repo, include_mobile=False, include_mac=True)
+            seed_floor_evidence(repo, include_mobile=False)
             code, out = run_release_publish(repo, head="HEAD")
             self.assertNotEqual(code, 0)
             self.assertIn("floor-mobile", out)
@@ -285,7 +282,7 @@ class ReleasePipelineTests(unittest.TestCase):
 
             # Failing floor-mobile peak (> 110.00 MiB) makes no tag.
             commit_file(repo, mod_rel, (repo / mod_rel).read_text(encoding="utf-8") + "\n", msg="Shipped edit 2")
-            seed_floor_evidence(repo, include_mobile=True, include_mac=True, mobile_peak=115.0)
+            seed_floor_evidence(repo, include_mobile=True, mobile_peak=115.0)
             code, out = run_release_publish(repo, head="HEAD")
             self.assertNotEqual(code, 0)
             self.assertIn("floor-mobile", out)
@@ -296,7 +293,6 @@ class ReleasePipelineTests(unittest.TestCase):
             seed_floor_evidence(
                 repo,
                 include_mobile=True,
-                include_mac=True,
                 mobile_peak=108.15,
                 mobile_cause={
                     "attribution": "reverted temporary scratch buffer allocation on floor-mobile",
