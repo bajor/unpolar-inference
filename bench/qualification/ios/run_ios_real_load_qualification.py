@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the 078p iOS real-load Jetsam & mmap thrashing qualification on paired iPad Air M3."""
+"""Run the 078p iOS real-load Jetsam & mmap thrashing qualification on floor-mobile (iPhone Air first, iPad Air M3 fallback)."""
 
 from __future__ import annotations
 
@@ -25,8 +25,10 @@ from device_lock import device_lock
 
 APP_BUNDLE_ID = "org.unpolar.HandlerMemoryProbe"
 
-# Exact admitted >= 8 GiB mobile floor models (never match by marketing-name substring).
+# Exact admitted >= 8 GiB mobile floor models in ADR-0099 priority order (never match by marketing-name substring).
+MOBILE_FLOOR_PRIORITY: tuple[str, ...] = ("iPhone18,4", "iPad15,3")
 ADMITTED_MOBILE_FLOOR_MODELS: dict[str, int] = {
+    "iPhone18,4": 12,
     "iPad15,3": 8,
 }
 EXT_PROCESS_NAMES = {
@@ -235,9 +237,11 @@ def inspect_crash_log_text(
     return False, False, False
 
 
-def discover_mobile_floor_device_from_payload(data: dict[str, Any]) -> dict[str, Any]:
-    """Select an admitted >= 8 GiB mobile floor device strictly by exact hardware model."""
+def ordered_mobile_floor_devices_from_payload(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return paired admitted >= 8 GiB mobile floor devices ordered iPhone Air first, iPad Air M3 fallback."""
     devices = (data.get("result") or {}).get("devices") or []
+    priority = {model: idx for idx, model in enumerate(MOBILE_FLOOR_PRIORITY)}
+    candidates: list[tuple[int, dict[str, Any]]] = []
     for dev in devices:
         hw = dev.get("hardwareProperties") or {}
         conn = dev.get("connectionProperties") or {}
@@ -245,19 +249,66 @@ def discover_mobile_floor_device_from_payload(data: dict[str, Any]) -> dict[str,
         product_type = str(hw.get("productType") or "")
         pairing = str(conn.get("pairingState") or "")
         if product_type in ADMITTED_MOBILE_FLOOR_MODELS and pairing == "paired":
-            return {
-                "core_id": str(dev.get("identifier") or ""),
-                "udid": str(hw.get("udid") or ""),
-                "hardware_model": product_type,
-                "marketing_name": str(hw.get("marketingName") or product_type),
-                "device_ram_gib": ADMITTED_MOBILE_FLOOR_MODELS[product_type],
-                "os_version": str(props.get("osVersionNumber") or "unknown"),
-                "os_build": str(props.get("osBuildUpdate") or "unknown"),
-            }
+            if str(conn.get("tunnelState") or "") == "unavailable":
+                continue
+            candidates.append(
+                (
+                    priority.get(product_type, len(MOBILE_FLOOR_PRIORITY)),
+                    {
+                        "core_id": str(dev.get("identifier") or ""),
+                        "udid": str(hw.get("udid") or ""),
+                        "hardware_model": product_type,
+                        "marketing_name": str(hw.get("marketingName") or product_type),
+                        "device_ram_gib": ADMITTED_MOBILE_FLOOR_MODELS[product_type],
+                        "os_version": str(props.get("osVersionNumber") or "unknown"),
+                        "os_build": str(props.get("osBuildUpdate") or "unknown"),
+                    },
+                )
+            )
+    candidates.sort(key=lambda item: item[0])
+    return [entry for _, entry in candidates]
+
+
+def discover_mobile_floor_device_from_payload(data: dict[str, Any]) -> dict[str, Any]:
+    """Select one admitted >= 8 GiB mobile floor device strictly by exact hardware model (iPhone Air first, iPad Air M3 fallback)."""
+    ordered = ordered_mobile_floor_devices_from_payload(data)
+    if ordered:
+        return ordered[0]
     raise RuntimeError(
-        f"No paired admitted mobile floor device ({sorted(ADMITTED_MOBILE_FLOOR_MODELS)}) "
+        f"No paired admitted mobile floor device ({list(MOBILE_FLOOR_PRIORITY)}) "
         "found via xcrun devicectl list devices"
     )
+
+
+def _is_device_reachable(core_id: str) -> bool:
+    if not core_id:
+        return False
+    with tempfile.NamedTemporaryFile(
+        prefix="unpolar-078p-lock-", suffix=".json", delete=False
+    ) as tf:
+        lock_json = Path(tf.name)
+    try:
+        proc = subprocess.run(
+            [
+                "xcrun",
+                "devicectl",
+                "device",
+                "info",
+                "lockState",
+                "--device",
+                core_id,
+                "--json-output",
+                str(lock_json),
+            ],
+            capture_output=True,
+            check=False,
+        )
+        if proc.returncode != 0 or not lock_json.is_file():
+            return False
+        res = (json.loads(lock_json.read_text(encoding="utf-8")).get("result") or {})
+        return res.get("passcodeRequired") is not True
+    finally:
+        lock_json.unlink(missing_ok=True)
 
 
 def _discover_mobile_floor_device() -> dict[str, Any]:
@@ -274,7 +325,16 @@ def _discover_mobile_floor_device() -> dict[str, Any]:
         data = json.loads(tmp_json.read_text(encoding="utf-8"))
     finally:
         tmp_json.unlink(missing_ok=True)
-    return discover_mobile_floor_device_from_payload(data)
+    ordered = ordered_mobile_floor_devices_from_payload(data)
+    for cand in ordered:
+        if _is_device_reachable(cand["core_id"]):
+            return cand
+    if ordered:
+        return ordered[0]
+    raise RuntimeError(
+        f"No paired admitted mobile floor device ({list(MOBILE_FLOOR_PRIORITY)}) "
+        "found via xcrun devicectl list devices"
+    )
 
 
 def _snapshot_crash_logs(core_id: str) -> dict[str, tuple[int, str]]:

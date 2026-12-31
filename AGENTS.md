@@ -159,8 +159,9 @@ same device (MODEL-05), each with its measurement record.
     `bump/*`, and release-tag push touching measured engine paths (skipping
     `docs-only` changes; zero self-hosted GitHub Actions runners per `ADR-0092`),
     local `.githooks/pre-push` and `metrics-history` enforce fresh physical
-    floor-device runs under `tools/device-lock` (`floor-mobile` = `iPad Air M3`
-    or `floor-iphone`, `ADR-0065`, plus `floor-mac` Metal + CPU reference),
+    floor-device runs under `tools/device-lock` (`floor-mobile` = `iPhone Air`
+    first, falling back to `iPad Air M3`, single device per `ADR-0065`/`ADR-0099`,
+    plus `floor-mac` Metal + CPU reference),
     portable `ubuntu-latest` CI validates the committed evidence JSON and tree-hash
     freshness (`HIST-01`/`PERF-11`), `PERF-11` fails any measured run that breaks
     a limit `contract/profiles.yaml` declares or moves past its noise threshold

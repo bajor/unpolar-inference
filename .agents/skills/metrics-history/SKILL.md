@@ -1,6 +1,6 @@
 ---
 name: metrics-history
-description: Record current inference runnability and performance metrics with UTC timestamp, full measured commit, tool/OS versions, BUDGET-03 contract/profiles.yaml envelope citations, and per-value source commands and noise-band thresholds under docs/measurements/history/ for perf-gated local pushes (main, perf/*, bump/*, release) in github.com/bajor/unpolar-inference (HIST-01, PERF-11, HIST-02, tasks 069a and 078a, ADR-0092). Runs task 078 bench/ qualification locally under tools/device-lock on floor-mobile (iPad Air M3) and floor-mac (Metal + CPU reference), regenerates deterministic SVGs and index under docs/measurements/charts/ via make perf-charts in the same evidence commit, and verifies commit freshness and declared contract limits via make check-device-perf while keeping host-safe make check hardware-free on feature PRs. Never records model quality or model comparisons, never writes device identifiers, and records blocked values (with null value) and stops when a required device is unavailable.
+description: Record current inference runnability and performance metrics with UTC timestamp, full measured commit, tool/OS versions, BUDGET-03 contract/profiles.yaml envelope citations, and per-value source commands and noise-band thresholds under docs/measurements/history/ for perf-gated local pushes (main, perf/*, bump/*, release) in github.com/bajor/unpolar-inference (HIST-01, PERF-11, HIST-02, tasks 069a and 078a, ADR-0092, ADR-0099). Runs task 078 bench/ qualification locally under tools/device-lock on floor-mobile (single device: iPhone Air first, iPad Air M3 fallback) and floor-mac (Metal + CPU reference), regenerates deterministic SVGs and index under docs/measurements/charts/ via make perf-charts in the same evidence commit, and verifies commit freshness and declared contract limits via make check-device-perf while keeping host-safe make check hardware-free on feature PRs. Never records model quality or model comparisons, never writes device identifiers, and records blocked values (with null value) and stops when a required device is unavailable.
 ---
 
 # metrics-history (`github.com/bajor/unpolar-inference`)
@@ -12,7 +12,8 @@ declared-limit verification, and deterministic SVG chart rendering
 Every perf-gated local push (`main`, `perf/*`, `bump/*`, and release tags `v*`
 touching measured engine paths; zero self-hosted GitHub Actions runners per `ADR-0092`)
 runs task `078`'s `bench/` protocol locally under `tools/device-lock` on the required
-physical floor devices (`floor-mobile` = `iPad Air M3`, plus `floor-mac` Metal build
+physical floor devices (`floor-mobile` = `iPhone Air` first, `iPad Air M3`
+fallback, single device per `ADR-0099`, plus `floor-mac` Metal build
 and CPU reference), appends one JSON entry per required device and build under:
 
 - **Entry path:** `docs/measurements/history/YYYY-MM-DD-HHMMSSZ-<device_or_host>[-<build>]-<sha7>.json`
@@ -74,10 +75,11 @@ Doctor confirms:
 3. `contract/profiles.yaml` passes `BUDGET-03` validation (`check-contract-package: PASS`).
 4. Existing `docs/measurements/history/*.json` entries pass host-safe schema checks
    (`check-metrics-history: PASS`).
-5. When physical mobile runs are required, `floor-mobile` (`iPad Air 11-inch (M3)`,
-   `iPad15,3`) is paired and reachable (connected over USB or local network; never
-   an iPhone). If a required physical device is offline or unreachable, proceed to
-   Drive step 4 (record blocked and stop).
+5. When physical mobile runs are required, one physical `floor-mobile` device
+   (`iPhone Air` `iPhone18,4` first, falling back to `iPad Air 11-inch (M3)`
+   `iPad15,3` per `ADR-0099`) is paired and reachable (connected over USB or
+   local network). If neither physical mobile device is online/reachable,
+   proceed to Drive step 4 (record blocked and stop).
 
 ## Drive
 
@@ -126,11 +128,12 @@ measurement record path as `source` (`BUDGET-03`, verified by `A2`).
 
 For every local `main`-bound, `perf/*`, `bump/*`, or release-tag push touching measured
 engine paths (skipping `docs-only` changes), run task `078`'s `bench/` protocol locally
-on **both** required physical floor devices (`floor-mobile` = `iPad Air M3`, plus
+on **both** required physical floor devices (`floor-mobile` = single device:
+`iPhone Air` first, `iPad Air M3` fallback per `ADR-0099`, plus
 `floor-mac` Metal build and CPU reference) serialized by `tools/device-lock` (which
 shares the per-device OS `flock` under `/tmp/unpolar-device-locks/` with task `017a`):
 
-- **iOS real-load (`floor-mobile`, `iPad Air M3` only; acquires `tools/device-lock --device floor-mobile`):**
+- **iOS real-load (`floor-mobile`: `iPhone Air` first, `iPad Air M3` fallback; acquires `tools/device-lock --device floor-mobile`):**
   ```sh
   tools/device-lock acquire --device floor-mobile -- \
     bench/scripts/run-ios-real-load-qualification.sh \
@@ -138,7 +141,7 @@ shares the per-device OS `flock` under `/tmp/unpolar-device-locks/` with task `0
     --model-dir "$IOS_MODEL_DIR" \
     --out-dir "$OUT_DIR/ios-real-load"
   ```
-- **iOS qualification (`floor-mobile`, `iPad Air M3` only; acquires `tools/device-lock --device floor-mobile`):**
+- **iOS qualification (`floor-mobile`: `iPhone Air` first, `iPad Air M3` fallback; acquires `tools/device-lock --device floor-mobile`):**
   ```sh
   bench/qualification/ios/build_ios_qualification.sh \
     --model-dir "$IOS_MODEL_DIR" \
@@ -189,18 +192,18 @@ versions change; or set `"threshold_pct": "none"` with an explicit
 ### 4. Unavailable device handling (never invent numbers)
 
 During an explicit `main`, `perf/*`, `bump/*`, nightly, release, or `device-lab`
-run, if a required physical device (`floor-mobile` `iPad Air M3` or `floor-mac`)
+run, if a required physical device (`floor-mobile` — neither `iPhone Air` nor `iPad Air M3` available — or `floor-mac`)
 is offline, locked, or unreachable, set `MEASURED_COMMIT` directly and run the
 matching command for that device class:
 
-- **Unavailable `floor-mobile` (`iPad Air M3`):**
+- **Unavailable `floor-mobile` (`iPhone Air` and `iPad Air M3` both unreachable):**
   ```sh
   MEASURED_COMMIT="$(git rev-parse HEAD)"
   python3 tools/inference record-metrics-history \
     --measured-commit "$MEASURED_COMMIT" \
     --device-or-host floor-mobile \
-    --hardware-model iPad15,3 \
-    --blocked-device "floor-mobile (iPad Air M3) unreachable via devicectl" \
+    --hardware-model iPhone18,4 \
+    --blocked-device "floor-mobile (iPhone Air and iPad Air M3) unreachable via devicectl" \
     --blocked-command 'bench/scripts/run-ios-real-load-qualification.sh --model-dir "$IOS_MODEL_DIR" --tabs 12-15 --posts 20 --filters 3-5' \
     --stop-on-blocked
   ```
