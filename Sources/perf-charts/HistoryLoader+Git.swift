@@ -74,12 +74,14 @@ extension HistoryLoader {
         commitSHA: String,
         fallbackEntry: HistoryEntryRecord?
     ) -> ContractLimits {
-        if let yamlText = runGit(
-            repoRoot: repoRoot,
-            args: ["show", "\(commitSHA):contract/profiles.yaml"]
-        ) {
-            let parsed = parseProfilesYAML(yamlText)
-            if !parsed.enginePeakMiB.isEmpty || !parsed.modelArtifactMiB.isEmpty {
+        if let parsed = loadProfilesYAML(repoRoot: repoRoot, commitSHA: commitSHA) {
+            return parsed
+        }
+        if let entry = fallbackEntry, let treeHash = entry.codeTreeHash, !treeHash.isEmpty {
+            let matched = resolveRebasedCommit(
+                repoRoot: repoRoot, entryFileName: entry.fileName, targetHash: treeHash
+            )
+            if let matched, let parsed = loadProfilesYAML(repoRoot: repoRoot, commitSHA: matched) {
                 return parsed
             }
         }
@@ -87,6 +89,62 @@ extension HistoryLoader {
             enginePeakMiB: fallbackEntry?.snapshotEnginePeakMiB ?? [:],
             modelArtifactMiB: fallbackEntry?.snapshotModelArtifactMiB ?? [:]
         )
+    }
+
+    private static func loadProfilesYAML(repoRoot: URL, commitSHA: String) -> ContractLimits? {
+        guard
+            let yamlText = runGit(
+                repoRoot: repoRoot,
+                args: ["show", "\(commitSHA):contract/profiles.yaml"]
+            )
+        else {
+            return nil
+        }
+        let parsed = parseProfilesYAML(yamlText)
+        guard !parsed.enginePeakMiB.isEmpty || !parsed.modelArtifactMiB.isEmpty else {
+            return nil
+        }
+        return parsed
+    }
+
+    private static func resolveRebasedCommit(
+        repoRoot: URL,
+        entryFileName: String,
+        targetHash: String
+    ) -> String? {
+        // O(1) primary path matching Python resolve_entry_commit: find the commit that added
+        // this history file, step back past evidence-only commits, and confirm code_tree_hash.
+        if let addingRaw = runGit(
+            repoRoot: repoRoot,
+            args: [
+                "log", "--diff-filter=A", "--format=%H", "-n", "1",
+                "--", "docs/measurements/history/\(entryFileName)",
+            ]
+        ) {
+            let addingSHA = addingRaw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !addingSHA.isEmpty {
+                let effective = resolveEffectiveMeasuredCommit(
+                    repoRoot: repoRoot, commitSHA: addingSHA)
+                if computeCodeTreeHash(repoRoot: repoRoot, commitSHA: effective) == targetHash {
+                    return effective
+                }
+            }
+        }
+        // Fallback for uncommitted working-tree entries (tests or pre-commit renders): walk
+        // first-parent HEAD history without an artificial depth cap.
+        guard
+            let revList = runGit(repoRoot: repoRoot, args: ["rev-list", "--first-parent", "HEAD"])
+        else {
+            return nil
+        }
+        for rawSHA in revList.split(separator: "\n") {
+            let candidate = String(rawSHA).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !candidate.isEmpty else { continue }
+            if computeCodeTreeHash(repoRoot: repoRoot, commitSHA: candidate) == targetHash {
+                return candidate
+            }
+        }
+        return nil
     }
 
     private static func resolveEffectiveMeasuredCommit(repoRoot: URL, commitSHA: String) -> String {
@@ -122,12 +180,13 @@ extension HistoryLoader {
     }
 
     private static func computeCodeTreeHash(repoRoot: URL, commitSHA: String) -> String? {
-        guard let treeRaw = runGit(repoRoot: repoRoot, args: ["ls-tree", "-r", commitSHA]) else {
+        guard let treeRaw = runGit(repoRoot: repoRoot, args: ["ls-tree", "-r", "-z", commitSHA])
+        else {
             return nil
         }
         var rows: [String] = []
-        for rawLine in treeRaw.split(separator: "\n") {
-            let line = String(rawLine)
+        for rawEntry in treeRaw.split(separator: "\0") {
+            let line = String(rawEntry)
             guard let tabIdx = line.firstIndex(of: "\t") else { continue }
             let relPath = String(line[line.index(after: tabIdx)...])
             if evidencePrefixes.contains(where: { relPath.hasPrefix($0) }) {

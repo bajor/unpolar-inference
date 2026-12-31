@@ -7,11 +7,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .git_utils import match_glob, run_git
+from .git_utils import run_git
 from .metrics_history_git import (
     HISTORY_DIR_REL,
-    MEASURED_PATH_PATTERNS,
     SHA40_RE,
+    is_measured_path,
     resolve_effective_measured_commit,
     resolve_entry_commit,
 )
@@ -25,10 +25,6 @@ class LoadedHistoryEntry:
     rel_path: str
     path: Path
     data: dict[str, Any]
-
-
-def _is_measured_path(rel_path: str) -> bool:
-    return any(match_glob(rel_path, pat) for pat in MEASURED_PATH_PATTERNS)
 
 
 def _parse_entry_blob(
@@ -116,7 +112,7 @@ def _dirty_measured_paths(root: Path) -> list[str]:
         for raw in proc.stdout.split(b"\x00"):
             if raw:
                 path = raw.decode("utf-8", errors="replace")
-                if _is_measured_path(path):
+                if is_measured_path(path):
                     dirty.add(path)
     return sorted(dirty)
 
@@ -173,7 +169,7 @@ def _check_freshness(
             for raw in diff_proc.stdout.split(b"\x00")
             if raw
             for path in (raw.decode("utf-8", errors="replace"),)
-            if _is_measured_path(path)
+            if is_measured_path(path)
         )
         if touched_measured:
             errors.append(

@@ -675,6 +675,16 @@ class Perf11ArchitectureAndLockTests(_DisposableRepoTestCase):
         self.assertEqual(mac_env["n_ubatch"], 128)
         self.assertTrue({"engine_peak_mib", "reference_delta", "model_load_warm_ms"} <= {v["metric"] for v in mac_vals})
 
+    def test_measured_path_scope_excludes_only_offline_perf_charts(self) -> None:
+        """@task-078a PERF-11: offline Sources/perf-charts/ is non-measured; sibling/engine paths stay measured."""
+        from lib.metrics_history_git import is_measured_path
+
+        self.assertFalse(is_measured_path("Sources/perf-charts/HistoryLoader+Git.swift"))
+        self.assertTrue(is_measured_path("Sources/DecisionContract/RuntimeEnvelope.swift"))
+        self.assertTrue(is_measured_path("Sources/BasalRuntime/DecisionEngine.swift"))
+        self.assertTrue(is_measured_path("Sources/perf-charts-other/Foo.swift"))
+        self.assertTrue(is_measured_path("contract/profiles.yaml"))
+
 
 if __name__ == "__main__":
     unittest.main()

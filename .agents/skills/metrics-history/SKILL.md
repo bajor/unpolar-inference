@@ -66,7 +66,8 @@ xcrun devicectl list devices 2>&1 || true
 
 Doctor confirms:
 
-1. No uncommitted edits exist on measured paths (`Sources/**`, `contract/**`,
+1. No uncommitted edits exist on measured paths (`Sources/**` excluding the offline
+   `Sources/perf-charts/` chart renderer, `contract/**`,
    `bench/**`, `Package.swift`, `Package.resolved`, `tools/llama/**`,
    `tools/trim_vocab.py`, `tools/generate_bundled_manifests.py`, `Makefile`).
 2. `HEAD` is the exact full 40-char commit to measure (`MEASURED_COMMIT`).
