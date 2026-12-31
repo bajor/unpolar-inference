@@ -95,22 +95,31 @@ if [ -n "$DEVICE_ID" ]; then
   DEST="platform=iOS,id=$DEVICE_ID"
 fi
 
-# Dynamically locate local provisioning profiles covering this device UDID (no hardcoded UUIDs).
+# Dynamically locate local manually managed provisioning profiles covering this device UDID (no hardcoded UUIDs).
 APP_PROFILE="${UNPOLAR_IOS_APP_PROFILE:-}"
 EXT_PROFILE="${UNPOLAR_IOS_EXT_PROFILE:-}"
 if [ -z "$APP_PROFILE" ] || [ -z "$EXT_PROFILE" ]; then
   eval "$(python3 -c '
-import glob, os, subprocess, sys
+import glob, os, plistlib, subprocess, sys
 device_udid = sys.argv[1]
 prof_dir = os.path.expanduser("~/Library/Developer/Xcode/UserData/Provisioning Profiles")
 app_prof = ""
 ext_prof = ""
 for path in sorted(glob.glob(os.path.join(prof_dir, "*.mobileprovision"))):
-    xml = subprocess.run(["security", "cms", "-D", "-i", path], capture_output=True, text=True).stdout
-    if device_udid and device_udid not in xml:
+    xml = subprocess.run(["security", "cms", "-D", "-i", path], capture_output=True).stdout
+    if not xml:
         continue
-    name = subprocess.run(["plutil", "-extract", "Name", "raw", "-"], input=xml, capture_output=True, text=True).stdout.strip()
-    appid = subprocess.run(["plutil", "-extract", "Entitlements.application-identifier", "raw", "-"], input=xml, capture_output=True, text=True).stdout.strip()
+    try:
+        plist = plistlib.loads(xml)
+    except Exception:
+        continue
+    if plist.get("IsXcodeManaged") is True:
+        continue
+    if device_udid and device_udid not in (plist.get("ProvisionedDevices") or []):
+        continue
+    name = str(plist.get("Name") or "").strip()
+    ent = plist.get("Entitlements") or {}
+    appid = str(ent.get("application-identifier") or "").strip()
     if appid.endswith(".org.unpolar.HandlerMemoryProbe"):
         app_prof = name
     elif appid.endswith(".org.unpolar.HandlerMemoryProbe.Extension"):
