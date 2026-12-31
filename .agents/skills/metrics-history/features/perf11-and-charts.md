@@ -5,8 +5,9 @@
 - `PERF-11` (`make check-device-perf` and local `.githooks/pre-push` on `main`,
   `perf/*`, `bump/*`, and `v*` tags touching measured engine paths; validated
   portably on `ubuntu-latest` CI with zero self-hosted runners per `ADR-0092`):
-  - Requires fresh entries on `floor-mac` AND `floor-mobile` (`floor-mobile`,
-    `floor-ipad`, or `floor-iphone`, `ADR-0065`).
+  - Requires fresh entries on `floor-mac` AND one physical `floor-mobile`
+    device (`iPhone Air` first, `iPad Air M3` fallback per `ADR-0065`/`ADR-0099`;
+    `floor-mobile`, `floor-ipad`, or `floor-iphone`).
   - Fails any value exceeding `contract/profiles.yaml` declared bounds
     (`engine_peak_mib`, `model_artifact_mib`, envelope shapes, binary digests)
     at the measured commit, allowing `experiment: true` exclusively on `perf/*`.

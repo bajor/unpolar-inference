@@ -15,88 +15,22 @@ from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR.parent))
+sys.path.insert(0, str(SCRIPT_DIR))
 
 from device_lock import device_lock
-
-
-MOBILE_FLOOR_PRIORITY: tuple[tuple[str, str], ...] = (
-    ("iPhone18,4", "iPhone Air"),
-    ("iPad15,3", "iPad Air 11-inch (M3)"),
-)
-
-
-def _is_device_reachable(core_id: str) -> bool:
-    """Return True when the paired physical device answers devicectl lockState and is unlocked."""
-    if not core_id:
-        return False
-    with tempfile.NamedTemporaryFile(prefix="unpolar-078-lock-", suffix=".json", delete=False) as tf:
-        lock_json = Path(tf.name)
-    try:
-        proc = subprocess.run(
-            [
-                "xcrun",
-                "devicectl",
-                "device",
-                "info",
-                "lockState",
-                "--device",
-                core_id,
-                "--json-output",
-                str(lock_json),
-            ],
-            capture_output=True,
-            check=False,
-        )
-        if proc.returncode != 0 or not lock_json.is_file():
-            return False
-        res = (json.loads(lock_json.read_text(encoding="utf-8")).get("result") or {})
-        return res.get("passcodeRequired") is not True
-    finally:
-        lock_json.unlink(missing_ok=True)
+from mobile_floor import MOBILE_FLOOR_PRIORITY, discover_reachable_mobile_floor_device
 
 
 def _discover_floor_mobile() -> tuple[str, str, str, str, str, str]:
-    """Dynamically locate one paired floor-mobile device (iPhone Air first, iPad Air M3 fallback); never hardcode UDIDs."""
-    with tempfile.NamedTemporaryFile(prefix="unpolar-078-devicectl-", suffix=".json", delete=False) as tf:
-        tmp_json = Path(tf.name)
-    try:
-        subprocess.run(
-            ["xcrun", "devicectl", "list", "devices", "--json-output", str(tmp_json)],
-            check=True,
-            capture_output=True,
-        )
-        data = json.loads(tmp_json.read_text(encoding="utf-8"))
-    finally:
-        tmp_json.unlink(missing_ok=True)
-    devices = (data.get("result") or {}).get("devices") or []
-    candidates: list[tuple[int, str, str, str, str, str, str]] = []
-    priority_map = {model: (idx, default_name) for idx, (model, default_name) in enumerate(MOBILE_FLOOR_PRIORITY)}
-    for dev in devices:
-        hw = dev.get("hardwareProperties") or {}
-        conn = dev.get("connectionProperties") or {}
-        props = dev.get("deviceProperties") or {}
-        product_type = str(hw.get("productType") or "")
-        pairing = str(conn.get("pairingState") or "")
-        if product_type not in priority_map or pairing != "paired":
-            continue
-        if str(conn.get("tunnelState") or "") == "unavailable":
-            continue
-        rank, default_name = priority_map[product_type]
-        marketing = str(hw.get("marketingName") or default_name)
-        udid = str(hw.get("udid") or "")
-        core_id = str(dev.get("identifier") or "")
-        os_ver = str(props.get("osVersionNumber") or "unknown")
-        os_build = str(props.get("osBuildUpdate") or "unknown")
-        candidates.append((rank, core_id, udid, product_type, marketing, os_ver, os_build))
-    candidates.sort(key=lambda row: row[0])
-    for _, core_id, udid, product_type, marketing, os_ver, os_build in candidates:
-        if _is_device_reachable(core_id):
-            return core_id, udid, product_type, marketing, os_ver, os_build
-    if candidates:
-        _, core_id, udid, product_type, marketing, os_ver, os_build = candidates[0]
-        return core_id, udid, product_type, marketing, os_ver, os_build
-    raise RuntimeError(
-        "No paired floor-mobile device (iPhone18,4 iPhone Air or iPad15,3 iPad Air M3) found via xcrun devicectl list devices"
+    """Dynamically locate one reachable floor-mobile device (iPhone Air first, iPad Air M3 fallback)."""
+    dev = discover_reachable_mobile_floor_device(require_reachable=True)
+    return (
+        dev["core_id"],
+        dev["udid"],
+        dev["hardware_model"],
+        dev["marketing_name"],
+        dev["os_version"],
+        dev["os_build"],
     )
 
 

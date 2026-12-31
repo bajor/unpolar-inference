@@ -85,19 +85,7 @@ xcodegen generate \
   --project "$PROJ_DIR/ios"
 
 if [ -z "$DEVICE_ID" ]; then
-  DEVICE_ID="$(python3 -c '
-import json, subprocess, tempfile
-from pathlib import Path
-with tempfile.NamedTemporaryFile(suffix=".json") as tf:
-    subprocess.run(["xcrun", "devicectl", "list", "devices", "--json-output", tf.name], check=True, capture_output=True)
-    data = json.loads(Path(tf.name).read_text(encoding="utf-8"))
-for dev in (data.get("result") or {}).get("devices") or []:
-    hw = dev.get("hardwareProperties") or {}
-    conn = dev.get("connectionProperties") or {}
-    if hw.get("productType") == "iPad15,3" and conn.get("pairingState") == "paired":
-        print(hw.get("udid") or "")
-        break
-' 2>/dev/null || true)"
+  DEVICE_ID="$(python3 "$SCRIPT_DIR/mobile_floor.py" --udid 2>/dev/null || true)"
 fi
 
 DEST="generic/platform=iOS"
