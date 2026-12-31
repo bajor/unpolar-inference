@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 from collections.abc import Callable
@@ -36,6 +37,7 @@ NON_SHIPPED_SOURCE_PREFIXES: tuple[str, ...] = (
 )
 DEFAULT_GITHUB_REPO = "bajor/unpolar-inference"
 RELEASE_TAGS_LEDGER_REL = "tools/release-tags.json"
+REMOTE_TAG_LEDGER_REF = "refs/rel02/tag-ledger"
 ZERO_SHA = "0" * 40
 
 
@@ -105,6 +107,98 @@ def load_release_tags_ledger(root: Path) -> tuple[dict[str, str], set[str], list
         if meta.get("legacy_pre_078b") is True:
             legacy_pre_078b.add(str(tag_name))
     return known, legacy_pre_078b, []
+
+
+def _load_git_ref_tag_ledger(root: Path, *, fetch_remote: bool = False) -> tuple[dict[str, str], list[str]]:
+    """Read durable append-only post-078b tag ledger stored under refs/rel02/tag-ledger."""
+    if fetch_remote and run_git(root, ["remote", "get-url", "origin"], check=False).returncode == 0:
+        has_remote = run_git(root, ["ls-remote", "origin", REMOTE_TAG_LEDGER_REF], check=False)
+        if has_remote.returncode == 0 and has_remote.stdout.strip():
+            run_git(
+                root,
+                ["fetch", "origin", f"+{REMOTE_TAG_LEDGER_REF}:{REMOTE_TAG_LEDGER_REF}"],
+                check=False,
+            )
+    show = run_git(root, ["show", f"{REMOTE_TAG_LEDGER_REF}:release-tags.json"], check=False)
+    if show.returncode != 0:
+        return {}, []
+    try:
+        doc = json.loads(show.stdout.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return {}, [f"REL-02: invalid {REMOTE_TAG_LEDGER_REF}: {exc}"]
+    if not isinstance(doc, dict) or not isinstance(doc.get("releases"), dict):
+        return {}, [f"REL-02: {REMOTE_TAG_LEDGER_REF} must contain a 'releases' object"]
+    ledger_root = str(doc.get("root_commit") or "").strip()
+    actual_root = _repo_root_commit(root)
+    if ledger_root and actual_root and ledger_root != actual_root:
+        return {}, []
+    known: dict[str, str] = {}
+    for tag_name, meta in doc["releases"].items():
+        if parse_release_tag(str(tag_name)) is None or not isinstance(meta, dict):
+            continue
+        commit = str(meta.get("commit") or "").strip()
+        if commit:
+            known[str(tag_name)] = commit
+    return known, []
+
+
+def _record_tag_in_remote_ledger(root: Path, *, tag: str, commit_sha: str, push: bool) -> str | None:
+    """Append (tag -> commit_sha) to append-only refs/rel02/tag-ledger and push if requested."""
+    existing, load_errs = _load_git_ref_tag_ledger(root, fetch_remote=push)
+    if load_errs:
+        return "\n".join(load_errs)
+    if existing.get(tag) == commit_sha:
+        return None
+    if tag in existing and existing[tag] != commit_sha:
+        return (
+            f"REL-02: {REMOTE_TAG_LEDGER_REF} already maps '{tag}' to "
+            f"{existing[tag][:12]}, refusing overwrite with {commit_sha[:12]}"
+        )
+    merged = dict(existing)
+    merged[tag] = commit_sha
+    doc = {
+        "schema": 1,
+        "root_commit": _repo_root_commit(root) or "",
+        "releases": {k: {"commit": merged[k]} for k in sorted(merged)},
+    }
+    blob_proc = subprocess.run(
+        ["git", "-C", str(root), "hash-object", "-w", "--stdin"],
+        input=(json.dumps(doc, indent=2, sort_keys=True) + "\n").encode("utf-8"),
+        capture_output=True,
+        check=False,
+    )
+    if blob_proc.returncode != 0:
+        return f"REL-02: failed writing {REMOTE_TAG_LEDGER_REF} blob"
+    blob_sha = blob_proc.stdout.decode("utf-8").strip()
+    tree_proc = subprocess.run(
+        ["git", "-C", str(root), "mktree"],
+        input=f"100644 blob {blob_sha}\trelease-tags.json\n".encode("utf-8"),
+        capture_output=True,
+        check=False,
+    )
+    if tree_proc.returncode != 0:
+        return f"REL-02: failed writing {REMOTE_TAG_LEDGER_REF} tree"
+    tree_sha = tree_proc.stdout.decode("utf-8").strip()
+    parent_proc = run_git(root, ["rev-parse", "--verify", REMOTE_TAG_LEDGER_REF], check=False)
+    commit_cmd = ["git", "-C", str(root), *_git_identity_args(root), "commit-tree", tree_sha]
+    if parent_proc.returncode == 0:
+        commit_cmd.extend(["-p", parent_proc.stdout.decode("utf-8").strip()])
+    commit_cmd.extend(["-m", f"REL-02 ledger: record {tag} -> {commit_sha}"])
+    new_commit = subprocess.run(commit_cmd, capture_output=True, check=False)
+    if new_commit.returncode != 0:
+        return f"REL-02: failed committing {REMOTE_TAG_LEDGER_REF}"
+    tip_sha = new_commit.stdout.decode("utf-8").strip()
+    run_git(root, ["update-ref", REMOTE_TAG_LEDGER_REF, tip_sha])
+    if push:
+        push_proc = run_git(
+            root,
+            ["push", "origin", f"{REMOTE_TAG_LEDGER_REF}:{REMOTE_TAG_LEDGER_REF}"],
+            check=False,
+        )
+        if push_proc.returncode != 0:
+            detail = push_proc.stderr.decode("utf-8", errors="replace").strip()
+            return f"REL-02: failed pushing {REMOTE_TAG_LEDGER_REF}: {detail}"
+    return None
 
 
 def list_release_tags(root: Path) -> list[ReleaseTagRecord]:
@@ -217,6 +311,19 @@ def check_release_tag_invariants(
     errors: list[str] = []
     ledger_known, legacy_pre_078b, ledger_errs = load_release_tags_ledger(root)
     errors.extend(ledger_errs)
+    ref_ledger_known, ref_ledger_errs = _load_git_ref_tag_ledger(root, fetch_remote=check_remote_tags)
+    errors.extend(ref_ledger_errs)
+
+    remote_tags: dict[str, str] = {}
+    if check_remote_tags:
+        remote_tags, rem_err = list_remote_release_tags(root)
+        if rem_err is not None:
+            errors.append(rem_err)
+        elif remote_tags:
+            local_pre = {rec.tag for rec in list_release_tags(root)}
+            missing_locally = sorted(set(remote_tags.keys()) - local_pre)
+            if missing_locally:
+                run_git(root, ["fetch", "--tags", "origin", "main"], check=False)
 
     tags = list_release_tags(root)
     if tags and _is_shallow_repo(root):
@@ -228,7 +335,7 @@ def check_release_tag_invariants(
 
     main_sha: str | None = None
     if tags:
-        main_sha, main_err = _resolve_main_commit(root, main_ref)
+        main_sha, main_err = _resolve_main_commit(root, main_ref, prefer_origin=check_remote_tags)
         if main_err is not None:
             errors.append(main_err)
 
@@ -267,15 +374,22 @@ def check_release_tag_invariants(
                 f"REL-02: MAJOR release '{curr.tag}' did not raise contract/VERSION "
                 f"({prev.contract_version} -> {curr.contract_version}) relative to '{prev.tag}'"
             )
+        if curr.tag not in legacy_pre_078b:
+            if curr.contract_version > prev.contract_version:
+                if curr.major != curr.contract_version or curr.minor != 0:
+                    errors.append(
+                        f"REL-02: MAJOR release '{curr.tag}' must be v{curr.contract_version}.0.0 "
+                        f"for contract/VERSION {curr.contract_version}"
+                    )
+            elif curr.contract_version == prev.contract_version:
+                if curr.major != prev.major or curr.minor != prev.minor + 1:
+                    errors.append(
+                        f"REL-02: MINOR release '{curr.tag}' must follow '{prev.tag}' as "
+                        f"v{prev.major}.{prev.minor + 1}.0"
+                    )
 
     baseline: dict[str, str] = dict(ledger_known)
-    if check_remote_tags:
-        remote_tags, rem_err = list_remote_release_tags(root)
-        if rem_err is not None:
-            errors.append(rem_err)
-        for r_tag, r_sha in remote_tags.items():
-            if r_tag not in baseline:
-                baseline[r_tag] = r_sha
+    baseline.update(ref_ledger_known)
     if known_tags:
         baseline.update(known_tags)
 
@@ -293,6 +407,27 @@ def check_release_tag_invariants(
                 f"REL-02: release tag '{tag_name}' moved from {expected_sha[:12]} to "
                 f"{actual_sha[:12]}; never move vMAJOR.MINOR.0 tags"
             )
+        if check_remote_tags and remote_tags:
+            rem_sha = remote_tags.get(tag_name)
+            if rem_sha is None:
+                errors.append(
+                    f"REL-02: release tag '{tag_name}' ({expected_sha[:12]}) was deleted from origin; "
+                    "never delete vMAJOR.MINOR.0 tags"
+                )
+            elif rem_sha != expected_sha:
+                errors.append(
+                    f"REL-02: remote release tag '{tag_name}' moved from {expected_sha[:12]} to "
+                    f"{rem_sha[:12]}; never move vMAJOR.MINOR.0 tags"
+                )
+
+    if check_remote_tags and remote_tags:
+        for r_tag, r_sha in sorted(remote_tags.items()):
+            l_sha = local_by_tag.get(r_tag)
+            if l_sha is not None and l_sha != r_sha:
+                errors.append(
+                    f"REL-02: release tag '{r_tag}' diverged between local ({l_sha[:12]}) "
+                    f"and origin ({r_sha[:12]}); never move vMAJOR.MINOR.0 tags"
+                )
     return errors
 
 
@@ -333,6 +468,15 @@ def determine_next_release(
         tags = list_release_tags(root)
         reachable_tags = [rec for rec in tags if _is_ancestor(root, rec.commit, head_sha)]
         prev_tag = reachable_tags[-1] if reachable_tags else None
+
+    if tags:
+        latest = tags[-1]
+        if not _is_ancestor(root, latest.commit, head_sha):
+            return (
+                ReleasePlan(None, ""),
+                f"REL-02: commit {head_sha[:12]} does not descend from latest release tag "
+                f"'{latest.tag}' ({latest.commit[:12]}); refusing out-of-order release",
+            )
 
     if prev_tag is not None and prev_tag.commit == head_sha:
         return (
@@ -503,24 +647,54 @@ def _publish_github_release(
             return gh_runner(args)
         return subprocess.run(args, cwd=root, capture_output=True, text=True, check=False)
 
-    existing = _run_gh(["gh", "release", "view", tag, "--repo", repo_slug, "--json", "assets"])
+    existing = _run_gh(
+        ["gh", "release", "view", tag, "--repo", repo_slug, "--json", "isDraft,assets"]
+    )
     if existing.returncode == 0:
         try:
             rel_doc = json.loads(existing.stdout or "{}")
         except json.JSONDecodeError:
             rel_doc = {}
-        asset_names = {
-            str(a.get("name") or "") for a in (rel_doc.get("assets") or []) if isinstance(a, dict)
-        }
-        if release_json_path.name in asset_names:
-            return 0, f"REL-02: GitHub Release {tag} already published with {release_json_path.name}."
-        upload = _run_gh(
-            ["gh", "release", "upload", tag, str(release_json_path), "--repo", repo_slug]
+        expected_digest = f"sha256:{hashlib.sha256(release_json_path.read_bytes()).hexdigest()}"
+        matching_asset = next(
+            (
+                a
+                for a in (rel_doc.get("assets") or [])
+                if isinstance(a, dict)
+                and str(a.get("name") or "") == release_json_path.name
+                and str(a.get("digest") or "").strip().lower() == expected_digest
+            ),
+            None,
         )
-        if upload.returncode != 0:
-            detail = (upload.stderr or upload.stdout).strip()
-            return 1, f"REL-02: gh release upload {tag} failed: {detail}"
-        return 0, f"REL-02: resumed GitHub Release {tag} asset upload on {repo_slug}"
+        resumed_steps: list[str] = []
+        if matching_asset is None:
+            upload = _run_gh(
+                [
+                    "gh",
+                    "release",
+                    "upload",
+                    tag,
+                    str(release_json_path),
+                    "--repo",
+                    repo_slug,
+                    "--clobber",
+                ]
+            )
+            if upload.returncode != 0:
+                detail = (upload.stderr or upload.stdout).strip()
+                return 1, f"REL-02: gh release upload {tag} failed: {detail}"
+            resumed_steps.append("uploaded release.json")
+        if rel_doc.get("isDraft") is True:
+            publish = _run_gh(
+                ["gh", "release", "edit", tag, "--repo", repo_slug, "--draft=false"]
+            )
+            if publish.returncode != 0:
+                detail = (publish.stderr or publish.stdout).strip()
+                return 1, f"REL-02: gh release edit {tag} --draft=false failed: {detail}"
+            resumed_steps.append("published draft")
+        if not resumed_steps:
+            return 0, f"REL-02: GitHub Release {tag} already published with verified {release_json_path.name}."
+        return 0, f"REL-02: resumed GitHub Release {tag} ({', '.join(resumed_steps)}) on {repo_slug}"
 
     notes = (
         f"DecisionKit `{tag}`\n\n"
@@ -580,11 +754,17 @@ def run_release_publish(
             "REL-02: --allow-non-main is forbidden with --push or --publish-github-release; "
             "releases must target canonical main",
         )
+    if (push or publish_github_release) and main_ref not in (None, "refs/remotes/origin/main"):
+        return (
+            1,
+            f"REL-02: --main-ref '{main_ref}' override is forbidden with --push or "
+            "--publish-github-release; releases must target canonical origin/main",
+        )
     if push:
-        fetch_tags = run_git(root, ["fetch", "--tags", "origin"], check=False)
+        fetch_tags = run_git(root, ["fetch", "--tags", "origin", "main"], check=False)
         if fetch_tags.returncode != 0:
             detail = fetch_tags.stderr.decode("utf-8", errors="replace").strip()
-            return 1, f"REL-02: failed to fetch remote tags from origin: {detail}"
+            return 1, f"REL-02: failed to fetch remote tags/main from origin: {detail}"
 
     rev = run_git(root, ["rev-parse", "--verify", f"{head}^{{commit}}"], check=False)
     if rev.returncode != 0:
@@ -663,6 +843,9 @@ def run_release_publish(
 
     if push:
         run_git(root, ["push", "origin", f"refs/tags/{plan.tag}"])
+    ledger_err = _record_tag_in_remote_ledger(root, tag=plan.tag, commit_sha=head_sha, push=push)
+    if ledger_err is not None:
+        return 1, ledger_err
     if publish_github_release:
         if out_path is None:
             return 1, "REL-02: --publish-github-release requires --out <path/to/release.json>"

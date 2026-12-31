@@ -36,7 +36,23 @@ extension DecisionsReleaseInfoCommand {
         else {
             throw ReleaseInfoError("REL-02: contract/profiles.yaml missing at \(ref)")
         }
-        let (slices, models) = try parseProfilesYAMLBinaryFacts(profText)
+        let facts = try parseProfilesYAMLBinaryFacts(profText)
+        for (name, rec) in targets {
+            if let expected = facts.expectedXcf[name] {
+                if !expected.tag.isEmpty && rec.releaseTag != expected.tag {
+                    throw ReleaseInfoError(
+                        "REL-02: .binaryTarget '\(name)' release tag '\(rec.releaseTag)' != "
+                            + "contract/profiles.yaml '\(expected.tag)'"
+                    )
+                }
+                if !expected.sha.isEmpty && rec.checksum != expected.sha {
+                    throw ReleaseInfoError(
+                        "REL-02: .binaryTarget '\(name)' checksum '\(rec.checksum)' != "
+                            + "contract/profiles.yaml '\(expected.sha)'"
+                    )
+                }
+            }
+        }
 
         var xcfObj: [String: CanonicalJSONValue] = [:]
         for (name, rec) in targets {
@@ -47,8 +63,8 @@ extension DecisionsReleaseInfoCommand {
             ])
         }
         return .object([
-            "models": .object(models),
-            "slices": .object(slices),
+            "models": .object(facts.models),
+            "slices": .object(facts.slices),
             "xcframeworks": .object(xcfObj),
         ])
     }
@@ -128,51 +144,45 @@ extension DecisionsReleaseInfoCommand {
         }
         let artHead = (doc["head_commit"] as? String) ?? ""
         let artMeasured = (doc["measured_commit"] as? String) ?? ""
-        guard artHead == sourceCommit || artMeasured == effective else {
+        guard artHead == sourceCommit && artMeasured == effective else {
             throw ReleaseInfoError("REL-02: perf11 artifact commit does not match tagged commit")
         }
         guard let rawEntries = doc["history_entries"] as? [[String: Any]], !rawEntries.isEmpty
         else {
             throw ReleaseInfoError("REL-02: perf11 artifact must contain non-empty history_entries")
         }
-        return try normalizeArtifactEntries(rawEntries, expectedTree: expectedTree)
+        let committed = try collectHistoryEntries(repoRoot: repoRoot, sourceCommit: sourceCommit)
+        return try normalizeArtifactEntries(
+            rawEntries, expectedTree: expectedTree, committedEntries: committed
+        )
+    }
+
+    private struct NormalizedArtifactRow {
+        let path: String
+        let device: String
+        let build: String
+        let json: CanonicalJSONValue
     }
 
     private static func normalizeArtifactEntries(
         _ rawEntries: [[String: Any]],
-        expectedTree: String
+        expectedTree: String,
+        committedEntries: [CanonicalJSONValue]
     ) throws -> [CanonicalJSONValue] {
+        let committedByPath = indexCommittedEntries(committedEntries)
         let mobileClasses: Set<String> = ["floor-mobile", "floor-ipad", "floor-iphone"]
         var seenBuilds: Set<String> = []
         var hasMobile = false
-        var rows: [(path: String, json: CanonicalJSONValue)] = []
+        var rows: [NormalizedArtifactRow] = []
         for item in rawEntries {
-            let dev = (item["device_or_host"] as? String) ?? ""
-            let bld = (item["build"] as? String) ?? ""
-            let outcome = (item["outcome"] as? String) ?? ""
-            let entryTree = (item["code_tree_hash"] as? String) ?? ""
-            guard outcome == "pass", entryTree == expectedTree else {
-                throw ReleaseInfoError(
-                    "REL-02: perf11 artifact entry for \(dev) (\(bld)) failed outcome or tree check"
-                )
-            }
-            seenBuilds.insert("\(dev):\(bld)")
-            if mobileClasses.contains(dev) && bld == "ios-cpu-blas" { hasMobile = true }
-            let path = (item["path"] as? String) ?? ""
-            rows.append(
-                (
-                    path: path,
-                    json: .object([
-                        "build": .string(bld),
-                        "code_tree_hash": .string(entryTree),
-                        "device_or_host": .string(dev),
-                        "outcome": .string(outcome),
-                        "path": .string(path),
-                        "record_id": .string((item["record_id"] as? String) ?? ""),
-                        "sha256": .string((item["sha256"] as? String) ?? ""),
-                    ])
-                )
+            let row = try parseAndValidateArtifactRow(
+                item, expectedTree: expectedTree, committedByPath: committedByPath
             )
+            seenBuilds.insert("\(row.device):\(row.build)")
+            if mobileClasses.contains(row.device) && row.build == "ios-cpu-blas" {
+                hasMobile = true
+            }
+            rows.append(row)
         }
         guard seenBuilds.contains("floor-mac:macos-metal"),
             seenBuilds.contains("floor-mac:macos-cpu-ref"),
@@ -181,6 +191,67 @@ extension DecisionsReleaseInfoCommand {
             throw ReleaseInfoError("REL-02: perf11 artifact missing required floor-device builds")
         }
         return rows.sorted { $0.path < $1.path }.map(\.json)
+    }
+
+    private static func indexCommittedEntries(
+        _ committedEntries: [CanonicalJSONValue]
+    ) -> [String: [String: String]] {
+        var committedByPath: [String: [String: String]] = [:]
+        for entry in committedEntries {
+            guard case .object(let dict) = entry,
+                case .string(let path) = dict["path"]
+            else { continue }
+            var flat: [String: String] = [:]
+            for (key, val) in dict {
+                if case .string(let str) = val { flat[key] = str }
+            }
+            committedByPath[path] = flat
+        }
+        return committedByPath
+    }
+
+    private static func parseAndValidateArtifactRow(
+        _ item: [String: Any],
+        expectedTree: String,
+        committedByPath: [String: [String: String]]
+    ) throws -> NormalizedArtifactRow {
+        let dev = (item["device_or_host"] as? String) ?? ""
+        let bld = (item["build"] as? String) ?? ""
+        let outcome = (item["outcome"] as? String) ?? ""
+        let entryTree = (item["code_tree_hash"] as? String) ?? ""
+        let path = (item["path"] as? String) ?? ""
+        let recordId = (item["record_id"] as? String) ?? ""
+        let sha = ((item["sha256"] as? String) ?? "").lowercased()
+        guard path.hasPrefix("\(historyDir)/"),
+            !recordId.isEmpty,
+            SHA256Digest(rawValue: sha) != nil
+        else {
+            throw ReleaseInfoError(
+                "REL-02: perf11 artifact entry for \(dev) (\(bld)) missing valid path, record_id, or sha256"
+            )
+        }
+        guard outcome == "pass", entryTree == expectedTree else {
+            throw ReleaseInfoError(
+                "REL-02: perf11 artifact entry for \(dev) (\(bld)) failed outcome or tree check"
+            )
+        }
+        if !committedByPath.isEmpty {
+            let committed = committedByPath[path]
+            let matchesCommitted =
+                committed?["sha256"] == sha && committed?["device_or_host"] == dev
+                && committed?["build"] == bld && committed?["record_id"] == recordId
+            guard matchesCommitted else {
+                throw ReleaseInfoError(
+                    "REL-02: perf11 artifact entry '\(path)' mismatches committed floor record"
+                )
+            }
+        }
+        let json: CanonicalJSONValue = .object([
+            "build": .string(bld), "code_tree_hash": .string(entryTree),
+            "device_or_host": .string(dev), "outcome": .string(outcome),
+            "path": .string(path), "record_id": .string(recordId), "sha256": .string(sha),
+        ])
+        return NormalizedArtifactRow(path: path, device: dev, build: bld, json: json)
     }
 
     static func collectChartIndex(repoRoot: URL, ref: String) throws -> CanonicalJSONValue {
@@ -330,11 +401,33 @@ extension DecisionsReleaseInfoCommand {
         return tag
     }
 
-    private static func parseProfilesYAMLBinaryFacts(
-        _ yamlText: String
-    ) throws -> ([String: CanonicalJSONValue], [String: CanonicalJSONValue]) {
+    private struct ExpectedXCFramework {
+        let tag: String
+        let sha: String
+    }
+
+    private struct ProfilesBinaryFacts {
+        let slices: [String: CanonicalJSONValue]
+        let models: [String: CanonicalJSONValue]
+        let expectedXcf: [String: ExpectedXCFramework]
+    }
+
+    private struct ProfileParseState {
         var slices: [String: String] = [:]
         var models: [String: [String: String]] = [:]
+        var xcfMeta: [String: [String: String]] = [:]
+    }
+
+    private struct XCFPathSpec {
+        let path: [String]
+        let bucket: String
+        let field: String
+    }
+
+    private static func parseProfilesYAMLBinaryFacts(
+        _ yamlText: String
+    ) throws -> ProfilesBinaryFacts {
+        var state = ProfileParseState()
         var stack: [(indent: Int, key: String)] = []
 
         for rawLine in yamlText.components(separatedBy: .newlines) {
@@ -351,29 +444,19 @@ extension DecisionsReleaseInfoCommand {
                 stack.append((indent, key))
                 continue
             }
-            recordProfileFact(
-                path: stack.map(\.key) + [key],
-                value: rawVal,
-                slices: &slices,
-                models: &models
-            )
+            recordProfileFact(path: stack.map(\.key) + [key], value: rawVal, state: &state)
         }
-        return try buildProfilesJSON(slices: slices, models: models)
+        return try buildProfilesJSON(state: state)
     }
 
-    private static func buildProfilesJSON(
-        slices: [String: String],
-        models: [String: [String: String]]
-    ) throws -> ([String: CanonicalJSONValue], [String: CanonicalJSONValue]) {
+    private static func buildProfilesJSON(state: ProfileParseState) throws -> ProfilesBinaryFacts {
         let requiredSlices = [
-            "ios-arm64",
-            "ios-arm64-simulator",
-            "macos-arm64",
-            "reference-macos-arm64",
+            "ios-arm64", "ios-arm64-simulator", "macos-arm64", "reference-macos-arm64",
         ]
         var sliceJSON: [String: CanonicalJSONValue] = [:]
         for key in requiredSlices {
-            guard let hex = slices[key]?.lowercased(), SHA256Digest(rawValue: hex) != nil else {
+            guard let hex = state.slices[key]?.lowercased(), SHA256Digest(rawValue: hex) != nil
+            else {
                 throw ReleaseInfoError(
                     "REL-02: contract/profiles.yaml missing valid binary_sha256 '\(key)'"
                 )
@@ -384,8 +467,9 @@ extension DecisionsReleaseInfoCommand {
         var modelJSON: [String: CanonicalJSONValue] = [:]
         for prof in ["ios-decision", "macos-decision"] {
             guard
-                let name = models[prof]?["value"], !name.isEmpty,
-                let sha = models[prof]?["sha256"]?.lowercased(), SHA256Digest(rawValue: sha) != nil
+                let name = state.models[prof]?["value"], !name.isEmpty,
+                let sha = state.models[prof]?["sha256"]?.lowercased(),
+                SHA256Digest(rawValue: sha) != nil
             else {
                 throw ReleaseInfoError(
                     "REL-02: contract/profiles.yaml missing model value/sha256 for '\(prof)'"
@@ -393,48 +477,99 @@ extension DecisionsReleaseInfoCommand {
             }
             modelJSON[prof] = .object(["model": .string(name), "sha256": .string(sha)])
         }
-        return (sliceJSON, modelJSON)
+
+        let iosTag = state.xcfMeta["ios-runtime"]?["tag"] ?? ""
+        let iosSha = (state.xcfMeta["ios-runtime"]?["sha"] ?? "").lowercased()
+        let macTag = state.xcfMeta["mac-runtime"]?["tag"] ?? ""
+        let macSha = (state.xcfMeta["mac-runtime"]?["sha"] ?? "").lowercased()
+        if iosTag != macTag || iosSha != macSha {
+            throw ReleaseInfoError(
+                "REL-02: ios-decision and macos-decision LlamaRuntime xcframework metadata differ"
+            )
+        }
+        let refTag = state.xcfMeta["mac-ref"]?["tag"] ?? ""
+        let refSha = (state.xcfMeta["mac-ref"]?["sha"] ?? "").lowercased()
+        let expectedXcf: [String: ExpectedXCFramework] = [
+            "LlamaRuntime": ExpectedXCFramework(tag: iosTag, sha: iosSha),
+            "LlamaReference": ExpectedXCFramework(tag: refTag, sha: refSha),
+        ]
+        return ProfilesBinaryFacts(slices: sliceJSON, models: modelJSON, expectedXcf: expectedXcf)
     }
+
+    private static let slicePathMappings: [([String], String)] = [
+        (
+            ["profiles", "ios-decision", "envelope", "build", "binary_sha256", "ios-arm64"],
+            "ios-arm64"
+        ),
+        (
+            [
+                "profiles", "ios-decision", "envelope", "build", "binary_sha256",
+                "ios-arm64-simulator",
+            ],
+            "ios-arm64-simulator"
+        ),
+        (
+            ["profiles", "macos-decision", "envelope", "build", "binary_sha256", "macos-arm64"],
+            "macos-arm64"
+        ),
+        (
+            [
+                "profiles", "macos-decision", "envelope", "reference_build", "binary_sha256",
+                "macos-arm64",
+            ],
+            "reference-macos-arm64"
+        ),
+    ]
+
+    private static let xcfPathSpecs: [XCFPathSpec] = [
+        XCFPathSpec(
+            path: ["profiles", "ios-decision", "envelope", "build", "xcframework_release_tag"],
+            bucket: "ios-runtime", field: "tag"
+        ),
+        XCFPathSpec(
+            path: ["profiles", "ios-decision", "envelope", "build", "xcframework_zip_sha256"],
+            bucket: "ios-runtime", field: "sha"
+        ),
+        XCFPathSpec(
+            path: ["profiles", "macos-decision", "envelope", "build", "xcframework_release_tag"],
+            bucket: "mac-runtime", field: "tag"
+        ),
+        XCFPathSpec(
+            path: ["profiles", "macos-decision", "envelope", "build", "xcframework_zip_sha256"],
+            bucket: "mac-runtime", field: "sha"
+        ),
+        XCFPathSpec(
+            path: [
+                "profiles", "macos-decision", "envelope", "reference_build",
+                "xcframework_release_tag",
+            ],
+            bucket: "mac-ref", field: "tag"
+        ),
+        XCFPathSpec(
+            path: [
+                "profiles", "macos-decision", "envelope", "reference_build",
+                "xcframework_zip_sha256",
+            ],
+            bucket: "mac-ref", field: "sha"
+        ),
+    ]
 
     private static func recordProfileFact(
         path: [String],
         value: String,
-        slices: inout [String: String],
-        models: inout [String: [String: String]]
+        state: inout ProfileParseState
     ) {
-        let slicePaths: [([String], String)] = [
-            (
-                ["profiles", "ios-decision", "envelope", "build", "binary_sha256", "ios-arm64"],
-                "ios-arm64"
-            ),
-            (
-                [
-                    "profiles", "ios-decision", "envelope", "build", "binary_sha256",
-                    "ios-arm64-simulator",
-                ],
-                "ios-arm64-simulator"
-            ),
-            (
-                [
-                    "profiles", "macos-decision", "envelope", "build", "binary_sha256",
-                    "macos-arm64",
-                ], "macos-arm64"
-            ),
-            (
-                [
-                    "profiles", "macos-decision", "envelope", "reference_build", "binary_sha256",
-                    "macos-arm64",
-                ],
-                "reference-macos-arm64"
-            ),
-        ]
-        for (expected, targetKey) in slicePaths where path == expected {
-            slices[targetKey] = value
+        if let match = slicePathMappings.first(where: { $0.0 == path }) {
+            state.slices[match.1] = value
+            return
+        }
+        if let spec = xcfPathSpecs.first(where: { $0.path == path }) {
+            state.xcfMeta[spec.bucket, default: [:]][spec.field] = value
             return
         }
         guard path.count == 4, path[0] == "profiles", path[2] == "model" else { return }
         if path[3] == "value" || path[3] == "sha256" {
-            models[path[1], default: [:]][path[3]] = value
+            state.models[path[1], default: [:]][path[3]] = value
         }
     }
 

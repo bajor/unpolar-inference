@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import urllib.error
@@ -441,7 +442,7 @@ def format_canonical_json(payload: dict[str, Any]) -> str:
 
 
 def check_decisions_check_evidence_at_ref(root: Path, source_commit: str) -> list[str]:
-    """Verify the floor-mac metal entry for source_commit carries passing decisions check fixture readouts."""
+    """Verify the commit-bound floor-mac (macos-metal) entry carries full passing decisions check + DEC-01 readouts."""
     eff_sha, eff_err = resolve_effective_measured_commit(root, head=source_commit)
     if eff_err is not None or eff_sha is None:
         return [eff_err or f"REL-02: cannot resolve effective measured commit for {source_commit}"]
@@ -451,7 +452,21 @@ def check_decisions_check_evidence_at_ref(root: Path, source_commit: str) -> lis
     )
     if ls_proc.returncode != 0:
         return [f"REL-02: missing decisions check fixture evidence at {source_commit[:12]}"]
-    passed_profiles: set[str] = set()
+
+    required_bools: set[tuple[str, str]] = {
+        ("decisions-check:macos-decision", "dec01_golden_pass"),
+        ("decisions-check:macos-decision", "readout_all_finite"),
+        ("decisions-check:ios-decision", "dec01_golden_pass"),
+        ("decisions-check:ios-decision", "readout_all_finite"),
+    }
+    required_nums: set[tuple[str, str]] = {
+        ("decisions-check:macos-decision", "state_reuse_delta"),
+        ("decisions-check:macos-decision", "reference_delta"),
+        ("decisions-check:ios-decision", "state_reuse_delta"),
+        ("decisions-check:ios-decision", "trim_divergence"),
+    }
+    seen: set[tuple[str, str]] = set()
+    found_metal_record = False
     for raw_path in ls_proc.stdout.split(b"\x00"):
         if not raw_path:
             continue
@@ -465,26 +480,41 @@ def check_decisions_check_evidence_at_ref(root: Path, source_commit: str) -> lis
             data = json.loads(blob.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
             continue
-        if not isinstance(data, dict) or data.get("outcome") != "pass":
+        if (
+            not isinstance(data, dict)
+            or data.get("outcome") != "pass"
+            or data.get("device_or_host") != "floor-mac"
+            or data.get("build") != "macos-metal"
+            or str(data.get("code_tree_hash") or "") != expected_tree_hash
+        ):
             continue
-        if str(data.get("code_tree_hash") or "") != expected_tree_hash:
-            continue
+        found_metal_record = True
         for item in data.get("values") or []:
-            if not isinstance(item, dict):
+            if not isinstance(item, dict) or item.get("outcome") != "pass":
                 continue
-            workload = str(item.get("workload") or "")
-            if (
-                item.get("metric") == "readout_all_finite"
-                and item.get("value") is True
-                and item.get("outcome") == "pass"
-                and workload.startswith("decisions-check:")
+            key = (str(item.get("workload") or ""), str(item.get("metric") or ""))
+            val = item.get("value")
+            if key in required_bools and val is True:
+                seen.add(key)
+            elif (
+                key in required_nums
+                and not isinstance(val, bool)
+                and isinstance(val, (int, float))
+                and math.isfinite(float(val))
             ):
-                passed_profiles.add(workload.split(":", 1)[1])
-    missing = [p for p in ("ios-decision", "macos-decision") if p not in passed_profiles]
-    if missing:
+                seen.add(key)
+
+    if not found_metal_record:
         return [
-            "REL-02: missing passing commit-bound 'decisions check' fixture readout evidence "
-            f"(readout_all_finite=true) for profile(s): {', '.join(missing)}"
+            "REL-02: missing passing commit-bound floor-mac (macos-metal) record carrying "
+            "decisions check / DEC-01 fixture evidence"
+        ]
+    missing = sorted((required_bools | required_nums) - seen)
+    if missing:
+        formatted = ", ".join(f"{w}:{m}" for w, m in missing)
+        return [
+            "REL-02: floor-mac (macos-metal) record missing passing commit-bound "
+            f"'decisions check' / DEC-01 readout(s): {formatted}"
         ]
     return []
 
@@ -495,7 +525,7 @@ def validate_perf11_artifact(
     *,
     source_commit: str,
 ) -> tuple[list[dict[str, str]], list[str]]:
-    """Validate PERF-11 artifact provenance against source_commit, code_tree_hash, and all floor builds."""
+    """Validate PERF-11 artifact provenance against source_commit, code_tree_hash, and committed blobs."""
     if not artifact_path.is_file():
         return [], [f"REL-02: perf11 artifact not found: {artifact_path.name}"]
     try:
@@ -520,15 +550,18 @@ def validate_perf11_artifact(
         )
     art_head = str(doc.get("head_commit") or "")
     art_measured = str(doc.get("measured_commit") or "")
-    if art_head != source_commit and art_measured != eff_sha:
+    if art_head != source_commit or art_measured != eff_sha:
         errors.append(
             f"REL-02: perf11 artifact commit (head='{art_head[:12]}', measured='{art_measured[:12]}') "
-            f"does not match tagged commit {source_commit[:12]}"
+            f"!= tagged commit (head='{source_commit[:12]}', measured='{eff_sha[:12]}')"
         )
     raw_entries = doc.get("history_entries")
     if not isinstance(raw_entries, list) or not raw_entries:
         errors.append("REL-02: perf11 artifact must contain non-empty 'history_entries'")
         return [], errors
+
+    committed_entries, _ = _collect_history_entries_at_ref(root, source_commit)
+    committed_by_path = {row["path"]: row for row in committed_entries}
 
     normalized: list[dict[str, str]] = []
     seen_builds: set[tuple[str, str]] = set()
@@ -540,10 +573,33 @@ def validate_perf11_artifact(
         bld = str(item.get("build") or "")
         outcome = str(item.get("outcome") or "")
         entry_tree = str(item.get("code_tree_hash") or "")
+        path = str(item.get("path") or "")
+        record_id = str(item.get("record_id") or "")
+        sha = str(item.get("sha256") or "").lower()
+        if not path.startswith(f"{HISTORY_DIR_REL}/") or not record_id or not SHA256_RE.match(sha):
+            errors.append(
+                f"REL-02: perf11 artifact entry for {dev} ({bld}) missing valid path, record_id, or sha256"
+            )
+            continue
         if outcome != "pass":
             errors.append(f"REL-02: perf11 artifact entry for {dev} ({bld}) has outcome '{outcome}'")
         if entry_tree != expected_tree:
             errors.append(f"REL-02: perf11 artifact entry for {dev} ({bld}) has mismatched code_tree_hash")
+        if committed_by_path:
+            committed = committed_by_path.get(path)
+            if committed is None:
+                errors.append(
+                    f"REL-02: perf11 artifact path '{path}' does not match any committed floor record at {source_commit[:12]}"
+                )
+            elif (
+                committed["sha256"] != sha
+                or committed["device_or_host"] != dev
+                or committed["build"] != bld
+                or committed["record_id"] != record_id
+            ):
+                errors.append(
+                    f"REL-02: perf11 artifact entry '{path}' digest or metadata mismatches committed blob"
+                )
         seen_builds.add((dev, bld))
         normalized.append(
             {
@@ -551,9 +607,9 @@ def validate_perf11_artifact(
                 "code_tree_hash": entry_tree,
                 "device_or_host": dev,
                 "outcome": outcome,
-                "path": str(item.get("path") or ""),
-                "record_id": str(item.get("record_id") or ""),
-                "sha256": str(item.get("sha256") or ""),
+                "path": path,
+                "record_id": record_id,
+                "sha256": sha,
             }
         )
     if ("floor-mac", "macos-metal") not in seen_builds:

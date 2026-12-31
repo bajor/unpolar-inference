@@ -185,6 +185,7 @@ struct ReleasePipelineBehaviorTests {
         #expect(jobs["tag-contract-version"] == nil)
         let releaseBlock = try #require(jobs["release"]).joined(separator: "\n")
         #expect(releaseBlock.contains("contents: write"))
+        #expect(releaseBlock.contains("decisionkit-release-main"))
         #expect(releaseBlock.contains("release-publish"))
         #expect(releaseBlock.contains("upload-artifact"))
         #expect(releaseBlock.contains("--verify-remote-assets"))
@@ -287,6 +288,69 @@ struct ReleasePipelineBehaviorTests {
 }
 
 extension ReleasePipelineBehaviorTests {
+    @Test(
+        "@task-078b delayed tag on older commit does not break HIST-02; Swift/Python reject bad checksum"
+    )
+    func delayedTagInvarianceAndXCFrameworkChecksumParity() throws {
+        let decisionsBin = try RepositoryFixture.decisionsBinaryPath()
+        let perfChartsBin = try RepositoryFixture.perfChartsBinaryPath()
+        try RepositoryFixture.withDisposableRepo { repo in
+            let rootSHA = try gitOutput(["rev-list", "--max-parents=0", "HEAD"], in: repo)
+            let ledger = "{\"schema\":1,\"root_commit\":\"\(rootSHA)\",\"releases\":{}}\n"
+            try RepositoryFixture.commitFile(
+                "tools/release-tags.json", content: ledger, message: "Pin empty tag ledger",
+                in: repo
+            )
+            try RepositoryFixture.commitShippedSourceEdit(in: repo, message: "Commit A")
+            try RepositoryFixture.seedFloorDeviceEvidence(in: repo)
+            let commitA = try gitOutput(["rev-parse", "HEAD"], in: repo)
+
+            try RepositoryFixture.commitShippedSourceEdit(in: repo, message: "Commit B")
+            try RepositoryFixture.seedFloorDeviceEvidence(in: repo)
+
+            _ = try RepositoryFixture.run(
+                "/usr/bin/git", arguments: ["tag", "-a", "v7.1.0", "-m", "Delayed A", commitA],
+                in: repo
+            )
+            let chartCheck = try RepositoryFixture.run(
+                perfChartsBin,
+                arguments: [
+                    "--check", "--repo-root", repo.path,
+                    "--history-dir", repo.appendingPathComponent("docs/measurements/history").path,
+                    "--charts-dir", repo.appendingPathComponent("docs/measurements/charts").path,
+                ],
+                in: repo
+            )
+            #expect(chartCheck.status == 0, "\(chartCheck.combinedOutput)")
+
+            let pkgURL = repo.appendingPathComponent("Package.swift")
+            let badPkg = try String(contentsOf: pkgURL, encoding: .utf8).replacingOccurrences(
+                of: "27cb54e96bb5f4f8790e89defc90b2ca0b6a18e92f0a6312481e0f49a865cef1",
+                with: String(repeating: "a", count: 64)
+            )
+            try RepositoryFixture.commitFile(
+                "Package.swift", content: badPkg, message: "Bad checksum", in: repo
+            )
+            _ = try RepositoryFixture.run(
+                "/usr/bin/git", arguments: ["tag", "-a", "v7.2.0", "-m", "Bad checksum", "HEAD"],
+                in: repo
+            )
+            let swiftBad = try RepositoryFixture.run(
+                decisionsBin, arguments: ["release-info", "v7.2.0", "--repo-root", repo.path],
+                in: repo
+            )
+            let pyBad = try RepositoryFixture.runInference(["release-info", "v7.2.0"], in: repo)
+            #expect(swiftBad.status != 0)
+            #expect(pyBad.status != 0)
+        }
+    }
+
+    private func gitOutput(_ args: [String], in repo: URL) throws -> String {
+        let res = try RepositoryFixture.run("/usr/bin/git", arguments: args, in: repo)
+        try #require(res.status == 0, "\(res.combinedOutput)")
+        return res.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private func publishRelease(in repo: URL) throws {
         try RepositoryFixture.seedFloorDeviceEvidence(in: repo)
         let run = try RepositoryFixture.runInference(

@@ -384,6 +384,18 @@ def extract_decisions_check_values(
     workload = f"decisions-check:{profile}"
     out: list[dict[str, Any]] = []
 
+    dec01 = prof_checks.get("dec_01")
+    if isinstance(dec01, dict):
+        dec01_ok = (
+            dec01.get("status") == "pass"
+            and int(dec01.get("option_codes_validated") or 0) == 255
+            and int(dec01.get("golden_request_count") or 0) > 0
+        )
+        out.append({
+            "metric": "dec01_golden_pass", "statistic": "exact", "unit": "boolean",
+            "value": dec01_ok, "workload": workload, "command": command,
+            "threshold_pct": 0, "outcome": "pass" if dec01_ok else "fail",
+        })
     if "all_finite" in model05:
         all_finite_raw = model05["all_finite"]
         if not isinstance(all_finite_raw, bool):
