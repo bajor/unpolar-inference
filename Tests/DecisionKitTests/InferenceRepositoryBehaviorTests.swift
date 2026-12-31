@@ -196,35 +196,6 @@ struct ContractTaggingBehaviorTests {
         }
     }
 
-    @Test("@task-066c B5 shipped path change keeping contract/VERSION tags MINOR (078b)")
-    func shippedPathMergeKeepingContractTagsMinor() throws {
-        try RepositoryFixture.withDisposableRepo { repo in
-            let curVer = ProfileContractSpec.currentR1ContractVersion
-            try seedInitialContractTag(in: repo, version: curVer)
-
-            let modURL = repo.appendingPathComponent(
-                "Sources/DecisionContract/DecisionContractModule.swift"
-            )
-            let existing = try String(contentsOf: modURL, encoding: .utf8)
-            try RepositoryFixture.commitFile(
-                "Sources/DecisionContract/DecisionContractModule.swift",
-                content: existing + "\n",
-                message: "Shipped source change keeping contract/VERSION",
-                in: repo
-            )
-            try RepositoryFixture.seedFloorDeviceEvidence(in: repo)
-            let minorTag = try RepositoryFixture.runInference(
-                ["release-publish", "--head", "HEAD"],
-                in: repo
-            )
-            #expect(minorTag.status == 0, "\(minorTag.combinedOutput)")
-            #expect(
-                try RepositoryFixture.gitTags(in: repo)
-                    == ["v\(curVer).0.0", "v\(curVer).1.0"]
-            )
-        }
-    }
-
     private func seedInitialContractTag(in repo: URL, version: Int) throws {
         let versionURL = repo.appendingPathComponent("contract/VERSION")
         let existing = try? String(contentsOf: versionURL, encoding: .utf8)
@@ -236,12 +207,7 @@ struct ContractTaggingBehaviorTests {
                 in: repo
             )
         }
-        let seedTag = try RepositoryFixture.run(
-            "/usr/bin/git",
-            arguments: ["tag", "-a", "v\(version).0.0", "-m", "Seed v\(version).0.0", "HEAD"],
-            in: repo
-        )
-        try #require(seedTag.status == 0, "\(seedTag.combinedOutput)")
+        try RepositoryFixture.seedInitialReleaseTag(version: version, in: repo)
     }
 
     @Test("@task-066c B5 release workflow job depends only on local inference jobs")

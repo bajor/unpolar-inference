@@ -34,11 +34,9 @@ REQUIRED_BINARY_TARGETS: tuple[str, ...] = ("LlamaRuntime", "LlamaReference")
 
 @dataclass(frozen=True)
 class BinaryTargetRecord:
-    name: str
     url: str
     checksum: str
     release_tag: str
-    asset_name: str
 
 
 def parse_release_tag(tag: str) -> tuple[int, int] | None:
@@ -179,11 +177,9 @@ def parse_package_binary_targets(
             )
             continue
         targets[name] = BinaryTargetRecord(
-            name=name,
             url=url,
             checksum=checksum,
             release_tag=url_match.group(1),
-            asset_name=url_match.group(2),
         )
     return targets, errors
 
@@ -254,34 +250,45 @@ def _extract_profiles_binary_facts(
     return slices, models, xcf_expected, errors
 
 
-def verify_binary_targets_at_ref(
+def _load_and_verify_binary_facts_at_ref(
     root: Path,
     ref: str,
     *,
-    verify_remote_assets: bool = False,
-    asset_checker: Callable[[str], tuple[bool, str]] | None = None,
-) -> tuple[dict[str, BinaryTargetRecord], list[str]]:
-    """Verify committed .binaryTarget URLs/checksums match contract/profiles.yaml and exist."""
+    label: str | None = None,
+) -> tuple[dict[str, BinaryTargetRecord], dict[str, str], dict[str, dict[str, str]], list[str]]:
+    ref_label = label or ref
     pkg_text = read_git_text(root, ref, "Package.swift")
     if pkg_text is None:
-        return {}, [f"REL-02: Package.swift missing at {ref}"]
+        return {}, {}, {}, [f"REL-02: Package.swift missing at {ref_label}"]
     targets, errors = parse_package_binary_targets(pkg_text)
     for req in REQUIRED_BINARY_TARGETS:
         if req not in targets:
-            errors.append(f"REL-02: Package.swift at {ref} missing required .binaryTarget '{req}'")
+            errors.append(
+                f"REL-02: Package.swift at {ref_label} missing required .binaryTarget '{req}'"
+            )
 
     prof_text = read_git_text(root, ref, "contract/profiles.yaml")
     if prof_text is None:
-        return targets, [*errors, f"REL-02: contract/profiles.yaml missing at {ref}"]
+        return targets, {}, {}, [*errors, f"REL-02: contract/profiles.yaml missing at {ref_label}"]
     try:
         parsed = _load_yaml_text(prof_text, "contract/profiles.yaml")
     except ValueError as exc:
-        return targets, [*errors, f"REL-02: invalid contract/profiles.yaml at {ref}: {exc}"]
+        return (
+            targets,
+            {},
+            {},
+            [*errors, f"REL-02: invalid contract/profiles.yaml at {ref_label}: {exc}"],
+        )
     profiles = parsed.get("profiles") if isinstance(parsed, dict) else None
     if not isinstance(profiles, dict):
-        return targets, [*errors, f"REL-02: contract/profiles.yaml at {ref} missing 'profiles'"]
+        return (
+            targets,
+            {},
+            {},
+            [*errors, f"REL-02: contract/profiles.yaml at {ref_label} missing 'profiles'"],
+        )
 
-    _, _, xcf_expected, prof_errors = _extract_profiles_binary_facts(profiles)
+    slices, models, xcf_expected, prof_errors = _extract_profiles_binary_facts(profiles)
     errors.extend(prof_errors)
     for name, rec in sorted(targets.items()):
         if name in xcf_expected:
@@ -296,8 +303,21 @@ def verify_binary_targets_at_ref(
                     f"REL-02: .binaryTarget '{name}' checksum '{rec.checksum}' != "
                     f"contract/profiles.yaml '{exp_sha}'"
                 )
-        if verify_remote_assets:
-            checker = asset_checker or _default_check_remote_asset
+    return targets, slices, models, errors
+
+
+def verify_binary_targets_at_ref(
+    root: Path,
+    ref: str,
+    *,
+    verify_remote_assets: bool = False,
+    asset_checker: Callable[[str], tuple[bool, str]] | None = None,
+) -> tuple[dict[str, BinaryTargetRecord], list[str]]:
+    """Verify committed .binaryTarget URLs/checksums match contract/profiles.yaml and exist."""
+    targets, _, _, errors = _load_and_verify_binary_facts_at_ref(root, ref)
+    if verify_remote_assets:
+        checker = asset_checker or _default_check_remote_asset
+        for name, rec in sorted(targets.items()):
             ok, detail = checker(rec.url)
             if not ok:
                 errors.append(
@@ -308,7 +328,6 @@ def verify_binary_targets_at_ref(
 
 def _collect_history_entries_at_ref(
     root: Path,
-    ref: str,
     source_commit: str,
 ) -> tuple[list[dict[str, str]], list[str]]:
     eff_sha, eff_err = resolve_effective_measured_commit(root, head=source_commit)
@@ -317,7 +336,7 @@ def _collect_history_entries_at_ref(
     expected_tree_hash = compute_code_tree_hash(root, ref=eff_sha)
 
     ls_proc = run_git(
-        root, ["ls-tree", "-r", "--name-only", "-z", ref, "--", HISTORY_DIR_REL], check=False
+        root, ["ls-tree", "-r", "--name-only", "-z", source_commit, "--", HISTORY_DIR_REL], check=False
     )
     if ls_proc.returncode != 0:
         return [], []
@@ -327,9 +346,9 @@ def _collect_history_entries_at_ref(
             continue
         rel = raw_path.decode("utf-8", errors="replace")
         name = Path(rel).name
-        if name == "README.md" or name.startswith(".") or Path(rel).suffix.lower() != ".json":
+        if name.startswith(".") or Path(rel).suffix.lower() != ".json":
             continue
-        blob = read_git_bytes(root, ref, rel)
+        blob = read_git_bytes(root, source_commit, rel)
         if blob is None:
             continue
         try:
@@ -404,41 +423,11 @@ def build_release_info(
     if ver_err is not None or contract_ver is None:
         return None, [ver_err or f"REL-02: contract/VERSION missing at {tag}"]
 
-    pkg_text = read_git_text(root, source_commit, "Package.swift")
-    if pkg_text is None:
-        return None, [f"REL-02: Package.swift missing at {tag}"]
-    targets, target_errs = parse_package_binary_targets(pkg_text)
-    for req in REQUIRED_BINARY_TARGETS:
-        if req not in targets:
-            target_errs.append(f"REL-02: Package.swift at {tag} missing required .binaryTarget '{req}'")
+    targets, slices, models, errors = _load_and_verify_binary_facts_at_ref(
+        root, source_commit, label=tag
+    )
 
-    prof_text = read_git_text(root, source_commit, "contract/profiles.yaml")
-    if prof_text is None:
-        return None, [*target_errs, f"REL-02: contract/profiles.yaml missing at {tag}"]
-    try:
-        parsed_prof = _load_yaml_text(prof_text, "contract/profiles.yaml")
-    except ValueError as exc:
-        return None, [*target_errs, f"REL-02: invalid contract/profiles.yaml at {tag}: {exc}"]
-    profiles = parsed_prof.get("profiles") if isinstance(parsed_prof, dict) else None
-    if not isinstance(profiles, dict):
-        return None, [*target_errs, f"REL-02: contract/profiles.yaml at {tag} missing 'profiles'"]
-    slices, models, xcf_expected, prof_errs = _extract_profiles_binary_facts(profiles)
-    for name, rec in sorted(targets.items()):
-        if name in xcf_expected:
-            exp_tag, exp_sha = xcf_expected[name]
-            if exp_tag and rec.release_tag != exp_tag:
-                prof_errs.append(
-                    f"REL-02: .binaryTarget '{name}' release tag '{rec.release_tag}' != "
-                    f"contract/profiles.yaml '{exp_tag}'"
-                )
-            if exp_sha and rec.checksum != exp_sha:
-                prof_errs.append(
-                    f"REL-02: .binaryTarget '{name}' checksum '{rec.checksum}' != "
-                    f"contract/profiles.yaml '{exp_sha}'"
-                )
-    errors = [*target_errs, *prof_errs]
-
-    history_entries, hist_errs = _collect_history_entries_at_ref(root, source_commit, source_commit)
+    history_entries, hist_errs = _collect_history_entries_at_ref(root, source_commit)
     errors.extend(hist_errs)
 
     artifact_payload: dict[str, Any] | None = None
@@ -505,7 +494,7 @@ def write_perf11_evidence(root: Path, *, head: str, out_path: Path) -> tuple[int
         return 1, "\n".join(errors)
     eff_sha, _ = resolve_effective_measured_commit(root, head=head_sha)
     target_sha = eff_sha or head_sha
-    entries, entry_errs = _collect_history_entries_at_ref(root, head_sha, head_sha)
+    entries, entry_errs = _collect_history_entries_at_ref(root, head_sha)
     if entry_errs:
         return 1, "\n".join(entry_errs)
     payload = {

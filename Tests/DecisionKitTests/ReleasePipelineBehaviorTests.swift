@@ -3,22 +3,15 @@ import Foundation
 import Testing
 
 extension RepositoryFixture {
-    static func seedFloorDeviceEvidence(
-        in repo: URL,
-        includeMobile: Bool = true,
-        includeMac: Bool = true
-    ) throws {
+    static func seedFloorDeviceEvidence(in repo: URL, includeMobile: Bool = true) throws {
         let script =
             "import sys; from pathlib import Path; "
             + "sys.path.insert(0, str(Path.cwd() / 'tools')); "
             + "from tests.test_078b_release_pipeline import seed_floor_evidence; "
-            + "seed_floor_evidence(Path.cwd(), include_mobile=(sys.argv[1]=='1'), "
-            + "include_mac=(sys.argv[2]=='1'))"
+            + "seed_floor_evidence(Path.cwd(), include_mobile=(sys.argv[1]=='1'))"
         let seed = try run(
             "/usr/bin/env",
-            arguments: [
-                "python3", "-c", script, includeMobile ? "1" : "0", includeMac ? "1" : "0",
-            ],
+            arguments: ["python3", "-c", script, includeMobile ? "1" : "0"],
             in: repo
         )
         try #require(seed.status == 0, "\(seed.combinedOutput)")
@@ -35,18 +28,20 @@ extension RepositoryFixture {
 
     static func commitShippedSourceEdit(
         in repo: URL,
-        suffix: String = "\n",
         message: String = "Shipped source edit keeping contract/VERSION"
     ) throws {
         let rel = "Sources/DecisionContract/DecisionContractModule.swift"
         let orig = try String(contentsOf: repo.appendingPathComponent(rel), encoding: .utf8)
-        try commitFile(rel, content: orig + suffix, message: message, in: repo)
+        try commitFile(rel, content: orig + "\n", message: message, in: repo)
     }
 }
 
 @Suite("078b Release from every green main (REL-02)", .tags(.task078b), .serialized)
 struct ReleasePipelineBehaviorTests {
-    @Test("@task-078b B1/B2/B3 shipped merge tags MINOR, contract raise tags MAJOR, docs tags none")
+    @Test(
+        "@task-078b B1/B2/B3 @task-066a B3 @task-066c B5 shipped tags MINOR, raise tags MAJOR, docs tags none",
+        .tags(.task066a, .task066c)
+    )
     func shippedMergeMinorContractRaiseMajorDocsNone() throws {
         try RepositoryFixture.withDisposableRepo { repo in
             let curVer = ProfileContractSpec.currentR1ContractVersion
@@ -65,6 +60,7 @@ struct ReleasePipelineBehaviorTests {
             )
             #expect(docsRun.status == 0, "\(docsRun.combinedOutput)")
             #expect(docsRun.combinedOutput.contains("tagging nothing"))
+            #expect(try RepositoryFixture.gitTags(in: repo) == ["v\(curVer).0.0"])
 
             try RepositoryFixture.commitShippedSourceEdit(in: repo)
             try publishRelease(in: repo)
@@ -91,11 +87,7 @@ struct ReleasePipelineBehaviorTests {
             try RepositoryFixture.seedInitialReleaseTag(version: curVer, in: repo)
 
             try RepositoryFixture.commitShippedSourceEdit(in: repo, message: "Missing mobile")
-            try RepositoryFixture.seedFloorDeviceEvidence(
-                in: repo,
-                includeMobile: false,
-                includeMac: true
-            )
+            try RepositoryFixture.seedFloorDeviceEvidence(in: repo, includeMobile: false)
             let blocked = try RepositoryFixture.runInference(
                 ["release-publish", "--head", "HEAD"],
                 in: repo

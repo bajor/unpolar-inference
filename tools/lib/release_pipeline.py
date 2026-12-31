@@ -14,14 +14,11 @@ from .git_utils import match_glob, run_git
 from .perf11_gate import check_perf11, check_perf_charts_portable
 from .policy_and_release import CI_TAGGER_EMAIL, CI_TAGGER_NAME, _is_shallow_repo
 from .release_info import (
-    BinaryTargetRecord,
     build_release_info,
     format_canonical_json,
-    parse_package_binary_targets,
     parse_release_tag,
     read_contract_version,
     verify_binary_targets_at_ref,
-    write_perf11_evidence,
 )
 
 SHIPPED_PATH_PATTERNS: tuple[str, ...] = (
@@ -34,23 +31,6 @@ NON_SHIPPED_SOURCE_PREFIXES: tuple[str, ...] = (
     "Sources/perf-charts/",
 )
 DEFAULT_GITHUB_REPO = "bajor/unpolar-inference"
-
-__all__ = [
-    "BinaryTargetRecord",
-    "ReleaseTagRecord",
-    "build_release_info",
-    "check_rel02",
-    "check_release_tag_invariants",
-    "determine_next_release",
-    "format_canonical_json",
-    "is_shipped_path",
-    "list_release_tags",
-    "parse_package_binary_targets",
-    "parse_release_tag",
-    "run_release_publish",
-    "verify_binary_targets_at_ref",
-    "write_perf11_evidence",
-]
 
 
 @dataclass(frozen=True)
@@ -140,8 +120,6 @@ def list_remote_release_tags(root: Path, remote: str = "origin") -> tuple[dict[s
 def _resolve_main_commit(root: Path, explicit_main: str | None) -> tuple[str | None, str | None]:
     candidates = (explicit_main,) if explicit_main else ("refs/heads/main", "refs/remotes/origin/main")
     for ref in candidates:
-        if not ref:
-            continue
         proc = run_git(root, ["rev-parse", "--verify", f"{ref}^{{commit}}"], check=False)
         if proc.returncode == 0:
             return proc.stdout.decode("utf-8", errors="replace").strip(), None
@@ -320,6 +298,37 @@ def determine_next_release(
     return next_tag, reason, None
 
 
+def _check_release_qualification(
+    root: Path,
+    head_sha: str,
+    *,
+    require_perf11: bool,
+    verify_remote_assets: bool,
+    asset_checker: Callable[[str], tuple[bool, str]] | None,
+) -> list[str]:
+    _, bin_errs = verify_binary_targets_at_ref(
+        root,
+        head_sha,
+        verify_remote_assets=verify_remote_assets,
+        asset_checker=asset_checker,
+    )
+    errors = list(bin_errs)
+    if require_perf11:
+        errors.extend(check_contract_package(root))
+        errors.extend(check_format2_golden(root))
+        errors.extend(
+            check_perf11(
+                root,
+                head=head_sha,
+                branch="main",
+                committed_only=True,
+                require_floor_devices=True,
+            )
+        )
+        errors.extend(check_perf_charts_portable(root))
+    return errors
+
+
 def check_rel02(
     root: Path,
     *,
@@ -353,27 +362,15 @@ def check_rel02(
                 f"REL-02: commit {head_sha[:12]} is outside main; never release from a branch"
             )
 
-    _, bin_errs = verify_binary_targets_at_ref(
-        root,
-        head_sha,
-        verify_remote_assets=verify_remote_assets,
-        asset_checker=asset_checker,
-    )
-    errors.extend(bin_errs)
-
-    if require_perf11:
-        errors.extend(check_contract_package(root))
-        errors.extend(check_format2_golden(root))
-        errors.extend(
-            check_perf11(
-                root,
-                head=head_sha,
-                branch="main",
-                committed_only=True,
-                require_floor_devices=True,
-            )
+    errors.extend(
+        _check_release_qualification(
+            root,
+            head_sha,
+            require_perf11=require_perf11,
+            verify_remote_assets=verify_remote_assets,
+            asset_checker=asset_checker,
         )
-        errors.extend(check_perf_charts_portable(root))
+    )
     return errors
 
 
@@ -482,25 +479,13 @@ def run_release_publish(
     if next_tag is None:
         return 0, reason
 
-    _, bin_errs = verify_binary_targets_at_ref(
+    gate_errors = _check_release_qualification(
         root,
         head_sha,
+        require_perf11=True,
         verify_remote_assets=verify_remote_assets,
         asset_checker=asset_checker,
     )
-    gate_errors = [
-        *bin_errs,
-        *check_contract_package(root),
-        *check_format2_golden(root),
-        *check_perf11(
-            root,
-            head=head_sha,
-            branch="main",
-            committed_only=True,
-            require_floor_devices=True,
-        ),
-        *check_perf_charts_portable(root),
-    ]
     if gate_errors:
         return 1, "\n".join(gate_errors)
 
@@ -530,21 +515,19 @@ def run_release_publish(
         return 1, "\n".join(info_errs or ["REL-02: failed to assemble release.json"])
 
     canonical = format_canonical_json(payload)
-    written_path: Path | None = None
     if out_path is not None:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(canonical + "\n", encoding="utf-8")
-        written_path = out_path
 
     if push:
         run_git(root, ["push", "origin", f"refs/tags/{next_tag}"])
     if publish_github_release:
-        if written_path is None:
+        if out_path is None:
             return 1, "REL-02: --publish-github-release requires --out <path/to/release.json>"
         gh_code, gh_msg = _publish_github_release(
             root,
             tag=next_tag,
-            release_json_path=written_path,
+            release_json_path=out_path,
             payload=payload,
             repo_slug=repo_slug,
         )
