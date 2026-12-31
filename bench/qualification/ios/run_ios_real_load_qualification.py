@@ -30,7 +30,7 @@ from mobile_floor import (
     discover_reachable_mobile_floor_device,
     is_device_reachable,
     ordered_mobile_floor_devices_from_payload,
-    read_provenance_target_device_id,
+    resolve_signed_build_device,
 )
 
 APP_BUNDLE_ID = "org.unpolar.HandlerMemoryProbe"
@@ -552,13 +552,6 @@ def main() -> int:
     with device_lock("floor-mobile"):
         ios_dir = args.build_dir / "ios-picot"
         project_path = ios_dir / "project" / "ios" / "HandlerMemoryProbe.xcodeproj"
-        pinned_id = read_provenance_target_device_id(ios_dir) if args.skip_build else None
-        device = _discover_mobile_floor_device(
-            project_path=project_path if project_path.exists() else None,
-            pinned_device_id=pinned_id,
-        )
-        core_id = device["core_id"]
-        dest_id = device["udid"] or core_id
 
         if not args.skip_build:
             subprocess.run(
@@ -569,13 +562,18 @@ def main() -> int:
                     str(args.model_dir),
                     "--out-dir",
                     str(args.build_dir),
-                    "--device-id",
-                    dest_id,
                 ],
                 check=True,
             )
 
-        ios_dir = args.build_dir / "ios-picot"
+        device = resolve_signed_build_device(
+            ios_dir,
+            project_path=project_path if project_path.exists() else None,
+            scheme="HandlerMemoryProbe" if project_path.exists() else None,
+        )
+        core_id = device["core_id"]
+        dest_id = device["udid"] or core_id
+
         derived_dir = ios_dir / "DerivedData"
         app_path = derived_dir / "Build" / "Products" / "Release-iphoneos" / "HandlerMemoryProbe.app"
         xctestrun_candidates = sorted(

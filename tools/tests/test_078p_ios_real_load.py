@@ -53,7 +53,11 @@ class Test078pIOSRealLoadRunner(unittest.TestCase):
                             "udid": "OLD-UDID",
                         },
                         "connectionProperties": {"pairingState": "paired"},
-                        "deviceProperties": {"osVersionNumber": "18.0", "osBuildUpdate": "22A"},
+                        "deviceProperties": {
+                            "developerModeStatus": "enabled",
+                            "osVersionNumber": "18.0",
+                            "osBuildUpdate": "22A",
+                        },
                     },
                     {
                         "identifier": "m3-air-id",
@@ -63,7 +67,11 @@ class Test078pIOSRealLoadRunner(unittest.TestCase):
                             "udid": "M3-UDID",
                         },
                         "connectionProperties": {"pairingState": "paired"},
-                        "deviceProperties": {"osVersionNumber": "27.2.1", "osBuildUpdate": "24B156"},
+                        "deviceProperties": {
+                            "developerModeStatus": "enabled",
+                            "osVersionNumber": "27.2.1",
+                            "osBuildUpdate": "24B156",
+                        },
                     },
                 ]
             }
@@ -86,7 +94,11 @@ class Test078pIOSRealLoadRunner(unittest.TestCase):
                             "udid": "M3-UDID",
                         },
                         "connectionProperties": {"pairingState": "paired"},
-                        "deviceProperties": {"osVersionNumber": "27.2.1", "osBuildUpdate": "24B156"},
+                        "deviceProperties": {
+                            "developerModeStatus": "enabled",
+                            "osVersionNumber": "27.2.1",
+                            "osBuildUpdate": "24B156",
+                        },
                     },
                     {
                         "identifier": "iphone-air-id",
@@ -96,7 +108,11 @@ class Test078pIOSRealLoadRunner(unittest.TestCase):
                             "udid": "IPHONE-UDID",
                         },
                         "connectionProperties": {"pairingState": "paired"},
-                        "deviceProperties": {"osVersionNumber": "27.2.1", "osBuildUpdate": "24B156"},
+                        "deviceProperties": {
+                            "developerModeStatus": "enabled",
+                            "osVersionNumber": "27.2.1",
+                            "osBuildUpdate": "24B156",
+                        },
                     },
                 ]
             }
@@ -333,19 +349,37 @@ class Test078pIOSRealLoadRunner(unittest.TestCase):
                         "identifier": "sim-1",
                         "hardwareProperties": {"productType": "iPhone18,4-Simulator", "udid": "SIM-1"},
                         "connectionProperties": {"pairingState": "paired", "tunnelState": "connected"},
-                        "deviceProperties": {"osVersionNumber": "27.2.1", "osBuildUpdate": "24B156"},
+                        "deviceProperties": {
+                            "developerModeStatus": "enabled",
+                            "osVersionNumber": "27.2.1",
+                            "osBuildUpdate": "24B156",
+                        },
                     },
                     {
                         "identifier": "iphone-unavail",
                         "hardwareProperties": {"productType": "iPhone18,4", "udid": "UDID-IPHONE-U"},
                         "connectionProperties": {"pairingState": "paired", "tunnelState": "unavailable"},
+                        "deviceProperties": {
+                            "developerModeStatus": "enabled",
+                            "osVersionNumber": "27.2.1",
+                            "osBuildUpdate": "24B156",
+                        },
+                    },
+                    {
+                        "identifier": "iphone-missing-devmode",
+                        "hardwareProperties": {"productType": "iPhone18,4", "udid": "UDID-IPHONE-M"},
+                        "connectionProperties": {"pairingState": "paired", "tunnelState": "connected"},
                         "deviceProperties": {"osVersionNumber": "27.2.1", "osBuildUpdate": "24B156"},
                     },
                     {
                         "identifier": "ipad-ok",
                         "hardwareProperties": {"productType": "iPad15,3", "udid": "UDID-IPAD"},
                         "connectionProperties": {"pairingState": "paired", "tunnelState": "disconnected"},
-                        "deviceProperties": {"osVersionNumber": "27.2.1", "osBuildUpdate": "24B156"},
+                        "deviceProperties": {
+                            "developerModeStatus": "enabled",
+                            "osVersionNumber": "27.2.1",
+                            "osBuildUpdate": "24B156",
+                        },
                     },
                 ]
             }
@@ -366,13 +400,21 @@ class Test078pIOSRealLoadRunner(unittest.TestCase):
                         "identifier": "ipad-1",
                         "hardwareProperties": {"productType": "iPad15,3", "udid": "UDID-IPAD"},
                         "connectionProperties": {"pairingState": "paired", "tunnelState": "disconnected"},
-                        "deviceProperties": {"osVersionNumber": "27.2.1", "osBuildUpdate": "24B156"},
+                        "deviceProperties": {
+                            "developerModeStatus": "enabled",
+                            "osVersionNumber": "27.2.1",
+                            "osBuildUpdate": "24B156",
+                        },
                     },
                     {
                         "identifier": "iphone-1",
                         "hardwareProperties": {"productType": "iPhone18,4", "udid": "UDID-IPHONE"},
                         "connectionProperties": {"pairingState": "paired", "tunnelState": "disconnected"},
-                        "deviceProperties": {"osVersionNumber": "27.2.1", "osBuildUpdate": "24B156"},
+                        "deviceProperties": {
+                            "developerModeStatus": "enabled",
+                            "osVersionNumber": "27.2.1",
+                            "osBuildUpdate": "24B156",
+                        },
                     },
                 ]
             }
@@ -471,6 +513,52 @@ class Test078pIOSRealLoadRunner(unittest.TestCase):
                 mobile_floor.discover_reachable_mobile_floor_device(
                     require_reachable=True, pinned_device_id="UDID-IPAD"
                 )
+
+        # DDI metadata requires positive isUsable and contentIsCompatible flags.
+        self.assertTrue(
+            mobile_floor.is_ddi_metadata_ready(
+                {"result": {"ddiMetadata": {"isUsable": True, "contentIsCompatible": True}}}
+            )
+        )
+        self.assertFalse(
+            mobile_floor.is_ddi_metadata_ready(
+                {"result": {"ddiMetadata": {"isUsable": False, "contentIsCompatible": True}}}
+            )
+        )
+        self.assertFalse(
+            mobile_floor.is_ddi_metadata_ready(
+                {"result": {"ddiMetadata": {"isUsable": True, "contentIsCompatible": False}}}
+            )
+        )
+        self.assertFalse(mobile_floor.is_ddi_metadata_ready({"result": {}}))
+
+        # resolve_signed_build_device pins to target-device.local.json and rejects conflicting --device-id.
+        with tempfile.TemporaryDirectory() as td:
+            ios_dir = Path(td)
+            (ios_dir / mobile_floor.LOCAL_TARGET_DEVICE_FILE).write_text(
+                json.dumps({"target_device_id": "UDID-IPAD"}), encoding="utf-8"
+            )
+            with (
+                mock.patch.object(mobile_floor, "list_devicectl_devices", return_value=both_payload),
+                mock.patch.object(mobile_floor, "is_device_reachable", return_value=True),
+                mock.patch.object(mobile_floor, "is_device_xcode_eligible", return_value=True),
+            ):
+                resolved = mobile_floor.resolve_signed_build_device(
+                    ios_dir, override_device_id="UDID-IPAD"
+                )
+                self.assertEqual(resolved["hardware_model"], "iPad15,3")
+                with self.assertRaises(RuntimeError):
+                    mobile_floor.resolve_signed_build_device(
+                        ios_dir, override_device_id="UDID-IPHONE"
+                    )
+
+        # build_ios_qualification.sh keeps target_device_id out of shared build-provenance.json.
+        build_sh = (
+            REPO_ROOT / "bench" / "qualification" / "ios" / "build_ios_qualification.sh"
+        ).read_text(encoding="utf-8")
+        self.assertIn("target-device.local.json", build_sh)
+        prov_block = build_sh.split("out_file.write_text(", 1)[1].split("local_target_file.write_text(", 1)[0]
+        self.assertNotIn("target_device_id", prov_block)
 
         # When neither paired device answers lockState, require_reachable=True raises RuntimeError.
         with (

@@ -21,6 +21,7 @@ MOBILE_FLOOR_DEFAULT_NAMES: dict[str, str] = {
     "iPhone18,4": "iPhone Air",
     "iPad15,3": "iPad Air 11-inch (M3)",
 }
+LOCAL_TARGET_DEVICE_FILE = "target-device.local.json"
 
 
 def ordered_mobile_floor_devices_from_payload(data: dict[str, Any]) -> list[dict[str, Any]]:
@@ -38,8 +39,7 @@ def ordered_mobile_floor_devices_from_payload(data: dict[str, Any]) -> list[dict
             continue
         if str(conn.get("tunnelState") or "") == "unavailable":
             continue
-        dev_mode = props.get("developerModeStatus")
-        if dev_mode is not None and str(dev_mode) != "enabled":
+        if str(props.get("developerModeStatus") or "") != "enabled":
             continue
         candidates.append(
             (
@@ -68,7 +68,7 @@ def discover_mobile_floor_device_from_payload(data: dict[str, Any]) -> dict[str,
         return ordered[0]
     raise RuntimeError(
         f"No paired admitted mobile floor device ({list(MOBILE_FLOOR_PRIORITY)}) "
-        "found via xcrun devicectl list devices"
+        "with Developer Mode enabled found via xcrun devicectl list devices"
     )
 
 
@@ -127,6 +127,17 @@ def parse_eligible_ios_destination_ids(showdestinations_output: str) -> set[str]
     return eligible
 
 
+def is_ddi_metadata_ready(payload: dict[str, Any]) -> bool:
+    """Return True only when devicectl ddiServices reports usable and compatible DDI metadata."""
+    res = payload.get("result")
+    if not isinstance(res, dict):
+        return False
+    meta = res.get("ddiMetadata")
+    if not isinstance(meta, dict):
+        return False
+    return meta.get("isUsable") is True and meta.get("contentIsCompatible") is True
+
+
 def is_device_xcode_eligible(
     core_id: str,
     udid: str,
@@ -134,7 +145,7 @@ def is_device_xcode_eligible(
     project_path: Path | None = None,
     scheme: str | None = None,
 ) -> bool:
-    """Return True when Developer Disk Image services and (if given) Xcode destinations accept the device."""
+    """Return True when DDI metadata confirms usable/compatible services and (if given) Xcode accepts the device."""
     if not core_id:
         return False
     with tempfile.NamedTemporaryFile(
@@ -157,7 +168,13 @@ def is_device_xcode_eligible(
             capture_output=True,
             check=False,
         )
-        if proc.returncode != 0:
+        if proc.returncode != 0 or not ddi_json.is_file():
+            return False
+        try:
+            ddi_payload = json.loads(ddi_json.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return False
+        if not is_ddi_metadata_ready(ddi_payload):
             return False
     finally:
         ddi_json.unlink(missing_ok=True)
@@ -202,13 +219,13 @@ def list_devicectl_devices() -> dict[str, Any]:
         tmp_json.unlink(missing_ok=True)
 
 
-def read_provenance_target_device_id(ios_dir: Path) -> str | None:
-    """Return target_device_id recorded in ios-picot/build-provenance.json, if present."""
-    prov_path = ios_dir / "build-provenance.json"
-    if not prov_path.is_file():
+def read_local_target_device_id(ios_dir: Path) -> str | None:
+    """Return target_device_id recorded in local-only target-device.local.json (never shared reports)."""
+    local_path = ios_dir / LOCAL_TARGET_DEVICE_FILE
+    if not local_path.is_file():
         return None
     try:
-        data = json.loads(prov_path.read_text(encoding="utf-8"))
+        data = json.loads(local_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
     val = str(data.get("target_device_id") or "").strip()
@@ -254,6 +271,33 @@ def discover_reachable_mobile_floor_device(
         f"Paired floor-mobile device(s) ({models}) are locked, unreachable, or ineligible for Xcode "
         "(lockState / ddiServices / -showdestinations); unlock/prepare one device or record a blocked history entry."
     )
+
+
+def resolve_signed_build_device(
+    ios_dir: Path,
+    *,
+    override_device_id: str | None = None,
+    project_path: Path | None = None,
+    scheme: str | None = None,
+) -> dict[str, Any]:
+    """Resolve the device bound to a built bundle, rejecting any --device-id override that conflicts with it."""
+    recorded_id = read_local_target_device_id(ios_dir)
+    target_id = recorded_id or override_device_id
+    device = discover_reachable_mobile_floor_device(
+        require_reachable=True,
+        project_path=project_path,
+        scheme=scheme,
+        pinned_device_id=target_id,
+    )
+    if recorded_id and override_device_id and override_device_id not in (
+        device["udid"],
+        device["core_id"],
+    ):
+        raise RuntimeError(
+            "Requested --device-id conflicts with the device signed in target-device.local.json; "
+            "rebuild with --model-dir to target a different floor-mobile device."
+        )
+    return device
 
 
 def main() -> int:
