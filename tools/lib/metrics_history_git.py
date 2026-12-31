@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .git_utils import run_git
+from .git_utils import match_glob, run_git
 
 HISTORY_DIR_REL = "docs/measurements/history"
 EVIDENCE_ONLY_PREFIXES: tuple[str, ...] = (
@@ -19,8 +19,18 @@ MEASURED_PATH_PATTERNS: tuple[str, ...] = (
     "Sources/**", "contract/**", "bench/**", "Package.swift", "Package.resolved",
     "tools/llama/**", "tools/trim_vocab.py", "tools/generate_bundled_manifests.py", "Makefile",
 )
+NON_MEASURED_SOURCE_PREFIXES: tuple[str, ...] = (
+    "Sources/perf-charts/",
+)
 SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
 SHA256_TAGGED_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+
+
+def is_measured_path(rel_path: str) -> bool:
+    """Return True if rel_path affects measured inference/qualification execution."""
+    if rel_path.startswith(NON_MEASURED_SOURCE_PREFIXES):
+        return False
+    return any(match_glob(rel_path, pat) for pat in MEASURED_PATH_PATTERNS)
 
 
 def compute_code_tree_hash(root: Path, ref: str = "HEAD") -> str:

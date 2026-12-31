@@ -326,5 +326,56 @@ import Testing
             #expect(peakSVG.contains("data-outcome=\"fail\""))
             #expect(peakSVG.contains("<polyline fill=\"none\" stroke=\"#dc2626\""))
         }
+
+        @Test(
+            "@task-078a HIST-02 resolves contract/profiles.yaml limits via code_tree_hash after rebase-merge"
+        )
+        func resolvesContractLimitsViaCodeTreeHashAfterRebaseMerge() throws {
+            let tempRoot = try PerfChartsFixtureHelper.makeRepo(iosPeakBound: 110.00)
+            defer { try? FileManager.default.removeItem(at: tempRoot) }
+            let treeHashProc = try RepositoryFixture.run(
+                "/usr/bin/python3",
+                arguments: [
+                    "-c",
+                    "import hashlib, subprocess, sys; "
+                        + "raw = subprocess.check_output(['git', '-C', sys.argv[1], 'ls-tree', '-r', '-z', 'HEAD']); "
+                        + "rows = sorted(x.decode() for x in raw.split(b'\\0') if x); "
+                        + "print('sha256:' + hashlib.sha256('\\n'.join(rows).encode()).hexdigest())",
+                    tempRoot.path,
+                ],
+                in: tempRoot
+            )
+            try #require(treeHashProc.status == 0, "\(treeHashProc.combinedOutput)")
+            let treeHash = treeHashProc.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+            let historyDir = tempRoot.appendingPathComponent(
+                "docs/measurements/history", isDirectory: true)
+            try FileManager.default.createDirectory(
+                at: historyDir, withIntermediateDirectories: true)
+            let json = """
+                {"schema":1,"record_id":"2026-12-31-090000Z-floor-mobile-ddddddd",\
+                "recorded_at_utc":"2026-12-31T09:00:00Z",\
+                "measured_commit":"\(String(repeating: "d", count: 40))",\
+                "code_tree_hash":"\(treeHash)","device_or_host":"floor-mobile",\
+                "build":"ios-cpu-blas","outcome":"pass",\
+                "os_version":{"name":"iPadOS","version":"27.2.1","build":"24B156"},\
+                "tool_versions":{"swift":"6.3.3"},\
+                "values":[{"metric":"artifact_bytes","statistic":"exact","unit":"bytes",\
+                "value":575628192,"profile":"ios-decision","workload":"bench:ios-qualification",\
+                "command":"bench ios","threshold_pct":0.0,"outcome":"pass"}]}
+                """
+            try Data(json.utf8).write(
+                to: historyDir.appendingPathComponent(
+                    "2026-12-31-090000Z-floor-mobile-ddddddd.json"))
+            let chartsDir = tempRoot.appendingPathComponent(
+                "docs/measurements/charts", isDirectory: true)
+            let render = try PerfChartsFixtureHelper.runCharts(repo: tempRoot, chartsDir: chartsDir)
+            #expect(render.status == 0, "\(render.combinedOutput)")
+            let artifactSVG = try String(
+                contentsOf: chartsDir.appendingPathComponent("ios-decision/artifact_bytes.svg"),
+                encoding: .utf8
+            )
+            #expect(artifactSVG.contains("data-limit=\"599785472\""))
+            #expect(artifactSVG.contains("data-limit-source=\"contract/profiles.yaml\""))
+        }
     }
 #endif

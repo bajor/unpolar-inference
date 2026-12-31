@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from .contract_checks import _load_yaml_text
-from .git_utils import match_glob, run_git
+from .git_utils import run_git
 from .metrics_history import (
     LoadedHistoryEntry,
     _dirty_measured_paths,
@@ -23,7 +23,7 @@ from .metrics_history import (
 )
 from .metrics_history_git import (
     HISTORY_DIR_REL,
-    MEASURED_PATH_PATTERNS,
+    is_measured_path,
     resolve_effective_measured_commit,
     resolve_entry_commit,
 )
@@ -63,10 +63,6 @@ PRODUCT_BUDGET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("macOS XPC cap 730 MiB", re.compile(r"\b730(?:\.0+)?\s*MiB\b")),
     ("product latency budget 5,000 ms", re.compile(r"\b5,?000(?:\.0+)?\s*ms\b")),
 )
-
-
-def _is_measured_path(rel_path: str) -> bool:
-    return any(match_glob(rel_path, pat) for pat in MEASURED_PATH_PATTERNS)
 
 
 def _peel_to_commit(root: Path, ref_or_sha: str) -> str:
@@ -471,7 +467,7 @@ def has_measured_path_changes(root: Path, *, base_sha: str | None, head_sha: str
         proc = run_git(root, ["diff", "--name-only", "-z", f"{base_commit}..{head_commit}"], check=False)
         if proc.returncode == 0:
             changed = [p.decode("utf-8", errors="replace") for p in proc.stdout.split(b"\x00") if p]
-            return any(_is_measured_path(path) for path in changed)
+            return any(is_measured_path(path) for path in changed)
     mb = run_git(root, ["merge-base", "origin/main", head_commit], check=False)
     if mb.returncode == 0:
         mb_sha = mb.stdout.decode("utf-8", errors="replace").strip()
@@ -479,7 +475,7 @@ def has_measured_path_changes(root: Path, *, base_sha: str | None, head_sha: str
             proc = run_git(root, ["diff", "--name-only", "-z", f"{mb_sha}..{head_commit}"], check=False)
             if proc.returncode == 0:
                 changed = [p.decode("utf-8", errors="replace") for p in proc.stdout.split(b"\x00") if p]
-                return any(_is_measured_path(path) for path in changed)
+                return any(is_measured_path(path) for path in changed)
     eff_sha, _ = resolve_effective_measured_commit(root, head=head_commit)
     target = eff_sha or head_commit
     dt_proc = run_git(
@@ -488,7 +484,7 @@ def has_measured_path_changes(root: Path, *, base_sha: str | None, head_sha: str
     if dt_proc.returncode != 0:
         return True
     changed = [p.decode("utf-8", errors="replace") for p in dt_proc.stdout.split(b"\x00") if p]
-    return any(_is_measured_path(path) for path in changed)
+    return any(is_measured_path(path) for path in changed)
 
 
 def check_pre_push_perf(
