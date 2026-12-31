@@ -22,6 +22,22 @@ MOBILE_FLOOR_DEFAULT_NAMES: dict[str, str] = {
     "iPad15,3": "iPad Air 11-inch (M3)",
 }
 LOCAL_TARGET_DEVICE_FILE = "target-device.local.json"
+SHARED_BUILD_PROVENANCE_KEYS: tuple[str, ...] = (
+    "source_commit",
+    "gguf_bytes",
+    "gguf_sha256",
+    "runtime_binary_sha256",
+    "extension_binary_sha256",
+    "app_binary_sha256",
+    "no_metal_verified",
+)
+
+
+def sanitize_shared_build_provenance(raw: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Keep only allowlisted shareable provenance fields so device IDs never leak into reports."""
+    if not isinstance(raw, dict):
+        return None
+    return {k: raw[k] for k in SHARED_BUILD_PROVENANCE_KEYS if k in raw}
 
 
 def ordered_mobile_floor_devices_from_payload(data: dict[str, Any]) -> list[dict[str, Any]]:
@@ -280,16 +296,25 @@ def resolve_signed_build_device(
     project_path: Path | None = None,
     scheme: str | None = None,
 ) -> dict[str, Any]:
-    """Resolve the device bound to a built bundle, rejecting any --device-id override that conflicts with it."""
+    """Resolve the device bound to a built bundle, requiring a local pin and generated .xcodeproj."""
     recorded_id = read_local_target_device_id(ios_dir)
-    target_id = recorded_id or override_device_id
+    if not recorded_id:
+        raise RuntimeError(
+            f"Missing or unreadable local device pin {ios_dir / LOCAL_TARGET_DEVICE_FILE}; "
+            "rebuild with build_ios_qualification.sh or --model-dir before running."
+        )
+    if project_path is None or not project_path.exists() or not scheme:
+        raise RuntimeError(
+            f"Missing generated Xcode project ({project_path}) required for -showdestinations "
+            "validation; rebuild with build_ios_qualification.sh or --model-dir before running."
+        )
     device = discover_reachable_mobile_floor_device(
         require_reachable=True,
         project_path=project_path,
         scheme=scheme,
-        pinned_device_id=target_id,
+        pinned_device_id=recorded_id,
     )
-    if recorded_id and override_device_id and override_device_id not in (
+    if override_device_id and override_device_id not in (
         device["udid"],
         device["core_id"],
     ):

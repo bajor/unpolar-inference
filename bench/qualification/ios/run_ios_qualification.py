@@ -22,6 +22,7 @@ from mobile_floor import (
     MOBILE_FLOOR_PRIORITY,
     discover_reachable_mobile_floor_device,
     resolve_signed_build_device,
+    sanitize_shared_build_provenance,
 )
 
 
@@ -90,7 +91,7 @@ def main() -> int:
 
         core_id, udid, hardware_model, marketing_name, os_ver, os_build = _discover_floor_mobile(
             ios_dir=ios_dir,
-            project_path=project_path if project_path.exists() else None,
+            project_path=project_path,
             override_device_id=args.device_id,
         )
         dest_id = udid or core_id
@@ -201,7 +202,8 @@ def main() -> int:
         return parsed
 
     prov_path = args.build_dir / "ios-picot" / "build-provenance.json"
-    build_prov = json.loads(prov_path.read_text(encoding="utf-8")) if prov_path.is_file() else None
+    raw_prov = json.loads(prov_path.read_text(encoding="utf-8")) if prov_path.is_file() else None
+    build_prov = sanitize_shared_build_provenance(raw_prov)
     git_sha = subprocess.check_output(
         ["git", "-C", str(SCRIPT_DIR.parents[2]), "rev-parse", "--verify", "HEAD^{commit}"],
         text=True,
