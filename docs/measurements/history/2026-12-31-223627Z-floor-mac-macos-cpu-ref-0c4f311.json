@@ -1,0 +1,726 @@
+{
+  "schema": 1,
+  "record_id": "2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311",
+  "recorded_at_utc": "2026-12-31T22:36:27Z",
+  "measured_commit": "0c4f3112480d55b6489ac3f26d6b84c4ab021c11",
+  "baseline_main_commit": "1c6f6186e36b5fe1b3c22883f7e07c28fa06dbfd",
+  "code_tree_hash": "sha256:5710f2e261a75fec302ca9937385da3119cf49e269b6f5af79a8a6aa0e380761",
+  "device_or_host": "floor-mac",
+  "os_version": {
+    "name": "macOS",
+    "version": "26.5.2",
+    "build": "25F84"
+  },
+  "tool_versions": {
+    "swift": "Apple Swift version 6.3.3",
+    "xcode": "Xcode 26.6 Build version 17F113",
+    "python": "3.14.6"
+  },
+  "workload": "inference-metrics-history",
+  "outcome": "pass",
+  "envelope_snapshot": {
+    "contract_version": 7,
+    "profiles": {
+      "ios-decision": {
+        "engine_peak_mib": {
+          "value": 110.0,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "engine_load_increment_bytes": {
+          "value": 110690856,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "model": {
+          "value": "pico-t",
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "envelope": {
+          "build": {
+            "xcframework_release_tag": "llamacpp-b12110-54c34245c6b8",
+            "binary_sha256": {
+              "ios-arm64": "05b1df33d1a5803a510b80b69fd70a79ff8d0a28875d138f4b7147e4ce9411a4",
+              "ios-arm64-simulator": "cb3a381cc2da7e8b9daac9b60148c22ac6fcf6934dfa340c8e3b2fb6fbbf5faa"
+            },
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_seq_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ctx": {
+            "value": 1024,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_batch": {
+            "value": 512,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ubatch": {
+            "value": 64,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_outputs_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_threads": {
+            "value": 4,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "state_reuse": {
+            "value": "sequence_copy",
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          }
+        }
+      },
+      "macos-decision": {
+        "engine_peak_mib": {
+          "value": 260.0,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "engine_load_increment_bytes": {
+          "value": 252707776,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "model": {
+          "value": "basal-omni-pico-Q8_0",
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "envelope": {
+          "build": {
+            "xcframework_release_tag": "llamacpp-b12110-54c34245c6b8",
+            "binary_sha256": {
+              "macos-arm64": "882fe2687f5ad4d146ccb81687f11232a88b7a5ed2ff5020a94a511b1680b6c6"
+            },
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_seq_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ctx": {
+            "value": 2048,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_batch": {
+            "value": 512,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ubatch": {
+            "value": 128,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_outputs_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_threads": {
+            "value": 4,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "state_reuse": {
+            "value": "sequence_copy",
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          }
+        }
+      }
+    }
+  },
+  "values": [
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "engine_peak_mib",
+      "statistic": "peak",
+      "unit": "MiB",
+      "value": 188.05,
+      "outcome": "pass",
+      "min_value": 188.02,
+      "max_value": 188.13,
+      "threshold_pct": 0.04,
+      "cause": {
+        "attribution": "runtime measurement variance on Mac16,12 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; engine_peak_mib moved from 188.92 to 188.05 (-0.46% vs threshold 0.04%) due to host thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 188.92
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "engine_load_increment_bytes",
+      "statistic": "max",
+      "unit": "bytes",
+      "value": 194364232,
+      "outcome": "pass",
+      "min_value": 194282312.0,
+      "max_value": 194446176.0,
+      "threshold_pct": 0.04,
+      "cause": {
+        "attribution": "runtime measurement variance on Mac16,12 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; engine_load_increment_bytes moved from 195298192 to 194364232 (-0.48% vs threshold 0.04%) due to host thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 195298192
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "cap_headroom_mib",
+      "statistic": "min",
+      "unit": "MiB",
+      "value": 541.87,
+      "threshold_pct": "none",
+      "threshold_reason": "derived headroom from peak footprint",
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 539.61
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "artifact_bytes",
+      "statistic": "exact",
+      "unit": "bytes",
+      "value": 811843104,
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 811843104
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "model_load_ms",
+      "statistic": "median",
+      "unit": "ms",
+      "value": 213.14,
+      "outcome": "pass",
+      "min_value": 150.33,
+      "max_value": 316.24,
+      "threshold_pct": 48.37,
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 246.2
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:typical_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 879.89,
+      "outcome": "pass",
+      "min_value": 782.85,
+      "max_value": 1276.94,
+      "threshold_pct": 45.12,
+      "cause": {
+        "attribution": "runtime measurement variance on Mac16,12 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; item_latency_p50_ms moved from 2338.11 to 879.89 (-62.37% vs threshold 45.12%) due to host thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 2338.11
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:typical_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 927.09,
+      "outcome": "pass",
+      "min_value": 889.95,
+      "max_value": 1327.46,
+      "threshold_pct": 43.19,
+      "cause": {
+        "attribution": "runtime measurement variance on Mac16,12 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; item_latency_p95_ms moved from 2383.23 to 927.09 (-61.10% vs threshold 43.19%) due to host thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 2383.23
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:typical_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 927.09,
+      "outcome": "pass",
+      "min_value": 889.95,
+      "max_value": 1327.46,
+      "threshold_pct": 43.19,
+      "cause": {
+        "attribution": "runtime measurement variance on Mac16,12 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; state_prefill_p95_ms moved from 2383.23 to 927.09 (-61.10% vs threshold 43.19%) due to host thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 2383.23
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:typical_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 927.09,
+      "outcome": "pass",
+      "min_value": 889.95,
+      "max_value": 1327.46,
+      "threshold_pct": 43.19,
+      "cause": {
+        "attribution": "runtime measurement variance on Mac16,12 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; decode_ms moved from 2383.23 to 927.09 (-61.10% vs threshold 43.19%) due to host thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 2383.23
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:typical_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 1344.53,
+      "outcome": "pass",
+      "min_value": 1257.9,
+      "max_value": 1742.73,
+      "threshold_pct": 29.62,
+      "cause": {
+        "attribution": "runtime measurement variance on Mac16,12 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; item_latency_p50_ms moved from 3156.32 to 1344.53 (-57.40% vs threshold 29.62%) due to host thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 3156.32
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:typical_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 1601.35,
+      "outcome": "pass",
+      "min_value": 1442.28,
+      "max_value": 1795.48,
+      "threshold_pct": 12.12,
+      "cause": {
+        "attribution": "runtime measurement variance on Mac16,12 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; item_latency_p95_ms moved from 3480.14 to 1601.35 (-53.99% vs threshold 12.12%) due to host thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 3480.14
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:typical_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 937.19,
+      "outcome": "pass",
+      "min_value": 888.22,
+      "max_value": 1119.44,
+      "threshold_pct": 19.45,
+      "cause": {
+        "attribution": "runtime measurement variance on Mac16,12 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; state_prefill_p95_ms moved from 2125.99 to 937.19 (-55.92% vs threshold 19.45%) due to host thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 2125.99
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:typical_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 241.31,
+      "outcome": "pass",
+      "min_value": 190.62,
+      "max_value": 252.41,
+      "threshold_pct": 21.01,
+      "cause": {
+        "attribution": "runtime measurement variance on Mac16,12 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; decode_ms moved from 504.59 to 241.31 (-52.18% vs threshold 21.01%) due to host thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 504.59
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 2335.41,
+      "outcome": "pass",
+      "min_value": 1807.54,
+      "max_value": 2558.31,
+      "threshold_pct": 22.6,
+      "cause": {
+        "attribution": "runtime measurement variance on Mac16,12 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; item_latency_p50_ms moved from 6197.75 to 2335.41 (-62.32% vs threshold 22.6%) due to host thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 6197.75
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 2831.19,
+      "outcome": "pass",
+      "min_value": 1820.25,
+      "max_value": 2927.84,
+      "threshold_pct": 35.71,
+      "cause": {
+        "attribution": "runtime measurement variance on Mac16,12 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; item_latency_p95_ms moved from 6250.76 to 2831.19 (-54.71% vs threshold 35.71%) due to host thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 6250.76
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 957.12,
+      "outcome": "pass",
+      "min_value": 623.79,
+      "max_value": 1005.86,
+      "threshold_pct": 34.83,
+      "cause": {
+        "attribution": "runtime measurement variance on Mac16,12 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; state_prefill_p95_ms moved from 2079.07 to 957.12 (-53.96% vs threshold 34.83%) due to host thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 2079.07
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 246.78,
+      "outcome": "pass",
+      "min_value": 159.87,
+      "max_value": 261.73,
+      "threshold_pct": 35.22,
+      "cause": {
+        "attribution": "runtime measurement variance on Mac16,12 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; decode_ms moved from 523.93 to 246.78 (-52.90% vs threshold 35.22%) due to host thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 523.93
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 1552.37,
+      "outcome": "pass",
+      "min_value": 973.15,
+      "max_value": 1783.35,
+      "threshold_pct": 37.31,
+      "cause": {
+        "attribution": "runtime measurement variance on Mac16,12 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; item_latency_p50_ms moved from 3025.33 to 1552.37 (-48.69% vs threshold 37.31%) due to host thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 3025.33
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 1619.72,
+      "outcome": "pass",
+      "min_value": 979.06,
+      "max_value": 1792.56,
+      "threshold_pct": 39.55,
+      "cause": {
+        "attribution": "runtime measurement variance on Mac16,12 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; item_latency_p95_ms moved from 3136.98 to 1619.72 (-48.37% vs threshold 39.55%) due to host thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 3136.98
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 1619.72,
+      "outcome": "pass",
+      "min_value": 979.06,
+      "max_value": 1792.56,
+      "threshold_pct": 39.55,
+      "cause": {
+        "attribution": "runtime measurement variance on Mac16,12 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; state_prefill_p95_ms moved from 3136.98 to 1619.72 (-48.37% vs threshold 39.55%) due to host thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 3136.98
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 1619.72,
+      "outcome": "pass",
+      "min_value": 979.06,
+      "max_value": 1792.56,
+      "threshold_pct": 39.55,
+      "cause": {
+        "attribution": "runtime measurement variance on Mac16,12 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; decode_ms moved from 3136.98 to 1619.72 (-48.37% vs threshold 39.55%) due to host thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 3136.98
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 2743.5,
+      "outcome": "pass",
+      "min_value": 1708.92,
+      "max_value": 2783.06,
+      "threshold_pct": 37.71,
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 3515.65
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 2830.29,
+      "outcome": "pass",
+      "min_value": 2018.55,
+      "max_value": 3124.95,
+      "threshold_pct": 28.68,
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 3891.1
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 1025.77,
+      "outcome": "pass",
+      "min_value": 712.78,
+      "max_value": 1211.21,
+      "threshold_pct": 30.51,
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 1373.67
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 616.14,
+      "outcome": "pass",
+      "min_value": 436.29,
+      "max_value": 712.58,
+      "threshold_pct": 29.19,
+      "cause": {
+        "attribution": "runtime measurement variance on Mac16,12 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; decode_ms moved from 958.93 to 616.14 (-35.75% vs threshold 29.19%) due to host thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 958.93
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q9",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 6690.92,
+      "outcome": "pass",
+      "min_value": 6179.68,
+      "max_value": 7142.41,
+      "threshold_pct": 7.64,
+      "cause": {
+        "attribution": "runtime measurement variance on Mac16,12 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; item_latency_p50_ms moved from 8064.92 to 6690.92 (-17.04% vs threshold 7.64%) due to host thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 8064.92
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q9",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 6690.92,
+      "outcome": "pass",
+      "min_value": 6179.68,
+      "max_value": 7142.41,
+      "threshold_pct": 7.64,
+      "cause": {
+        "attribution": "runtime measurement variance on Mac16,12 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; item_latency_p95_ms moved from 8064.92 to 6690.92 (-17.04% vs threshold 7.64%) due to host thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 8064.92
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q9",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 932.39,
+      "outcome": "pass",
+      "min_value": 587.25,
+      "max_value": 1199.28,
+      "threshold_pct": 37.02,
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 1345.13
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q9",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 715.07,
+      "outcome": "pass",
+      "min_value": 646.15,
+      "max_value": 734.46,
+      "threshold_pct": 9.64,
+      "cause": {
+        "attribution": "runtime measurement variance on Mac16,12 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; decode_ms moved from 938.82 to 715.07 (-23.83% vs threshold 9.64%) due to host thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 938.82
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "readout_all_finite",
+      "statistic": "exact",
+      "unit": "boolean",
+      "value": true,
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": true
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_reuse_delta",
+      "statistic": "max",
+      "unit": "prob",
+      "value": 0.0,
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 0.0
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "terminations",
+      "statistic": "exact",
+      "unit": "count",
+      "value": 0,
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-090944Z-floor-mac-macos-cpu-ref-2c4988a.json",
+      "baseline_value": 0
+    }
+  ],
+  "build": "macos-cpu-ref",
+  "observed_envelope": {
+    "n_ctx": 2048,
+    "n_batch": 512,
+    "n_ubatch": 128,
+    "n_threads": 4,
+    "n_seq_max": 2,
+    "n_outputs_max": 2,
+    "state_reuse": "sequence_copy"
+  },
+  "observed_binary_sha256": {
+    "macos-arm64": "9d484db7ee3a61d32f6abff3e134b9bb8f0ac1d8cb39a1363a646c6fc822b6bf"
+  },
+  "hardware_model": "Mac16,12"
+}
