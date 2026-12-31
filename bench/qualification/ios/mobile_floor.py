@@ -195,7 +195,7 @@ def is_device_xcode_eligible(
     finally:
         ddi_json.unlink(missing_ok=True)
 
-    if project_path is not None or scheme:
+    if project_path is not None or scheme is not None:
         if project_path is None or not scheme or not project_path.exists():
             return False
         dest_proc = subprocess.run(
