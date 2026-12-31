@@ -21,22 +21,32 @@ from device_lock import device_lock
 from mobile_floor import (
     MOBILE_FLOOR_PRIORITY,
     discover_reachable_mobile_floor_device,
-    read_provenance_target_device_id,
+    resolve_signed_build_device,
 )
 
 
 def _discover_floor_mobile(
     *,
+    ios_dir: Path | None = None,
     project_path: Path | None = None,
-    pinned_device_id: str | None = None,
+    override_device_id: str | None = None,
 ) -> tuple[str, str, str, str, str, str]:
     """Dynamically locate one reachable Xcode-eligible floor-mobile device (iPhone Air first, iPad Air M3 fallback)."""
-    dev = discover_reachable_mobile_floor_device(
-        require_reachable=True,
-        project_path=project_path,
-        scheme="HandlerMemoryProbe" if project_path is not None else None,
-        pinned_device_id=pinned_device_id,
-    )
+    scheme = "HandlerMemoryProbe" if project_path is not None else None
+    if ios_dir is not None:
+        dev = resolve_signed_build_device(
+            ios_dir,
+            override_device_id=override_device_id,
+            project_path=project_path,
+            scheme=scheme,
+        )
+    else:
+        dev = discover_reachable_mobile_floor_device(
+            require_reachable=True,
+            project_path=project_path,
+            scheme=scheme,
+            pinned_device_id=override_device_id,
+        )
     return (
         dev["core_id"],
         dev["udid"],
@@ -65,29 +75,25 @@ def main() -> int:
     run_started_epoch = time.time() - 5.0
 
     with device_lock("floor-mobile"):
-        pinned_id = args.device_id or (
-            None if args.model_dir is not None else read_provenance_target_device_id(ios_dir)
-        )
+        if args.model_dir is not None:
+            build_cmd = [
+                "sh",
+                str(SCRIPT_DIR / "build_ios_qualification.sh"),
+                "--model-dir",
+                str(args.model_dir),
+                "--out-dir",
+                str(args.build_dir),
+            ]
+            if args.device_id:
+                build_cmd.extend(["--device-id", args.device_id])
+            subprocess.run(build_cmd, check=True)
+
         core_id, udid, hardware_model, marketing_name, os_ver, os_build = _discover_floor_mobile(
+            ios_dir=ios_dir,
             project_path=project_path if project_path.exists() else None,
-            pinned_device_id=pinned_id,
+            override_device_id=args.device_id,
         )
         dest_id = udid or core_id
-
-        if args.model_dir is not None:
-            subprocess.run(
-                [
-                    "sh",
-                    str(SCRIPT_DIR / "build_ios_qualification.sh"),
-                    "--model-dir",
-                    str(args.model_dir),
-                    "--out-dir",
-                    str(args.build_dir),
-                    "--device-id",
-                    dest_id,
-                ],
-                check=True,
-            )
 
         xctestrun_candidates = sorted(
             (derived_dir / "Build" / "Products").glob("HandlerMemoryProbe*.xctestrun")
