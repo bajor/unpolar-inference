@@ -59,15 +59,16 @@ breached gate while still writing both `--out-json` and `--out-md`):
 ## Device Qualification & Language Notes
 
 - Qualifying tier (`078`) runs production Swift `BasalRuntime` inside the real
-  iOS `SafariWebExtensionHandler` on `floor-mobile` (`iPad Air M3`, `iPad15,3`,
+  iOS `SafariWebExtensionHandler` on one `floor-mobile` device (`iPhone Air`,
+  `iPhone18,4` first, falling back to `iPad Air M3`, `iPad15,3` per `ADR-0099`,
   `GGML_METAL=OFF`) and sandboxed macOS `ExtXPC` on `floor-mac` (`Mac16,12`,
   Metal + CPU reference). See `bench/qualification/` and
   `docs/measurements/2026-12-29-decision-runtime-qualification/index.md`.
 - **Mandatory R1 iOS Real-Load Jetsam & `mmap` Thrashing Gate (`078p`,
-  `ADR-0072`, `ADR-0085`):**
-  - Target hardware: tightest owned/admitted `>= 8 GiB` mobile floor
-    (`floor-mobile` `iPad Air M3`, `iPad15,3`, preserving automated `floor-mobile`
-    CI routing per `ADR-0065`).
+  `ADR-0072`, `ADR-0085`, `ADR-0099`):**
+  - Target hardware: admitted `>= 8 GiB` physical `floor-mobile` device
+    (`iPhone Air` `iPhone18,4` first, falling back to `iPad Air M3` `iPad15,3`,
+    single device per `ADR-0065` and `ADR-0099`).
   - Background pressure: **12–15 active Mobile Safari tabs** open concurrently
     with the qualification tab.
   - Workload: **20 sequential posts x 3–5 filters** (`3` = `ADR-0066`

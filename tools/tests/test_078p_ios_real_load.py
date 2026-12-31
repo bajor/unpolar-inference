@@ -72,6 +72,39 @@ class Test078pIOSRealLoadRunner(unittest.TestCase):
         self.assertEqual(selected["hardware_model"], "iPad15,3")
         self.assertEqual(selected["device_ram_gib"], 8)
 
+    def test_mobile_floor_prefers_iphone_air_before_ipad_air_m3(self) -> None:
+        """@ADR-0099: When both iPhone Air (iPhone18,4) and iPad Air M3 (iPad15,3) are paired, iPhone Air wins."""
+        driver = _load_driver()
+        payload = {
+            "result": {
+                "devices": [
+                    {
+                        "identifier": "m3-air-id",
+                        "hardwareProperties": {
+                            "productType": "iPad15,3",
+                            "marketingName": "iPad Air 11-inch (M3)",
+                            "udid": "M3-UDID",
+                        },
+                        "connectionProperties": {"pairingState": "paired"},
+                        "deviceProperties": {"osVersionNumber": "27.2.1", "osBuildUpdate": "24B156"},
+                    },
+                    {
+                        "identifier": "iphone-air-id",
+                        "hardwareProperties": {
+                            "productType": "iPhone18,4",
+                            "marketingName": "iPhone Air",
+                            "udid": "IPHONE-UDID",
+                        },
+                        "connectionProperties": {"pairingState": "paired"},
+                        "deviceProperties": {"osVersionNumber": "27.2.1", "osBuildUpdate": "24B156"},
+                    },
+                ]
+            }
+        }
+        selected = driver.discover_mobile_floor_device_from_payload(payload)
+        self.assertEqual(selected["hardware_model"], "iPhone18,4")
+        self.assertEqual(selected["device_ram_gib"], 12)
+
     def test_crash_log_diff_and_jetsam_victim_vs_bystander(self) -> None:
         driver = _load_driver()
         old_log = {

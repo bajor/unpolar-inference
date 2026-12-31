@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the 078 floor-mobile qualification suite inside Mobile Safari on paired iPad Air M3."""
+"""Run the 078 floor-mobile qualification suite inside Mobile Safari on floor-mobile (iPhone Air first, iPad Air M3 fallback)."""
 
 from __future__ import annotations
 
@@ -19,8 +19,44 @@ sys.path.insert(0, str(SCRIPT_DIR.parent))
 from device_lock import device_lock
 
 
-def _discover_ipad_air_m3() -> tuple[str, str, str, str]:
-    """Dynamically locate the paired iPad Air M3 (iPad15,3) via devicectl; never hardcode UDIDs."""
+MOBILE_FLOOR_PRIORITY: tuple[tuple[str, str], ...] = (
+    ("iPhone18,4", "iPhone Air"),
+    ("iPad15,3", "iPad Air 11-inch (M3)"),
+)
+
+
+def _is_device_reachable(core_id: str) -> bool:
+    """Return True when the paired physical device answers devicectl lockState and is unlocked."""
+    if not core_id:
+        return False
+    with tempfile.NamedTemporaryFile(prefix="unpolar-078-lock-", suffix=".json", delete=False) as tf:
+        lock_json = Path(tf.name)
+    try:
+        proc = subprocess.run(
+            [
+                "xcrun",
+                "devicectl",
+                "device",
+                "info",
+                "lockState",
+                "--device",
+                core_id,
+                "--json-output",
+                str(lock_json),
+            ],
+            capture_output=True,
+            check=False,
+        )
+        if proc.returncode != 0 or not lock_json.is_file():
+            return False
+        res = (json.loads(lock_json.read_text(encoding="utf-8")).get("result") or {})
+        return res.get("passcodeRequired") is not True
+    finally:
+        lock_json.unlink(missing_ok=True)
+
+
+def _discover_floor_mobile() -> tuple[str, str, str, str, str, str]:
+    """Dynamically locate one paired floor-mobile device (iPhone Air first, iPad Air M3 fallback); never hardcode UDIDs."""
     with tempfile.NamedTemporaryFile(prefix="unpolar-078-devicectl-", suffix=".json", delete=False) as tf:
         tmp_json = Path(tf.name)
     try:
@@ -33,22 +69,35 @@ def _discover_ipad_air_m3() -> tuple[str, str, str, str]:
     finally:
         tmp_json.unlink(missing_ok=True)
     devices = (data.get("result") or {}).get("devices") or []
+    candidates: list[tuple[int, str, str, str, str, str, str]] = []
+    priority_map = {model: (idx, default_name) for idx, (model, default_name) in enumerate(MOBILE_FLOOR_PRIORITY)}
     for dev in devices:
         hw = dev.get("hardwareProperties") or {}
         conn = dev.get("connectionProperties") or {}
         props = dev.get("deviceProperties") or {}
         product_type = str(hw.get("productType") or "")
-        marketing = str(hw.get("marketingName") or "")
         pairing = str(conn.get("pairingState") or "")
-        if product_type == "iPad15,3" or "iPad Air" in marketing:
-            if pairing != "paired":
-                continue
-            udid = str(hw.get("udid") or "")
-            core_id = str(dev.get("identifier") or "")
-            os_ver = str(props.get("osVersionNumber") or "unknown")
-            os_build = str(props.get("osBuildUpdate") or "unknown")
-            return core_id, udid, os_ver, os_build
-    raise RuntimeError("No paired iPad Air M3 (iPad15,3) found via xcrun devicectl list devices")
+        if product_type not in priority_map or pairing != "paired":
+            continue
+        if str(conn.get("tunnelState") or "") == "unavailable":
+            continue
+        rank, default_name = priority_map[product_type]
+        marketing = str(hw.get("marketingName") or default_name)
+        udid = str(hw.get("udid") or "")
+        core_id = str(dev.get("identifier") or "")
+        os_ver = str(props.get("osVersionNumber") or "unknown")
+        os_build = str(props.get("osBuildUpdate") or "unknown")
+        candidates.append((rank, core_id, udid, product_type, marketing, os_ver, os_build))
+    candidates.sort(key=lambda row: row[0])
+    for _, core_id, udid, product_type, marketing, os_ver, os_build in candidates:
+        if _is_device_reachable(core_id):
+            return core_id, udid, product_type, marketing, os_ver, os_build
+    if candidates:
+        _, core_id, udid, product_type, marketing, os_ver, os_build = candidates[0]
+        return core_id, udid, product_type, marketing, os_ver, os_build
+    raise RuntimeError(
+        "No paired floor-mobile device (iPhone18,4 iPhone Air or iPad15,3 iPad Air M3) found via xcrun devicectl list devices"
+    )
 
 
 def main() -> int:
@@ -72,7 +121,7 @@ def main() -> int:
     run_started_epoch = time.time() - 5.0
 
     with device_lock("floor-mobile"):
-        core_id, udid, os_ver, os_build = _discover_ipad_air_m3()
+        core_id, udid, hardware_model, marketing_name, os_ver, os_build = _discover_floor_mobile()
         dest_id = udid or core_id
 
         # Install the signed app carrying embedded BenchBundledModel.framework (with pico-t-Q8_0.gguf).
@@ -184,8 +233,8 @@ def main() -> int:
         "schema": 1,
         "source_commit": git_sha,
         "measured_at_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "hardware_model": "iPad15,3",
-        "marketing_name": "iPad Air 11-inch (M3)",
+        "hardware_model": hardware_model,
+        "marketing_name": marketing_name,
         "os_version": os_ver,
         "os_build": os_build,
         "build_provenance": build_prov,

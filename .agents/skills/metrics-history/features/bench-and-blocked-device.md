@@ -37,8 +37,8 @@ Record a blocked device and exit with code `3`:
 python3 tools/inference record-metrics-history \
   --measured-commit "$(git rev-parse HEAD)" \
   --device-or-host floor-mobile \
-  --hardware-model iPad15,3 \
-  --blocked-device "floor-mobile (iPad Air M3) offline" \
+  --hardware-model iPhone18,4 \
+  --blocked-device "floor-mobile (iPhone Air and iPad Air M3) offline" \
   --stop-on-blocked
 ```
 
@@ -50,7 +50,7 @@ make check-metrics-history
 
 ## Gotchas
 
-- Never substitute an iOS Simulator for physical `floor-mobile` (`iPad Air M3`)
-  measurements, and never run physical tests on an iPhone (`ADR-0065`).
+- Never substitute an iOS Simulator for physical `floor-mobile` (`iPhone Air`
+  first, `iPad Air M3` fallback per `ADR-0099`) measurements.
 - A blocked entry with a non-null `value` fails `HIST-01` immediately.
 - Putting a CoreDevice UUID or Apple UDID anywhere in the entry fails `A1`.
