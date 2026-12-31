@@ -577,6 +577,21 @@ class Test078pIOSRealLoadRunner(unittest.TestCase):
         )
         self.assertEqual(sanitized, {"source_commit": "abc", "no_metal_verified": True})
 
+        # is_device_xcode_eligible fails closed if a requested .xcodeproj is missing.
+        with mock.patch.object(
+            mobile_floor.subprocess,
+            "run",
+            return_value=subprocess.CompletedProcess([], 0, "", ""),
+        ), mock.patch.object(mobile_floor, "is_ddi_metadata_ready", return_value=True):
+            self.assertFalse(
+                mobile_floor.is_device_xcode_eligible(
+                    "core-1",
+                    "UDID-1",
+                    project_path=Path("/nonexistent/HandlerMemoryProbe.xcodeproj"),
+                    scheme="HandlerMemoryProbe",
+                )
+            )
+
         # build_ios_qualification.sh keeps target_device_id out of shared build-provenance.json.
         build_sh = (
             REPO_ROOT / "bench" / "qualification" / "ios" / "build_ios_qualification.sh"
