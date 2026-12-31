@@ -577,12 +577,21 @@ class Test078pIOSRealLoadRunner(unittest.TestCase):
         )
         self.assertEqual(sanitized, {"source_commit": "abc", "no_metal_verified": True})
 
-        # is_device_xcode_eligible fails closed if a requested .xcodeproj is missing.
-        with mock.patch.object(
-            mobile_floor.subprocess,
-            "run",
-            return_value=subprocess.CompletedProcess([], 0, "", ""),
-        ), mock.patch.object(mobile_floor, "is_ddi_metadata_ready", return_value=True):
+        # is_device_xcode_eligible reaches Xcode check after valid DDI JSON and fails closed
+        # on missing .xcodeproj or explicitly empty scheme.
+        def _fake_ddi_run(cmd, **_kwargs):
+            if "--json-output" in cmd:
+                out_path = Path(cmd[cmd.index("--json-output") + 1])
+                out_path.write_text(
+                    json.dumps(
+                        {"result": {"ddiMetadata": {"isUsable": True, "contentIsCompatible": True}}}
+                    ),
+                    encoding="utf-8",
+                )
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with mock.patch.object(mobile_floor.subprocess, "run", side_effect=_fake_ddi_run):
+            self.assertTrue(mobile_floor.is_device_xcode_eligible("core-1", "UDID-1"))
             self.assertFalse(
                 mobile_floor.is_device_xcode_eligible(
                     "core-1",
@@ -590,6 +599,9 @@ class Test078pIOSRealLoadRunner(unittest.TestCase):
                     project_path=Path("/nonexistent/HandlerMemoryProbe.xcodeproj"),
                     scheme="HandlerMemoryProbe",
                 )
+            )
+            self.assertFalse(
+                mobile_floor.is_device_xcode_eligible("core-1", "UDID-1", scheme="")
             )
 
         # build_ios_qualification.sh keeps target_device_id out of shared build-provenance.json.
