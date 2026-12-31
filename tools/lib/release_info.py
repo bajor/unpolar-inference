@@ -500,6 +500,10 @@ def check_decisions_check_evidence_at_ref(root: Path, source_commit: str) -> lis
             key = (str(item.get("workload") or ""), str(item.get("metric") or ""))
             val = item.get("value")
             if key in required_bools and val is True:
+                if key[1] == "full_package_build_pass":
+                    cmd_text = str(item.get("command") or "")
+                    if "swift build --disable-keychain -Xswiftc -warnings-as-errors" not in cmd_text:
+                        continue
                 seen.add(key)
             elif (
                 key in required_nums
