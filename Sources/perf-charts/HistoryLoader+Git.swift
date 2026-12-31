@@ -6,9 +6,121 @@ extension HistoryLoader {
         "docs/measurements/charts/",
     ]
 
+    static let chartTagSnapshotFileName = "release-tags.json"
+
+    static func loadReleaseTagSnapshot(
+        repoRoot: URL,
+        chartsDir: URL,
+        entries: [HistoryEntryRecord],
+        checkMode: Bool
+    ) throws -> (tagsByCommit: [String: [String]], snapshotJSON: Data) {
+        let liveTags = collectLiveReleaseTags(repoRoot: repoRoot)
+        let committed =
+            checkMode
+            ? try loadAndVerifyChartTagSnapshot(chartsDir: chartsDir, liveTags: liveTags)
+            : nil
+        let selectedTags =
+            committed
+            ?? filterSnapshotTagsForRender(
+                liveTags: liveTags, repoRoot: repoRoot, entries: entries
+            )
+        let tagsByCommit = mapTagsToCommits(
+            tagToCommit: selectedTags, repoRoot: repoRoot, entries: entries
+        )
+        let snapshotJSON = try encodeTagSnapshot(selectedTags)
+        return (tagsByCommit, snapshotJSON)
+    }
+
     static func loadReleaseTags(
         repoRoot: URL,
         entries: [HistoryEntryRecord] = []
+    ) -> [String: [String]] {
+        let liveTags = collectLiveReleaseTags(repoRoot: repoRoot)
+        let filtered = filterSnapshotTagsForRender(
+            liveTags: liveTags, repoRoot: repoRoot, entries: entries
+        )
+        return mapTagsToCommits(tagToCommit: filtered, repoRoot: repoRoot, entries: entries)
+    }
+
+    private static func collectLiveReleaseTags(repoRoot: URL) -> [String: String] {
+        var merged = loadCommittedTagLedger(repoRoot: repoRoot) ?? [:]
+        if let output = runGit(
+            repoRoot: repoRoot,
+            args: [
+                "for-each-ref",
+                "--format=%(objectname) %(*objectname) %(refname:short)",
+                "refs/tags",
+            ]
+        ) {
+            for rawLine in output.split(separator: "\n") {
+                let parts = rawLine.split(separator: " ", omittingEmptySubsequences: true)
+                guard parts.count >= 2 else { continue }
+                let tagName = String(parts.last ?? "")
+                guard tagName.hasPrefix("v") else { continue }
+                let commitSHA =
+                    parts.count >= 3 && !parts[1].isEmpty ? String(parts[1]) : String(parts[0])
+                merged[tagName] = commitSHA
+            }
+        }
+        return merged
+    }
+
+    private static func loadAndVerifyChartTagSnapshot(
+        chartsDir: URL,
+        liveTags: [String: String]
+    ) throws -> [String: String]? {
+        let url = chartsDir.appendingPathComponent(chartTagSnapshotFileName)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let data = try Data(contentsOf: url)
+        guard let doc = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+            let releases = doc["releases"] as? [String: String]
+        else {
+            throw HistoryLoaderError.invalidJSON(
+                chartTagSnapshotFileName, "expected JSON object with string 'releases' map"
+            )
+        }
+        for (tagName, sha) in releases {
+            guard tagName.hasPrefix("v") else {
+                throw HistoryLoaderError.invalidJSON(
+                    chartTagSnapshotFileName, "invalid release tag '\(tagName)'"
+                )
+            }
+            guard liveTags[tagName] == sha else {
+                throw HistoryLoaderError.invalidJSON(
+                    chartTagSnapshotFileName,
+                    "tag '\(tagName)' (\(sha.prefix(12))) does not match repository tag"
+                )
+            }
+        }
+        return releases
+    }
+
+    private static func filterSnapshotTagsForRender(
+        liveTags: [String: String],
+        repoRoot: URL,
+        entries: [HistoryEntryRecord]
+    ) -> [String: String] {
+        let latestEntry = entries.max {
+            ($0.recordedAtUTC, $0.fileName) < ($1.recordedAtUTC, $1.fileName)
+        }
+        let latestCommit = latestEntry?.measuredCommit
+        let latestTree = latestEntry?.codeTreeHash
+        var selected: [String: String] = [:]
+        for (tagName, commitSHA) in liveTags {
+            let eff = resolveEffectiveMeasuredCommit(repoRoot: repoRoot, commitSHA: commitSHA)
+            let tree = computeCodeTreeHash(repoRoot: repoRoot, commitSHA: eff)
+            let isLatestCommit = (latestCommit == commitSHA || latestCommit == eff)
+            let isLatestTree = latestTree.map { !$0.isEmpty && tree == $0 } ?? false
+            if isLatestCommit || isLatestTree { continue }
+            selected[tagName] = commitSHA
+        }
+        return selected
+    }
+
+    private static func mapTagsToCommits(
+        tagToCommit: [String: String],
+        repoRoot: URL,
+        entries: [HistoryEntryRecord]
     ) -> [String: [String]] {
         var commitsByTreeHash: [String: Set<String>] = [:]
         for entry in entries {
@@ -16,63 +128,28 @@ extension HistoryLoader {
                 commitsByTreeHash[treeHash, default: []].insert(entry.measuredCommit)
             }
         }
-        let latestEntry = entries.max {
-            ($0.recordedAtUTC, $0.fileName) < ($1.recordedAtUTC, $1.fileName)
-        }
-        let baseContext = ReleaseTagContext(
+        let context = ReleaseTagContext(
             repoRoot: repoRoot,
             commitsByTreeHash: commitsByTreeHash,
-            latestMeasuredCommit: latestEntry?.measuredCommit,
-            latestTreeHash: latestEntry?.codeTreeHash,
+            latestMeasuredCommit: nil,
+            latestTreeHash: nil,
             excludeLatest: false
         )
-        // Pin chart tag labels to committed tools/release-tags.json when present so delayed
-        // post-merge tags arriving out-of-band never invalidate HIST-02 on HEAD or overlapping PRs.
-        if let ledgerTags = loadCommittedTagLedger(repoRoot: repoRoot) {
-            var byCommit: [String: Set<String>] = [:]
-            for (tagName, commitSHA) in ledgerTags.sorted(by: { $0.key < $1.key }) {
-                recordTag(
-                    tagName: tagName, commitSHA: commitSHA, context: baseContext,
-                    byCommit: &byCommit
-                )
-            }
-            return byCommit.mapValues { $0.sorted() }
-        }
-        return loadGitRefReleaseTags(repoRoot: repoRoot, baseContext: baseContext)
-    }
-
-    private static func loadGitRefReleaseTags(
-        repoRoot: URL,
-        baseContext: ReleaseTagContext
-    ) -> [String: [String]] {
-        guard
-            let output = runGit(
-                repoRoot: repoRoot,
-                args: [
-                    "for-each-ref",
-                    "--format=%(objectname) %(*objectname) %(refname:short)",
-                    "refs/tags",
-                ]
-            )
-        else { return [:] }
-        let context = ReleaseTagContext(
-            repoRoot: baseContext.repoRoot,
-            commitsByTreeHash: baseContext.commitsByTreeHash,
-            latestMeasuredCommit: baseContext.latestMeasuredCommit,
-            latestTreeHash: baseContext.latestTreeHash,
-            excludeLatest: true
-        )
         var byCommit: [String: Set<String>] = [:]
-        for rawLine in output.split(separator: "\n") {
-            let parts = rawLine.split(separator: " ", omittingEmptySubsequences: true)
-            guard parts.count >= 2 else { continue }
-            let tagName = String(parts.last ?? "")
-            guard tagName.hasPrefix("v") else { continue }
-            let commitSHA =
-                parts.count >= 3 && !parts[1].isEmpty ? String(parts[1]) : String(parts[0])
+        for (tagName, commitSHA) in tagToCommit.sorted(by: { $0.key < $1.key }) {
             recordTag(tagName: tagName, commitSHA: commitSHA, context: context, byCommit: &byCommit)
         }
         return byCommit.mapValues { $0.sorted() }
+    }
+
+    private static func encodeTagSnapshot(_ releases: [String: String]) throws -> Data {
+        let obj: [String: Any] = ["schema": 1, "releases": releases]
+        let raw = try JSONSerialization.data(
+            withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]
+        )
+        var out = raw
+        out.append(0x0A)
+        return out
     }
 
     private static func loadCommittedTagLedger(repoRoot: URL) -> [String: String]? {

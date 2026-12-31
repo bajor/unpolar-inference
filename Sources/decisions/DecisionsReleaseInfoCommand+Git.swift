@@ -235,16 +235,15 @@ extension DecisionsReleaseInfoCommand {
                 "REL-02: perf11 artifact entry for \(dev) (\(bld)) failed outcome or tree check"
             )
         }
-        if !committedByPath.isEmpty {
-            let committed = committedByPath[path]
-            let matchesCommitted =
-                committed?["sha256"] == sha && committed?["device_or_host"] == dev
-                && committed?["build"] == bld && committed?["record_id"] == recordId
-            guard matchesCommitted else {
-                throw ReleaseInfoError(
-                    "REL-02: perf11 artifact entry '\(path)' mismatches committed floor record"
-                )
-            }
+        let committed = committedByPath[path]
+        let matchesCommitted =
+            committed?["sha256"] == sha && committed?["outcome"] == "pass"
+            && committed?["device_or_host"] == dev && committed?["build"] == bld
+            && committed?["record_id"] == recordId
+        guard matchesCommitted else {
+            throw ReleaseInfoError(
+                "REL-02: perf11 artifact entry '\(path)' mismatches committed floor record"
+            )
         }
         let json: CanonicalJSONValue = .object([
             "build": .string(bld), "code_tree_hash": .string(entryTree),
@@ -437,7 +436,7 @@ extension DecisionsReleaseInfoCommand {
             while let last = stack.last, indent <= last.indent { stack.removeLast() }
             guard let colonIdx = trimmed.firstIndex(of: ":") else { continue }
             let key = String(trimmed[..<colonIdx]).trimmingCharacters(in: .whitespaces)
-            let rawVal = String(trimmed[trimmed.index(after: colonIdx)...])
+            let rawVal = stripYAMLInlineComment(String(trimmed[trimmed.index(after: colonIdx)...]))
                 .trimmingCharacters(in: .whitespaces)
                 .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
             if rawVal.isEmpty {
@@ -447,6 +446,25 @@ extension DecisionsReleaseInfoCommand {
             recordProfileFact(path: stack.map(\.key) + [key], value: rawVal, state: &state)
         }
         return try buildProfilesJSON(state: state)
+    }
+
+    private static func stripYAMLInlineComment(_ raw: String) -> String {
+        var inSingle = false
+        var inDouble = false
+        var prevWasSpace = true
+        var result = ""
+        for char in raw {
+            if char == "'" && !inDouble {
+                inSingle.toggle()
+            } else if char == "\"" && !inSingle {
+                inDouble.toggle()
+            } else if char == "#" && !inSingle && !inDouble && prevWasSpace {
+                break
+            }
+            result.append(char)
+            prevWasSpace = (char == " " || char == "\t")
+        }
+        return result
     }
 
     private static func buildProfilesJSON(state: ProfileParseState) throws -> ProfilesBinaryFacts {

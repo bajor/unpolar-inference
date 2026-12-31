@@ -186,6 +186,7 @@ struct ReleasePipelineBehaviorTests {
         let releaseBlock = try #require(jobs["release"]).joined(separator: "\n")
         #expect(releaseBlock.contains("contents: write"))
         #expect(releaseBlock.contains("decisionkit-release-main"))
+        #expect(releaseBlock.contains("--reconcile-main"))
         #expect(releaseBlock.contains("release-publish"))
         #expect(releaseBlock.contains("upload-artifact"))
         #expect(releaseBlock.contains("--verify-remote-assets"))
@@ -288,18 +289,14 @@ struct ReleasePipelineBehaviorTests {
 }
 
 extension ReleasePipelineBehaviorTests {
-    @Test(
-        "@task-078b delayed tag on older commit does not break HIST-02; Swift/Python reject bad checksum"
-    )
-    func delayedTagInvarianceAndXCFrameworkChecksumParity() throws {
-        let decisionsBin = try RepositoryFixture.decisionsBinaryPath()
+    @Test("@task-078b delayed tag does not break HIST-02; next render marks new release")
+    func delayedTagInvarianceAndAdvancingChartMarkers() throws {
         let perfChartsBin = try RepositoryFixture.perfChartsBinaryPath()
         try RepositoryFixture.withDisposableRepo { repo in
             let rootSHA = try gitOutput(["rev-list", "--max-parents=0", "HEAD"], in: repo)
             let ledger = "{\"schema\":1,\"root_commit\":\"\(rootSHA)\",\"releases\":{}}\n"
             try RepositoryFixture.commitFile(
-                "tools/release-tags.json", content: ledger, message: "Pin empty tag ledger",
-                in: repo
+                "tools/release-tags.json", content: ledger, message: "Pin empty ledger", in: repo
             )
             try RepositoryFixture.commitShippedSourceEdit(in: repo, message: "Commit A")
             try RepositoryFixture.seedFloorDeviceEvidence(in: repo)
@@ -312,16 +309,54 @@ extension ReleasePipelineBehaviorTests {
                 "/usr/bin/git", arguments: ["tag", "-a", "v7.1.0", "-m", "Delayed A", commitA],
                 in: repo
             )
+            let histDir = repo.appendingPathComponent("docs/measurements/history").path
+            let chartsDir = repo.appendingPathComponent("docs/measurements/charts").path
             let chartCheck = try RepositoryFixture.run(
                 perfChartsBin,
                 arguments: [
-                    "--check", "--repo-root", repo.path,
-                    "--history-dir", repo.appendingPathComponent("docs/measurements/history").path,
-                    "--charts-dir", repo.appendingPathComponent("docs/measurements/charts").path,
+                    "--check", "--repo-root", repo.path, "--history-dir", histDir,
+                    "--charts-dir", chartsDir,
                 ],
                 in: repo
             )
             #expect(chartCheck.status == 0, "\(chartCheck.combinedOutput)")
+
+            try RepositoryFixture.commitShippedSourceEdit(in: repo, message: "Commit C")
+            try RepositoryFixture.seedFloorDeviceEvidence(in: repo)
+            let readmeC = try String(
+                contentsOf: repo.appendingPathComponent("docs/measurements/charts/README.md"),
+                encoding: .utf8
+            )
+            #expect(readmeC.contains("v7.1.0"))
+        }
+    }
+
+    @Test("@task-078b Swift/Python parity on inline YAML comments and XCFramework mismatch")
+    func swiftPythonInlineCommentAndXCFrameworkParity() throws {
+        let decisionsBin = try RepositoryFixture.decisionsBinaryPath()
+        try RepositoryFixture.withDisposableRepo { repo in
+            let profURL = repo.appendingPathComponent("contract/profiles.yaml")
+            let commentedProf = try String(contentsOf: profURL, encoding: .utf8)
+                .replacingOccurrences(
+                    of: "05b1df33d1a5803a510b80b69fd70a79ff8d0a28875d138f4b7147e4ce9411a4",
+                    with:
+                        "05b1df33d1a5803a510b80b69fd70a79ff8d0a28875d138f4b7147e4ce9411a4 # inline"
+                )
+            try RepositoryFixture.commitFile(
+                "contract/profiles.yaml", content: commentedProf, message: "YAML comment", in: repo
+            )
+            try RepositoryFixture.seedFloorDeviceEvidence(in: repo)
+            _ = try RepositoryFixture.run(
+                "/usr/bin/git", arguments: ["tag", "-a", "v7.2.0", "-m", "Commented YAML", "HEAD"],
+                in: repo
+            )
+            let swiftOk = try RepositoryFixture.run(
+                decisionsBin, arguments: ["release-info", "v7.2.0", "--repo-root", repo.path],
+                in: repo
+            )
+            let pyOk = try RepositoryFixture.runInference(["release-info", "v7.2.0"], in: repo)
+            #expect(swiftOk.status == 0, "\(swiftOk.combinedOutput)")
+            #expect(swiftOk.stdout == pyOk.stdout)
 
             let pkgURL = repo.appendingPathComponent("Package.swift")
             let badPkg = try String(contentsOf: pkgURL, encoding: .utf8).replacingOccurrences(
@@ -332,14 +367,14 @@ extension ReleasePipelineBehaviorTests {
                 "Package.swift", content: badPkg, message: "Bad checksum", in: repo
             )
             _ = try RepositoryFixture.run(
-                "/usr/bin/git", arguments: ["tag", "-a", "v7.2.0", "-m", "Bad checksum", "HEAD"],
+                "/usr/bin/git", arguments: ["tag", "-a", "v7.3.0", "-m", "Bad checksum", "HEAD"],
                 in: repo
             )
             let swiftBad = try RepositoryFixture.run(
-                decisionsBin, arguments: ["release-info", "v7.2.0", "--repo-root", repo.path],
+                decisionsBin, arguments: ["release-info", "v7.3.0", "--repo-root", repo.path],
                 in: repo
             )
-            let pyBad = try RepositoryFixture.runInference(["release-info", "v7.2.0"], in: repo)
+            let pyBad = try RepositoryFixture.runInference(["release-info", "v7.3.0"], in: repo)
             #expect(swiftBad.status != 0)
             #expect(pyBad.status != 0)
         }

@@ -24,7 +24,8 @@ from .metrics_history_git import (
 )
 from .perf11_gate import CHARTS_DIR_REL, MOBILE_FLOOR_CLASSES, check_perf11
 
-RELEASE_TAG_RE = re.compile(r"^v([1-9][0-9]*)\.([0-9]+)\.0$")
+RELEASE_TAG_RE = re.compile(r"^v([1-9][0-9]*)\.(0|[1-9][0-9]*)\.0$")
+NONCANONICAL_RELEASE_TAG_RE = re.compile(r"^v(?:0[0-9]*\.[0-9]+\.0|[1-9][0-9]*\.0[0-9]+\.0)$")
 MAJOR_VERSION_RE = re.compile(r"^[1-9][0-9]*$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 LLAMACPP_ASSET_URL_RE = re.compile(
@@ -455,8 +456,10 @@ def check_decisions_check_evidence_at_ref(root: Path, source_commit: str) -> lis
 
     required_bools: set[tuple[str, str]] = {
         ("decisions-check:macos-decision", "dec01_golden_pass"),
+        ("decisions-check:macos-decision", "full_package_build_pass"),
         ("decisions-check:macos-decision", "readout_all_finite"),
         ("decisions-check:ios-decision", "dec01_golden_pass"),
+        ("decisions-check:ios-decision", "full_package_build_pass"),
         ("decisions-check:ios-decision", "readout_all_finite"),
     }
     required_nums: set[tuple[str, str]] = {
@@ -585,21 +588,21 @@ def validate_perf11_artifact(
             errors.append(f"REL-02: perf11 artifact entry for {dev} ({bld}) has outcome '{outcome}'")
         if entry_tree != expected_tree:
             errors.append(f"REL-02: perf11 artifact entry for {dev} ({bld}) has mismatched code_tree_hash")
-        if committed_by_path:
-            committed = committed_by_path.get(path)
-            if committed is None:
-                errors.append(
-                    f"REL-02: perf11 artifact path '{path}' does not match any committed floor record at {source_commit[:12]}"
-                )
-            elif (
-                committed["sha256"] != sha
-                or committed["device_or_host"] != dev
-                or committed["build"] != bld
-                or committed["record_id"] != record_id
-            ):
-                errors.append(
-                    f"REL-02: perf11 artifact entry '{path}' digest or metadata mismatches committed blob"
-                )
+        committed = committed_by_path.get(path)
+        if committed is None:
+            errors.append(
+                f"REL-02: perf11 artifact path '{path}' does not match any committed floor record at {source_commit[:12]}"
+            )
+        elif (
+            committed["sha256"] != sha
+            or committed["outcome"] != "pass"
+            or committed["device_or_host"] != dev
+            or committed["build"] != bld
+            or committed["record_id"] != record_id
+        ):
+            errors.append(
+                f"REL-02: perf11 artifact entry '{path}' digest, outcome, or metadata mismatches committed blob"
+            )
         seen_builds.add((dev, bld))
         normalized.append(
             {
