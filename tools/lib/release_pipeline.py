@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -11,13 +12,16 @@ from typing import Any
 from .contract_checks import check_contract_package
 from .format2_golden import check_format2_golden
 from .git_utils import match_glob, run_git
+from .metrics_history_git import HISTORY_DIR_REL
 from .perf11_gate import check_perf11, check_perf_charts_portable
 from .policy_and_release import CI_TAGGER_EMAIL, CI_TAGGER_NAME, _is_shallow_repo
 from .release_info import (
     build_release_info,
+    check_decisions_check_evidence_at_ref,
     format_canonical_json,
     parse_release_tag,
     read_contract_version,
+    validate_perf11_artifact,
     verify_binary_targets_at_ref,
 )
 
@@ -31,6 +35,8 @@ NON_SHIPPED_SOURCE_PREFIXES: tuple[str, ...] = (
     "Sources/perf-charts/",
 )
 DEFAULT_GITHUB_REPO = "bajor/unpolar-inference"
+RELEASE_TAGS_LEDGER_REL = "tools/release-tags.json"
+ZERO_SHA = "0" * 40
 
 
 @dataclass(frozen=True)
@@ -40,6 +46,13 @@ class ReleaseTagRecord:
     minor: int
     commit: str
     contract_version: int | None
+
+
+@dataclass(frozen=True)
+class ReleasePlan:
+    tag: str | None
+    reason: str
+    already_tagged: bool = False
 
 
 def is_shipped_path(rel_path: str) -> bool:
@@ -56,6 +69,42 @@ def _git_identity_args(root: Path) -> list[str]:
     if run_git(root, ["config", "user.email"], check=False).returncode != 0:
         args.extend(["-c", f"user.email={CI_TAGGER_EMAIL}"])
     return args
+
+
+def _repo_root_commit(root: Path) -> str | None:
+    proc = run_git(root, ["rev-list", "--max-parents=0", "HEAD"], check=False)
+    if proc.returncode != 0:
+        return None
+    lines = [ln.strip() for ln in proc.stdout.decode("utf-8", errors="replace").splitlines() if ln.strip()]
+    return lines[-1] if lines else None
+
+
+def load_release_tags_ledger(root: Path) -> tuple[dict[str, str], set[str], list[str]]:
+    """Load durable protected tag ledger tools/release-tags.json when root_commit matches this repo."""
+    ledger_path = root / RELEASE_TAGS_LEDGER_REL
+    if not ledger_path.is_file():
+        return {}, set(), []
+    try:
+        doc = json.loads(ledger_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return {}, set(), [f"REL-02: invalid {RELEASE_TAGS_LEDGER_REL}: {exc}"]
+    if not isinstance(doc, dict) or not isinstance(doc.get("releases"), dict):
+        return {}, set(), [f"REL-02: {RELEASE_TAGS_LEDGER_REL} must contain a 'releases' object"]
+    ledger_root = str(doc.get("root_commit") or "").strip()
+    actual_root = _repo_root_commit(root)
+    if ledger_root and actual_root and ledger_root != actual_root:
+        return {}, set(), []
+    known: dict[str, str] = {}
+    legacy_pre_078b: set[str] = set()
+    for tag_name, meta in doc["releases"].items():
+        if parse_release_tag(str(tag_name)) is None or not isinstance(meta, dict):
+            continue
+        commit = str(meta.get("commit") or "").strip()
+        if commit:
+            known[str(tag_name)] = commit
+        if meta.get("legacy_pre_078b") is True:
+            legacy_pre_078b.add(str(tag_name))
+    return known, legacy_pre_078b, []
 
 
 def list_release_tags(root: Path) -> list[ReleaseTagRecord]:
@@ -117,8 +166,18 @@ def list_remote_release_tags(root: Path, remote: str = "origin") -> tuple[dict[s
     return merged, None
 
 
-def _resolve_main_commit(root: Path, explicit_main: str | None) -> tuple[str | None, str | None]:
-    candidates = (explicit_main,) if explicit_main else ("refs/heads/main", "refs/remotes/origin/main")
+def _resolve_main_commit(
+    root: Path,
+    explicit_main: str | None,
+    *,
+    prefer_origin: bool = False,
+) -> tuple[str | None, str | None]:
+    if explicit_main:
+        candidates: tuple[str, ...] = (explicit_main,)
+    elif prefer_origin:
+        candidates = ("refs/remotes/origin/main", "refs/heads/main")
+    else:
+        candidates = ("refs/heads/main", "refs/remotes/origin/main")
     for ref in candidates:
         proc = run_git(root, ["rev-parse", "--verify", f"{ref}^{{commit}}"], check=False)
         if proc.returncode == 0:
@@ -152,9 +211,13 @@ def check_release_tag_invariants(
     main_ref: str | None = None,
     known_tags: dict[str, str] | None = None,
     check_remote_tags: bool = False,
+    verify_post_078b_tag_perf11: bool = False,
 ) -> list[str]:
     """Validate REL-02 tag invariants: on-main, monotonic, contract-consistent, never moved/deleted."""
     errors: list[str] = []
+    ledger_known, legacy_pre_078b, ledger_errs = load_release_tags_ledger(root)
+    errors.extend(ledger_errs)
+
     tags = list_release_tags(root)
     if tags and _is_shallow_repo(root):
         unshallow_err = _ensure_unshallowed_for_release(root)
@@ -176,6 +239,15 @@ def check_release_tag_invariants(
             )
         if rec.contract_version is None:
             errors.append(f"REL-02: release tag '{rec.tag}' missing valid contract/VERSION")
+        if verify_post_078b_tag_perf11 and rec.tag not in legacy_pre_078b:
+            tag_perf_errs = check_perf11(
+                root,
+                head=rec.commit,
+                branch="main",
+                committed_only=True,
+                require_floor_devices=True,
+            )
+            errors.extend(f"REL-02 ({rec.tag}): {err}" for err in tag_perf_errs)
 
     for prev, curr in zip(tags, tags[1:]):
         if not _is_ancestor(root, prev.commit, curr.commit):
@@ -196,12 +268,14 @@ def check_release_tag_invariants(
                 f"({prev.contract_version} -> {curr.contract_version}) relative to '{prev.tag}'"
             )
 
-    baseline: dict[str, str] = {}
+    baseline: dict[str, str] = dict(ledger_known)
     if check_remote_tags:
         remote_tags, rem_err = list_remote_release_tags(root)
         if rem_err is not None:
             errors.append(rem_err)
-        baseline.update(remote_tags)
+        for r_tag, r_sha in remote_tags.items():
+            if r_tag not in baseline:
+                baseline[r_tag] = r_sha
     if known_tags:
         baseline.update(known_tags)
 
@@ -230,16 +304,23 @@ def _changed_files_in_range(root: Path, prev_commit: str | None, head_sha: str) 
     return sorted(p.decode("utf-8", errors="replace") for p in proc.stdout.split(b"\x00") if p)
 
 
+def _resolve_valid_base_sha(root: Path, base: str | None) -> str | None:
+    if not base or base.strip() in ("", ZERO_SHA):
+        return None
+    proc = run_git(root, ["rev-parse", "--verify", f"{base.strip()}^{{commit}}"], check=False)
+    return proc.stdout.decode("utf-8", errors="replace").strip() if proc.returncode == 0 else None
+
+
 def determine_next_release(
     root: Path,
     *,
     head_sha: str,
     base: str | None = None,
-) -> tuple[str | None, str, str | None]:
-    """Return (next_tag_or_None, reason_message, error_or_None) for head_sha."""
+) -> tuple[ReleasePlan, str | None]:
+    """Decide whether head_sha should be tagged and what vMAJOR.MINOR.0 tag applies."""
     head_ver, ver_err = read_contract_version(root, head_sha)
     if ver_err is not None or head_ver is None:
-        return None, "", ver_err or "REL-02: missing contract/VERSION"
+        return ReleasePlan(None, ""), ver_err or "REL-02: missing contract/VERSION"
 
     tags = list_release_tags(root)
     reachable_tags = [rec for rec in tags if _is_ancestor(root, rec.commit, head_sha)]
@@ -248,36 +329,58 @@ def determine_next_release(
     if prev_tag is None and _is_shallow_repo(root):
         unshallow_err = _ensure_unshallowed_for_release(root)
         if unshallow_err is not None:
-            return None, "", unshallow_err
+            return ReleasePlan(None, ""), unshallow_err
         tags = list_release_tags(root)
         reachable_tags = [rec for rec in tags if _is_ancestor(root, rec.commit, head_sha)]
         prev_tag = reachable_tags[-1] if reachable_tags else None
 
     if prev_tag is not None and prev_tag.commit == head_sha:
-        return None, f"REL-02: {head_sha[:12]} is already tagged {prev_tag.tag}; tagging nothing.", None
+        return (
+            ReleasePlan(
+                prev_tag.tag,
+                f"REL-02: {head_sha[:12]} is already tagged {prev_tag.tag}; tagging nothing.",
+                already_tagged=True,
+            ),
+            None,
+        )
 
-    if prev_tag is not None:
-        changed = _changed_files_in_range(root, prev_tag.commit, head_sha)
-    elif base and run_git(root, ["rev-parse", "--verify", f"{base}^{{commit}}"], check=False).returncode == 0:
-        base_sha = run_git(root, ["rev-parse", f"{base}^{{commit}}"]).stdout.decode("utf-8").strip()
-        changed = _changed_files_in_range(root, base_sha, head_sha)
+    base_sha = _resolve_valid_base_sha(root, base)
+    if base_sha is not None:
+        push_changed = _changed_files_in_range(root, base_sha, head_sha)
+        push_shipped = [p for p in push_changed if is_shipped_path(p)]
+        push_history = [p for p in push_changed if p.startswith(f"{HISTORY_DIR_REL}/")]
+        if not push_shipped:
+            if push_history and prev_tag is not None:
+                unreleased = _changed_files_in_range(root, prev_tag.commit, head_sha)
+                if not any(is_shipped_path(p) for p in unreleased):
+                    return (
+                        ReleasePlan(None, f"REL-02: no shipped path changed in push; tagging nothing."),
+                        None,
+                    )
+            else:
+                return (
+                    ReleasePlan(None, f"REL-02: no shipped path changed in push; tagging nothing."),
+                    None,
+                )
     else:
-        changed = _changed_files_in_range(root, None, head_sha)
-
-    shipped_changed = [path for path in changed if is_shipped_path(path)]
-    if not shipped_changed:
-        since = prev_tag.tag if prev_tag else (base or "initial commit")
-        return None, f"REL-02: no shipped path changed since {since}; tagging nothing.", None
+        changed = _changed_files_in_range(root, prev_tag.commit if prev_tag else None, head_sha)
+        if not any(is_shipped_path(path) for path in changed):
+            since = prev_tag.tag if prev_tag else "initial commit"
+            return (
+                ReleasePlan(None, f"REL-02: no shipped path changed since {since}; tagging nothing."),
+                None,
+            )
 
     if prev_tag is None:
-        return f"v{head_ver}.0.0", f"initial MAJOR release v{head_ver}.0.0", None
-
+        return ReleasePlan(f"v{head_ver}.0.0", f"initial MAJOR release v{head_ver}.0.0"), None
     if prev_tag.contract_version is None:
-        return None, "", f"REL-02: previous release tag '{prev_tag.tag}' lacks valid contract/VERSION"
+        return (
+            ReleasePlan(None, ""),
+            f"REL-02: previous release tag '{prev_tag.tag}' lacks valid contract/VERSION",
+        )
     if head_ver < prev_tag.contract_version:
         return (
-            None,
-            "",
+            ReleasePlan(None, ""),
             f"REL-02: contract/VERSION decreased ({prev_tag.contract_version} -> {head_ver})",
         )
     if head_ver > prev_tag.contract_version:
@@ -291,11 +394,10 @@ def determine_next_release(
     if existing.returncode == 0:
         existing_sha = run_git(root, ["rev-list", "-n", "1", next_tag]).stdout.decode("utf-8").strip()
         return (
-            None,
-            "",
+            ReleasePlan(None, ""),
             f"REL-02: release tag '{next_tag}' already exists on {existing_sha[:12]}; never reuse or move tags",
         )
-    return next_tag, reason, None
+    return ReleasePlan(next_tag, reason), None
 
 
 def _check_release_qualification(
@@ -304,7 +406,9 @@ def _check_release_qualification(
     *,
     require_perf11: bool,
     verify_remote_assets: bool,
-    asset_checker: Callable[[str], tuple[bool, str]] | None,
+    perf11_artifact: Path | None = None,
+    require_perf11_artifact: bool = False,
+    asset_checker: Callable[[str, str], tuple[bool, str]] | None = None,
 ) -> list[str]:
     _, bin_errs = verify_binary_targets_at_ref(
         root,
@@ -316,6 +420,13 @@ def _check_release_qualification(
     if require_perf11:
         errors.extend(check_contract_package(root))
         errors.extend(check_format2_golden(root))
+        if require_perf11_artifact and perf11_artifact is None:
+            errors.append(
+                "REL-02: missing required live PERF-11 workflow evidence artifact (--perf11-artifact)"
+            )
+        if perf11_artifact is not None:
+            _, art_errs = validate_perf11_artifact(root, perf11_artifact, source_commit=head_sha)
+            errors.extend(art_errs)
         errors.extend(
             check_perf11(
                 root,
@@ -325,6 +436,7 @@ def _check_release_qualification(
                 require_floor_devices=True,
             )
         )
+        errors.extend(check_decisions_check_evidence_at_ref(root, head_sha))
         errors.extend(check_perf_charts_portable(root))
     return errors
 
@@ -338,8 +450,9 @@ def check_rel02(
     require_perf11: bool = False,
     verify_remote_assets: bool = False,
     check_remote_tags: bool = False,
+    verify_post_078b_tag_perf11: bool = False,
     known_tags: dict[str, str] | None = None,
-    asset_checker: Callable[[str], tuple[bool, str]] | None = None,
+    asset_checker: Callable[[str, str], tuple[bool, str]] | None = None,
 ) -> list[str]:
     """Run REL-02 release gate: tag invariants, main ancestry, binary targets, DEC-01, PERF-11."""
     rev = run_git(root, ["rev-parse", "--verify", f"{head}^{{commit}}"], check=False)
@@ -352,6 +465,7 @@ def check_rel02(
         main_ref=main_ref,
         known_tags=known_tags,
         check_remote_tags=check_remote_tags,
+        verify_post_078b_tag_perf11=verify_post_078b_tag_perf11,
     )
     if require_main:
         main_sha, main_err = _resolve_main_commit(root, main_ref)
@@ -380,17 +494,34 @@ def _publish_github_release(
     tag: str,
     release_json_path: Path,
     payload: dict[str, Any],
+    evidence_ref: str | None,
     repo_slug: str,
+    gh_runner: Callable[[list[str]], subprocess.CompletedProcess[str]] | None = None,
 ) -> tuple[int, str]:
-    existing = subprocess.run(
-        ["gh", "release", "view", tag, "--repo", repo_slug],
-        cwd=root,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    def _run_gh(args: list[str]) -> subprocess.CompletedProcess[str]:
+        if gh_runner is not None:
+            return gh_runner(args)
+        return subprocess.run(args, cwd=root, capture_output=True, text=True, check=False)
+
+    existing = _run_gh(["gh", "release", "view", tag, "--repo", repo_slug, "--json", "assets"])
     if existing.returncode == 0:
-        return 0, f"REL-02: GitHub Release {tag} already exists on {repo_slug}."
+        try:
+            rel_doc = json.loads(existing.stdout or "{}")
+        except json.JSONDecodeError:
+            rel_doc = {}
+        asset_names = {
+            str(a.get("name") or "") for a in (rel_doc.get("assets") or []) if isinstance(a, dict)
+        }
+        if release_json_path.name in asset_names:
+            return 0, f"REL-02: GitHub Release {tag} already published with {release_json_path.name}."
+        upload = _run_gh(
+            ["gh", "release", "upload", tag, str(release_json_path), "--repo", repo_slug]
+        )
+        if upload.returncode != 0:
+            detail = (upload.stderr or upload.stdout).strip()
+            return 1, f"REL-02: gh release upload {tag} failed: {detail}"
+        return 0, f"REL-02: resumed GitHub Release {tag} asset upload on {repo_slug}"
+
     notes = (
         f"DecisionKit `{tag}`\n\n"
         f"- Source commit: `{payload['source_commit']}`\n"
@@ -398,9 +529,9 @@ def _publish_github_release(
         f"- Chart index: `{payload['chart_index']['path']}` "
         f"(`{payload['chart_index']['chart_count']}` charts)\n"
     )
-    if "evidence_ref" in payload:
-        notes += f"- CI evidence: {payload['evidence_ref']}\n"
-    proc = subprocess.run(
+    if evidence_ref:
+        notes += f"- CI evidence: {evidence_ref.strip()}\n"
+    proc = _run_gh(
         [
             "gh",
             "release",
@@ -414,11 +545,7 @@ def _publish_github_release(
             f"DecisionKit {tag}",
             "--notes",
             notes,
-        ],
-        cwd=root,
-        capture_output=True,
-        text=True,
-        check=False,
+        ]
     )
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout).strip()
@@ -439,12 +566,20 @@ def run_release_publish(
     verify_remote_assets: bool = False,
     evidence_ref: str | None = None,
     perf11_artifact: Path | None = None,
+    require_perf11_artifact: bool = False,
     out_path: Path | None = None,
     repo_slug: str = DEFAULT_GITHUB_REPO,
     known_tags: dict[str, str] | None = None,
-    asset_checker: Callable[[str], tuple[bool, str]] | None = None,
+    asset_checker: Callable[[str, str], tuple[bool, str]] | None = None,
+    gh_runner: Callable[[list[str]], subprocess.CompletedProcess[str]] | None = None,
 ) -> tuple[int, str]:
     """Execute the REL-02 release step on main: validate, tag vMAJOR.MINOR.0, emit release.json."""
+    if not require_main and (push or publish_github_release):
+        return (
+            1,
+            "REL-02: --allow-non-main is forbidden with --push or --publish-github-release; "
+            "releases must target canonical main",
+        )
     if push:
         fetch_tags = run_git(root, ["fetch", "--tags", "origin"], check=False)
         if fetch_tags.returncode != 0:
@@ -463,7 +598,9 @@ def run_release_publish(
         check_remote_tags=push,
     )
     if require_main:
-        main_sha, main_err = _resolve_main_commit(root, main_ref)
+        main_sha, main_err = _resolve_main_commit(
+            root, main_ref, prefer_origin=(push or publish_github_release)
+        )
         if main_err is not None:
             tag_errors.append(main_err)
         elif main_sha is not None and not _is_ancestor(root, head_sha, main_sha):
@@ -473,45 +610,50 @@ def run_release_publish(
     if tag_errors:
         return 1, "\n".join(tag_errors)
 
-    next_tag, reason, plan_err = determine_next_release(root, head_sha=head_sha, base=base)
+    plan, plan_err = determine_next_release(root, head_sha=head_sha, base=base)
     if plan_err is not None:
         return 1, plan_err
-    if next_tag is None:
-        return 0, reason
+    if plan.tag is None:
+        return 0, plan.reason
+    if plan.already_tagged and not publish_github_release:
+        return 0, plan.reason
 
     gate_errors = _check_release_qualification(
         root,
         head_sha,
         require_perf11=True,
         verify_remote_assets=verify_remote_assets,
+        perf11_artifact=perf11_artifact,
+        require_perf11_artifact=require_perf11_artifact,
         asset_checker=asset_checker,
     )
     if gate_errors:
         return 1, "\n".join(gate_errors)
 
     if dry_run:
-        return 0, f"REL-02: dry-run would tag {next_tag} on {head_sha} ({reason})"
+        verb = "resume release for" if plan.already_tagged else "tag"
+        return 0, f"REL-02: dry-run would {verb} {plan.tag} on {head_sha} ({plan.reason})"
 
-    run_git(
-        root,
-        [
-            *_git_identity_args(root),
-            "tag",
-            "-a",
-            next_tag,
-            "-m",
-            f"DecisionKit {next_tag} ({reason})",
-            head_sha,
-        ],
-    )
-    payload, info_errs = build_release_info(
-        root,
-        next_tag,
-        evidence_ref=evidence_ref,
-        perf11_artifact=perf11_artifact,
-    )
+    created_tag = False
+    if not plan.already_tagged:
+        run_git(
+            root,
+            [
+                *_git_identity_args(root),
+                "tag",
+                "-a",
+                plan.tag,
+                "-m",
+                f"DecisionKit {plan.tag} ({plan.reason})",
+                head_sha,
+            ],
+        )
+        created_tag = True
+
+    payload, info_errs = build_release_info(root, plan.tag, perf11_artifact=perf11_artifact)
     if info_errs or payload is None:
-        run_git(root, ["tag", "-d", next_tag], check=False)
+        if created_tag:
+            run_git(root, ["tag", "-d", plan.tag], check=False)
         return 1, "\n".join(info_errs or ["REL-02: failed to assemble release.json"])
 
     canonical = format_canonical_json(payload)
@@ -520,18 +662,20 @@ def run_release_publish(
         out_path.write_text(canonical + "\n", encoding="utf-8")
 
     if push:
-        run_git(root, ["push", "origin", f"refs/tags/{next_tag}"])
+        run_git(root, ["push", "origin", f"refs/tags/{plan.tag}"])
     if publish_github_release:
         if out_path is None:
             return 1, "REL-02: --publish-github-release requires --out <path/to/release.json>"
         gh_code, gh_msg = _publish_github_release(
             root,
-            tag=next_tag,
+            tag=plan.tag,
             release_json_path=out_path,
             payload=payload,
+            evidence_ref=evidence_ref,
             repo_slug=repo_slug,
+            gh_runner=gh_runner,
         )
         if gh_code != 0:
             return gh_code, gh_msg
-        return 0, f"REL-02: tagged {next_tag} on {head_sha}; {gh_msg}"
-    return 0, f"REL-02: tagged {next_tag} on {head_sha} ({reason})"
+        return 0, f"REL-02: {plan.tag} on {head_sha}; {gh_msg}"
+    return 0, f"REL-02: tagged {plan.tag} on {head_sha} ({plan.reason})"

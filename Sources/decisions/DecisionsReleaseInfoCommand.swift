@@ -4,19 +4,16 @@ import Foundation
 /// Host CLI command `decisions release-info <tag>` emitting canonical `release.json` (`078b`, `REL-02`).
 enum DecisionsReleaseInfoCommand {
     private static let usage =
-        "Usage: decisions release-info <tag> [--repo-root <path>] "
-        + "[--evidence-ref <ref>] [--perf11-artifact <path>]"
+        "Usage: decisions release-info <tag> [--repo-root <path>] [--perf11-artifact <path>]"
 
     private struct Options {
         let tag: String
         let repoRoot: URL
-        let evidenceRef: String?
         let perf11Artifact: URL?
 
         static func parse(_ args: [String]) -> Options? {
             var tag: String?
             var repoRootPath = FileManager.default.currentDirectoryPath
-            var evidenceRef: String?
             var perf11ArtifactPath: String?
             var idx = 0
             while idx < args.count {
@@ -25,10 +22,6 @@ enum DecisionsReleaseInfoCommand {
                 case "--repo-root":
                     guard idx + 1 < args.count else { return nil }
                     repoRootPath = args[idx + 1]
-                    idx += 2
-                case "--evidence-ref":
-                    guard idx + 1 < args.count else { return nil }
-                    evidenceRef = args[idx + 1]
                     idx += 2
                 case "--perf11-artifact":
                     guard idx + 1 < args.count else { return nil }
@@ -44,7 +37,6 @@ enum DecisionsReleaseInfoCommand {
             return Options(
                 tag: resolvedTag,
                 repoRoot: URL(fileURLWithPath: repoRootPath, isDirectory: true),
-                evidenceRef: evidenceRef,
                 perf11Artifact: perf11ArtifactPath.map { URL(fileURLWithPath: $0) }
             )
         }
@@ -86,21 +78,30 @@ enum DecisionsReleaseInfoCommand {
 
         let contractVersion = try readContractVersion(repoRoot: opts.repoRoot, ref: sourceCommit)
         let binaryDigests = try loadBinaryDigests(repoRoot: opts.repoRoot, ref: sourceCommit)
-        let historyEntries = try collectHistoryEntries(
+        var historyEntries = try collectHistoryEntries(
             repoRoot: opts.repoRoot,
             sourceCommit: sourceCommit
         )
         let chartIndex = try collectChartIndex(repoRoot: opts.repoRoot, ref: sourceCommit)
-        let artifactPayload = try loadPerf11Artifact(opts.perf11Artifact)
+        if let artifactURL = opts.perf11Artifact {
+            let artifactEntries = try validatePerf11Artifact(
+                artifactURL,
+                repoRoot: opts.repoRoot,
+                sourceCommit: sourceCommit
+            )
+            if historyEntries.isEmpty {
+                historyEntries = artifactEntries
+            }
+        }
 
-        if historyEntries.isEmpty && artifactPayload == nil {
+        if historyEntries.isEmpty {
             throw ReleaseInfoError(
                 "REL-02: no matching PERF-11 measurement history entry found for \(opts.tag) "
                     + "(\(sourceCommit.prefix(12)))"
             )
         }
 
-        var rootObj: [String: CanonicalJSONValue] = [
+        return .object([
             "binary_digests": binaryDigests,
             "chart_index": chartIndex,
             "contract_version": .int(Int64(contractVersion)),
@@ -108,17 +109,7 @@ enum DecisionsReleaseInfoCommand {
             "schema": .int(1),
             "source_commit": .string(sourceCommit),
             "tag": .string(opts.tag),
-        ]
-        if let rawRef = opts.evidenceRef {
-            let trimmedRef = rawRef.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmedRef.isEmpty {
-                rootObj["evidence_ref"] = .string(trimmedRef)
-            }
-        }
-        if let artifactPayload {
-            rootObj["perf11_artifact"] = artifactPayload
-        }
-        return .object(rootObj)
+        ])
     }
 
     private static func isValidReleaseTag(_ tag: String) -> Bool {
@@ -141,26 +132,6 @@ enum DecisionsReleaseInfoCommand {
             throw ReleaseInfoError("REL-02: contract/VERSION missing or invalid at \(ref)")
         }
         return version
-    }
-
-    private static func loadPerf11Artifact(_ url: URL?) throws -> CanonicalJSONValue? {
-        guard let url else { return nil }
-        let rawData: Data
-        do {
-            rawData = try Data(contentsOf: url)
-        } catch {
-            throw ReleaseInfoError("REL-02: perf11 artifact not found: \(url.lastPathComponent)")
-        }
-        guard
-            let obj = (try? JSONSerialization.jsonObject(with: rawData)) as? [String: Any],
-            (obj["outcome"] as? String) == "pass"
-        else {
-            throw ReleaseInfoError("REL-02: perf11 artifact must record outcome == 'pass'")
-        }
-        return .object([
-            "name": .string(url.lastPathComponent),
-            "sha256": .string(PureSHA256.hash(Array(rawData)).rawValue),
-        ])
     }
 }
 

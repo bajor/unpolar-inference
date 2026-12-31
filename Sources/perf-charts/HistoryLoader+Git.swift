@@ -26,6 +26,20 @@ extension HistoryLoader {
                 commitsByTreeHash[treeHash, default: []].insert(entry.measuredCommit)
             }
         }
+        // Exclude release tags on the newest measured commit so post-merge release tagging on
+        // main never invalidates checked-in HIST-02 charts for that commit or later docs-only PRs.
+        let latestEntry = entries.max {
+            ($0.recordedAtUTC, $0.fileName) < ($1.recordedAtUTC, $1.fileName)
+        }
+        let latestMeasuredCommit = latestEntry?.measuredCommit
+        let latestTreeHash = latestEntry?.codeTreeHash
+
+        let context = ReleaseTagContext(
+            repoRoot: repoRoot,
+            commitsByTreeHash: commitsByTreeHash,
+            latestMeasuredCommit: latestMeasuredCommit,
+            latestTreeHash: latestTreeHash
+        )
 
         var byCommit: [String: Set<String>] = [:]
         for rawLine in output.split(separator: "\n") {
@@ -40,31 +54,47 @@ extension HistoryLoader {
             recordTag(
                 tagName: tagName,
                 commitSHA: commitSHA,
-                repoRoot: repoRoot,
-                commitsByTreeHash: commitsByTreeHash,
+                context: context,
                 byCommit: &byCommit
             )
         }
         return byCommit.mapValues { $0.sorted() }
     }
 
+    private struct ReleaseTagContext {
+        let repoRoot: URL
+        let commitsByTreeHash: [String: Set<String>]
+        let latestMeasuredCommit: String?
+        let latestTreeHash: String?
+    }
+
     private static func recordTag(
         tagName: String,
         commitSHA: String,
-        repoRoot: URL,
-        commitsByTreeHash: [String: Set<String>],
+        context: ReleaseTagContext,
         byCommit: inout [String: Set<String>]
     ) {
+        let effectiveSHA = resolveEffectiveMeasuredCommit(
+            repoRoot: context.repoRoot, commitSHA: commitSHA
+        )
+        let treeHash = computeCodeTreeHash(repoRoot: context.repoRoot, commitSHA: effectiveSHA)
+        let matchesLatestCommit =
+            context.latestMeasuredCommit == commitSHA
+            || context.latestMeasuredCommit == effectiveSHA
+        let matchesLatestTree =
+            context.latestTreeHash.map { !$0.isEmpty && treeHash == $0 } ?? false
+        if matchesLatestCommit || matchesLatestTree {
+            return
+        }
         byCommit[commitSHA, default: []].insert(tagName)
-        let effectiveSHA = resolveEffectiveMeasuredCommit(repoRoot: repoRoot, commitSHA: commitSHA)
         if effectiveSHA != commitSHA {
             byCommit[effectiveSHA, default: []].insert(tagName)
         }
-        guard !commitsByTreeHash.isEmpty,
-            let treeHash = computeCodeTreeHash(repoRoot: repoRoot, commitSHA: effectiveSHA),
-            let matchedCommits = commitsByTreeHash[treeHash]
+        guard !context.commitsByTreeHash.isEmpty,
+            let treeHash,
+            let matchedCommits = context.commitsByTreeHash[treeHash]
         else { return }
-        for matched in matchedCommits {
+        for matched in matchedCommits where matched != context.latestMeasuredCommit {
             byCommit[matched, default: []].insert(tagName)
         }
     }

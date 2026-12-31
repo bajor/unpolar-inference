@@ -113,12 +113,26 @@ struct ReleasePipelineBehaviorTests {
             #expect(
                 try RepositoryFixture.gitTags(in: repo) == ["v\(curVer).0.0", "v\(curVer).1.0"]
             )
+
+            // Reusing a complete passing prior release's history after a shipped edit fails.
+            try RepositoryFixture.commitShippedSourceEdit(in: repo, message: "Unmeasured follow-up")
+            let reused = try RepositoryFixture.runInference(
+                ["release-publish", "--head", "HEAD"],
+                in: repo
+            )
+            #expect(reused.status != 0)
+            #expect(
+                try RepositoryFixture.gitTags(in: repo) == ["v\(curVer).0.0", "v\(curVer).1.0"]
+            )
         }
     }
 
-    @Test("@task-078b B5 decisions release-info is deterministic and matches Python byte-for-byte")
+    @Test(
+        "@task-078b B5 decisions release-info is deterministic, matches Python, and validates artifact"
+    )
     func decisionsReleaseInfoIsDeterministicAndMatchesPython() throws {
         let decisionsBin = try RepositoryFixture.decisionsBinaryPath()
+        let perfChartsBin = try RepositoryFixture.perfChartsBinaryPath()
         try RepositoryFixture.withDisposableRepo { repo in
             let curVer = ProfileContractSpec.currentR1ContractVersion
             let tag = "v\(curVer).0.0"
@@ -129,16 +143,21 @@ struct ReleasePipelineBehaviorTests {
             )
             try #require(pub.status == 0, "\(pub.combinedOutput)")
 
-            let run1 = try RepositoryFixture.run(
-                decisionsBin,
-                arguments: ["release-info", tag, "--repo-root", repo.path],
+            // Tagging HEAD with vMAJOR.MINOR.0 must never invalidate checked-in HIST-02 charts.
+            let chartCheck = try RepositoryFixture.run(
+                perfChartsBin,
+                arguments: [
+                    "--check", "--repo-root", repo.path,
+                    "--history-dir", repo.appendingPathComponent("docs/measurements/history").path,
+                    "--charts-dir", repo.appendingPathComponent("docs/measurements/charts").path,
+                ],
                 in: repo
             )
-            let run2 = try RepositoryFixture.run(
-                decisionsBin,
-                arguments: ["release-info", tag, "--repo-root", repo.path],
-                in: repo
-            )
+            #expect(chartCheck.status == 0, "\(chartCheck.combinedOutput)")
+
+            let args = ["release-info", tag, "--repo-root", repo.path]
+            let run1 = try RepositoryFixture.run(decisionsBin, arguments: args, in: repo)
+            let run2 = try RepositoryFixture.run(decisionsBin, arguments: args, in: repo)
             let pyRun = try RepositoryFixture.runInference(["release-info", tag], in: repo)
 
             try #require(run1.status == 0, "\(run1.combinedOutput)")
@@ -147,22 +166,16 @@ struct ReleasePipelineBehaviorTests {
             #expect(run1.stdout == run2.stdout)
             #expect(run1.stdout == pyRun.stdout)
 
-            let parsed = try #require(
-                JSONSerialization.jsonObject(with: Data(run1.stdout.utf8)) as? [String: Any]
+            let badArtifact = repo.appendingPathComponent("bad-perf11.json")
+            try "{\"outcome\":\"pass\",\"code_tree_hash\":\"0000\",\"history_entries\":[]}\n"
+                .write(to: badArtifact, atomically: true, encoding: .utf8)
+            let badRun = try RepositoryFixture.run(
+                decisionsBin,
+                arguments: args + ["--perf11-artifact", badArtifact.path],
+                in: repo
             )
-            #expect(parsed["tag"] as? String == tag)
-            #expect(parsed["contract_version"] as? Int == curVer)
-            let sourceCommit = try #require(parsed["source_commit"] as? String)
-            #expect(sourceCommit.count == 40)
-            let binaryDigests = try #require(parsed["binary_digests"] as? [String: Any])
-            let xcfs = try #require(binaryDigests["xcframeworks"] as? [String: Any])
-            #expect(xcfs["LlamaRuntime"] != nil)
-            #expect(xcfs["LlamaReference"] != nil)
-            let history = try #require(parsed["history_entries"] as? [[String: Any]])
-            #expect(history.count == 3)
-            let chartIndex = try #require(parsed["chart_index"] as? [String: Any])
-            #expect(chartIndex["path"] as? String == "docs/measurements/charts/README.md")
-            #expect((chartIndex["chart_count"] as? Int ?? 0) > 0)
+            #expect(badRun.status != 0)
+            try assertReleaseInfoFields(json: run1.stdout, tag: tag, contractVersion: curVer)
         }
     }
 
@@ -180,34 +193,53 @@ struct ReleasePipelineBehaviorTests {
         }
     }
 
-    @Test("@task-078b A2 Swift Package Manager resolves a release tag as a valid version")
+    @Test("@task-078b A2 Swift Package Manager resolves a real emitted DecisionKit release tag")
     func swiftPackageManagerResolvesReleaseTagAsVersion() throws {
-        let tempRoot = FileManager.default.temporaryDirectory
-            .appendingPathComponent("078b-spm-a2-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: tempRoot) }
+        try RepositoryFixture.withDisposableRepo { repo in
+            let curVer = ProfileContractSpec.currentR1ContractVersion
+            let expectedVersion = "\(curVer).1.0"
+            try RepositoryFixture.seedInitialReleaseTag(version: curVer, in: repo)
+            try RepositoryFixture.commitShippedSourceEdit(in: repo)
+            try publishRelease(in: repo)
 
-        let pkgRepo = try createTaggedStubPackage(in: tempRoot, tag: "v7.1.0")
-        let consumer = try createConsumerPackage(
-            in: tempRoot, dependencyRepo: pkgRepo, exact: "7.1.0")
-        let resolve = try RepositoryFixture.run(
-            "/usr/bin/swift",
-            arguments: [
-                "package", "--disable-keychain",
-                "--scratch-path", tempRoot.appendingPathComponent("scratch").path,
-                "resolve",
-            ],
-            in: consumer
-        )
-        #expect(resolve.status == 0, "\(resolve.combinedOutput)")
-        let resolvedText = try String(
-            contentsOf: consumer.appendingPathComponent("Package.resolved"),
-            encoding: .utf8
-        )
-        #expect(
-            resolvedText.contains("\"version\" : \"7.1.0\"")
-                || resolvedText.contains("\"version\":\"7.1.0\"")
-        )
+            let tagSHA = try RepositoryFixture.run(
+                "/usr/bin/git",
+                arguments: ["rev-parse", "v\(expectedVersion)^{commit}"],
+                in: repo
+            ).stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+            try #require(tagSHA.count == 40)
+
+            let tempRoot = FileManager.default.temporaryDirectory
+                .appendingPathComponent("078b-spm-a2-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+            let consumer = try createConsumerPackage(
+                in: tempRoot, dependencyRepo: repo, exact: expectedVersion
+            )
+            let resolve = try RepositoryFixture.run(
+                "/usr/bin/swift",
+                arguments: [
+                    "package", "--disable-keychain",
+                    "--scratch-path", tempRoot.appendingPathComponent("scratch").path,
+                    "resolve",
+                ],
+                in: consumer
+            )
+            #expect(resolve.status == 0, "\(resolve.combinedOutput)")
+            let resolvedText = try String(
+                contentsOf: consumer.appendingPathComponent("Package.resolved"),
+                encoding: .utf8
+            )
+            #expect(
+                resolvedText.contains("\"version\" : \"\(expectedVersion)\"")
+                    || resolvedText.contains("\"version\":\"\(expectedVersion)\"")
+            )
+            #expect(
+                resolvedText.contains("\"revision\" : \"\(tagSHA)\"")
+                    || resolvedText.contains("\"revision\":\"\(tagSHA)\"")
+            )
+        }
     }
 
     @Test("@task-078b seeded deviations fail REL-02 (bad MINOR and moved tag)")
@@ -261,43 +293,24 @@ extension ReleasePipelineBehaviorTests {
             ["release-publish", "--head", "HEAD"], in: repo)
         try #require(run.status == 0, "\(run.combinedOutput)")
     }
-    private func createTaggedStubPackage(in root: URL, tag: String) throws -> URL {
-        let pkgRepo = root.appendingPathComponent("DecisionKitStub", isDirectory: true)
-        try FileManager.default.createDirectory(
-            at: pkgRepo.appendingPathComponent("Sources/DecisionContract", isDirectory: true),
-            withIntermediateDirectories: true
+
+    private func assertReleaseInfoFields(json: String, tag: String, contractVersion: Int) throws {
+        let parsed = try #require(
+            JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
         )
-        let manifest = """
-            // swift-tools-version: 6.0
-            import PackageDescription
-            let package = Package(
-                name: "DecisionKit",
-                products: [.library(name: "DecisionContract", targets: ["DecisionContract"])],
-                targets: [.target(name: "DecisionContract", path: "Sources/DecisionContract")]
-            )
-            """
-        try manifest.write(
-            to: pkgRepo.appendingPathComponent("Package.swift"),
-            atomically: true,
-            encoding: .utf8
-        )
-        try "public enum StubContract {}\n".write(
-            to: pkgRepo.appendingPathComponent("Sources/DecisionContract/Stub.swift"),
-            atomically: true,
-            encoding: .utf8
-        )
-        for args in [
-            ["init", "-b", "main"],
-            ["config", "user.name", "SPM Test"],
-            ["config", "user.email", "spm@unpolar.invalid"],
-            ["add", "-A"],
-            ["commit", "-m", "Initial stub"],
-            ["tag", "-a", tag, "-m", "DecisionKit \(tag)"],
-        ] {
-            let res = try RepositoryFixture.run("/usr/bin/git", arguments: args, in: pkgRepo)
-            try #require(res.status == 0, "\(res.combinedOutput)")
-        }
-        return pkgRepo
+        #expect(parsed["tag"] as? String == tag)
+        #expect(parsed["contract_version"] as? Int == contractVersion)
+        let sourceCommit = try #require(parsed["source_commit"] as? String)
+        #expect(sourceCommit.count == 40)
+        let binaryDigests = try #require(parsed["binary_digests"] as? [String: Any])
+        let xcfs = try #require(binaryDigests["xcframeworks"] as? [String: Any])
+        #expect(xcfs["LlamaRuntime"] != nil)
+        #expect(xcfs["LlamaReference"] != nil)
+        let history = try #require(parsed["history_entries"] as? [[String: Any]])
+        #expect(history.count == 3)
+        let chartIndex = try #require(parsed["chart_index"] as? [String: Any])
+        #expect(chartIndex["path"] as? String == "docs/measurements/charts/README.md")
+        #expect((chartIndex["chart_count"] as? Int ?? 0) > 0)
     }
 
     private func createConsumerPackage(
@@ -310,6 +323,7 @@ extension ReleasePipelineBehaviorTests {
             at: consumer.appendingPathComponent("Sources/Consumer", isDirectory: true),
             withIntermediateDirectories: true
         )
+        let pkgIdentity = dependencyRepo.lastPathComponent
         let manifest = """
             // swift-tools-version: 6.0
             import PackageDescription
@@ -319,7 +333,7 @@ extension ReleasePipelineBehaviorTests {
                 targets: [
                     .target(
                         name: "Consumer",
-                        dependencies: [.product(name: "DecisionContract", package: "DecisionKitStub")]
+                        dependencies: [.product(name: "DecisionContract", package: "\(pkgIdentity)")]
                     )
                 ]
             )
