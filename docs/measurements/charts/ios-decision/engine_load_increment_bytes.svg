@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="440" viewBox="0 0 880 440" role="img" aria-label="ios-decision — engine_load_increment_bytes (bytes)" data-profile="ios-decision" data-metric="engine_load_increment_bytes" data-unit="bytes">
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; }
+  </style>
+  <rect x="0" y="0" width="880" height="440" fill="#ffffff" />
+  <text x="88" y="32" font-size="17" font-weight="700" fill="#0f172a">ios-decision — engine_load_increment_bytes (bytes)</text>
+  <text x="88" y="52" font-size="11" fill="#475569">Measured commits in history order (HIST-02; do not hand-edit)</text>
+  <rect x="88.00" y="76.00" width="756.00" height="260.00" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1" />
+  <g id="y-axis" data-unit="bytes">
+    <line x1="88.00" y1="336.00" x2="844.00" y2="336.00" stroke="#e2e8f0" stroke-width="1" />
+    <text x="80.00" y="340.00" text-anchor="end" font-size="11" fill="#475569">0</text>
+    <line x1="88.00" y1="284.00" x2="844.00" y2="284.00" stroke="#e2e8f0" stroke-width="1" />
+    <text x="80.00" y="288.00" text-anchor="end" font-size="11" fill="#475569">24772731.65</text>
+    <line x1="88.00" y1="232.00" x2="844.00" y2="232.00" stroke="#e2e8f0" stroke-width="1" />
+    <text x="80.00" y="236.00" text-anchor="end" font-size="11" fill="#475569">49545463.30</text>
+    <line x1="88.00" y1="180.00" x2="844.00" y2="180.00" stroke="#e2e8f0" stroke-width="1" />
+    <text x="80.00" y="184.00" text-anchor="end" font-size="11" fill="#475569">74318194.94</text>
+    <line x1="88.00" y1="128.00" x2="844.00" y2="128.00" stroke="#e2e8f0" stroke-width="1" />
+    <text x="80.00" y="132.00" text-anchor="end" font-size="11" fill="#475569">99090926.59</text>
+    <line x1="88.00" y1="76.00" x2="844.00" y2="76.00" stroke="#e2e8f0" stroke-width="1" />
+    <text x="80.00" y="80.00" text-anchor="end" font-size="11" fill="#475569">123863658.24</text>
+    <text x="18" y="206.00" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" transform="rotate(-90 18 206.00)">bytes</text>
+  </g>
+  <g id="x-axis">
+    <line x1="88.00" y1="336.00" x2="844.00" y2="336.00" stroke="#64748b" stroke-width="1.2" />
+    <g class="commit-tick" data-commit="2c4988a">
+      <line x1="466.00" y1="336.00" x2="466.00" y2="341.00" stroke="#64748b" stroke-width="1" />
+      <text x="466.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">2c4988a</text>
+    </g>
+  </g>
+  <g class="series" data-series="floor-mobile (ios-cpu-blas)" stroke="#1d4ed8">
+    <g class="point" data-commit="2c4988a" data-median="110494248" data-min="110346768" data-max="110592552" data-runs="1" data-outcome="pass" data-above-noise-band="false">
+      <line class="minmax-bar" x1="466.00" y1="103.86" x2="466.00" y2="104.37" stroke="#1d4ed8" stroke-width="1.4" />
+      <line x1="462.00" y1="103.86" x2="470.00" y2="103.86" stroke="#1d4ed8" stroke-width="1.4" />
+      <line x1="462.00" y1="104.37" x2="470.00" y2="104.37" stroke="#1d4ed8" stroke-width="1.4" />
+      <circle class="median-point" cx="466.00" cy="104.06" r="4" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.2" />
+    </g>
+  </g>
+  <g id="legend">
+    <circle cx="93.00" cy="402.00" r="4" fill="#1d4ed8" />
+    <text x="102.00" y="406.00" font-size="10.5" fill="#1e293b">floor-mobile (ios-cpu-blas)</text>
+    <text x="288.80" y="406.00" font-size="10.5" fill="#64748b">X = failed run | bars = min/max</text>
+  </g>
+</svg>
