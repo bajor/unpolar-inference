@@ -177,6 +177,21 @@ same device (MODEL-05), each with its measurement record.
   context, no `--resume`/`--continue`; never after a push).
 - Report no metric you did not measure, and report what you did not verify.
 
+## Mac-free Rust, Rex Linux auto-offload, and Mac disk preflight (`ADR-0100`)
+
+Never install or run local Rust tools (`rustc`, `cargo`, `rustup`,
+`rust-analyzer`, `rust-analyzer-mcp`) on `floor-mac`. Offload every Rust
+workload (R2+ engine builds, `cargo test`, `clippy`, `rustfmt`, `cargo xtask`,
+`kani`, `proptest`) and every Linux-testable check (`make check-fast-portable`
+auto-offloads on macOS unless `UNPOLAR_LOCAL_ONLY=1`; explicit
+`make offload-fast`, `make offload-rust CMD="..."`, `make offload-cmd CMD="..."`)
+from `floor-mac` to `linux-opt-host` over Rex (`$UNPOLAR_LINUX_HOST`).
+Apple-native Swift SDK builds, Metal, and physical `floor-mobile`/`floor-mac`
+qualification stay on `floor-mac` and run `tools/rex-offload --mac-preflight`
+(`make mac-preflight`) first to enforce zero local Rust and auto-prune `> 12h`
+stale caches/artifacts when free disk space is `< 15 GiB` (fail-closed
+`< 5 GiB`).
+
 <!-- entire-agent:begin -->
 Read .entire/agent-guide.md for this repository's workflow, source inspection, and verification guidance.
 @.entire/agent-guide.md
