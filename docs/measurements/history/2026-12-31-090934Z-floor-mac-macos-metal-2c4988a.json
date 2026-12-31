@@ -1,0 +1,649 @@
+{
+  "schema": 1,
+  "record_id": "2026-12-31-090934Z-floor-mac-macos-metal-2c4988a",
+  "recorded_at_utc": "2026-12-31T09:09:34Z",
+  "measured_commit": "2c4988a99b8e1f204a4e920941dc8c4c3ace9b9e",
+  "baseline_main_commit": "c9b0f661e072685efc239568d126c6d5e6af7e1d",
+  "code_tree_hash": "sha256:0ecfa2fda38850962029e02f6fce550e83b6839fb1345897925244f52db581dc",
+  "device_or_host": "floor-mac",
+  "os_version": {
+    "name": "macOS",
+    "version": "26.5.2",
+    "build": "25F84"
+  },
+  "tool_versions": {
+    "swift": "Apple Swift version 6.3.3",
+    "xcode": "Xcode 26.6 Build version 17F113",
+    "python": "3.14.6"
+  },
+  "workload": "inference-metrics-history",
+  "outcome": "pass",
+  "envelope_snapshot": {
+    "contract_version": 7,
+    "profiles": {
+      "ios-decision": {
+        "engine_peak_mib": {
+          "value": 110.0,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "engine_load_increment_bytes": {
+          "value": 110690856,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "model": {
+          "value": "pico-t",
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "envelope": {
+          "build": {
+            "xcframework_release_tag": "llamacpp-b12110-54c34245c6b8",
+            "binary_sha256": {
+              "ios-arm64": "05b1df33d1a5803a510b80b69fd70a79ff8d0a28875d138f4b7147e4ce9411a4",
+              "ios-arm64-simulator": "cb3a381cc2da7e8b9daac9b60148c22ac6fcf6934dfa340c8e3b2fb6fbbf5faa"
+            },
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_seq_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ctx": {
+            "value": 1024,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_batch": {
+            "value": 512,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ubatch": {
+            "value": 64,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_outputs_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_threads": {
+            "value": 4,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "state_reuse": {
+            "value": "sequence_copy",
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          }
+        }
+      },
+      "macos-decision": {
+        "engine_peak_mib": {
+          "value": 260.0,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "engine_load_increment_bytes": {
+          "value": 252707776,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "model": {
+          "value": "basal-omni-pico-Q8_0",
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "envelope": {
+          "build": {
+            "xcframework_release_tag": "llamacpp-b12110-54c34245c6b8",
+            "binary_sha256": {
+              "macos-arm64": "882fe2687f5ad4d146ccb81687f11232a88b7a5ed2ff5020a94a511b1680b6c6"
+            },
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_seq_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ctx": {
+            "value": 2048,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_batch": {
+            "value": 512,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ubatch": {
+            "value": 128,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_outputs_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_threads": {
+            "value": 4,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "state_reuse": {
+            "value": "sequence_copy",
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          }
+        }
+      }
+    }
+  },
+  "values": [
+    {
+      "metric": "readout_all_finite",
+      "statistic": "exact",
+      "unit": "boolean",
+      "value": true,
+      "workload": "decisions-check:macos-decision",
+      "command": "swift build --disable-keychain --product decisions && swift build --disable-keychain --product decisions-reference && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$MAC_MODEL_DIR/macos-decision.release.json\" --profile macos-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\"",
+      "threshold_pct": 0,
+      "outcome": "pass"
+    },
+    {
+      "metric": "state_reuse_delta",
+      "statistic": "max",
+      "unit": "prob",
+      "value": 0.0,
+      "workload": "decisions-check:macos-decision",
+      "command": "swift build --disable-keychain --product decisions && swift build --disable-keychain --product decisions-reference && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$MAC_MODEL_DIR/macos-decision.release.json\" --profile macos-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\"",
+      "threshold_pct": 0,
+      "outcome": "pass"
+    },
+    {
+      "metric": "reference_delta",
+      "statistic": "max",
+      "unit": "prob",
+      "value": 0.0001867,
+      "workload": "decisions-check:macos-decision",
+      "command": "swift build --disable-keychain --product decisions && swift build --disable-keychain --product decisions-reference && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$MAC_MODEL_DIR/macos-decision.release.json\" --profile macos-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\"",
+      "threshold_pct": 0,
+      "outcome": "pass"
+    },
+    {
+      "metric": "readout_all_finite",
+      "statistic": "exact",
+      "unit": "boolean",
+      "value": true,
+      "workload": "decisions-check:ios-decision",
+      "command": "swift build --disable-keychain --product decisions && swift build --disable-keychain --product decisions-reference && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$IOS_MODEL_DIR/ios-decision.release.json\" --profile ios-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\" --derivation-record \"$MANIFESTS_DIR/pico-t-derivation-record.json\" --parent-model \"$MAC_MODEL_DIR/basal-omni-pico-Q8_0.gguf\"",
+      "threshold_pct": 0,
+      "outcome": "pass"
+    },
+    {
+      "metric": "state_reuse_delta",
+      "statistic": "max",
+      "unit": "prob",
+      "value": 0.0010084,
+      "workload": "decisions-check:ios-decision",
+      "command": "swift build --disable-keychain --product decisions && swift build --disable-keychain --product decisions-reference && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$IOS_MODEL_DIR/ios-decision.release.json\" --profile ios-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\" --derivation-record \"$MANIFESTS_DIR/pico-t-derivation-record.json\" --parent-model \"$MAC_MODEL_DIR/basal-omni-pico-Q8_0.gguf\"",
+      "threshold_pct": 0,
+      "outcome": "pass"
+    },
+    {
+      "metric": "trim_divergence",
+      "statistic": "max",
+      "unit": "prob",
+      "value": 0.0,
+      "workload": "decisions-check:ios-decision",
+      "command": "swift build --disable-keychain --product decisions && swift build --disable-keychain --product decisions-reference && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$IOS_MODEL_DIR/ios-decision.release.json\" --profile ios-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\" --derivation-record \"$MANIFESTS_DIR/pico-t-derivation-record.json\" --parent-model \"$MAC_MODEL_DIR/basal-omni-pico-Q8_0.gguf\"",
+      "threshold_pct": 0,
+      "outcome": "pass"
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "engine_peak_mib",
+      "statistic": "peak",
+      "unit": "MiB",
+      "value": 242.56,
+      "outcome": "pass",
+      "min_value": 242.56,
+      "max_value": 245.95,
+      "threshold_pct": 1.4
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "engine_load_increment_bytes",
+      "statistic": "max",
+      "unit": "bytes",
+      "value": 249676760,
+      "outcome": "pass",
+      "min_value": 249627656.0,
+      "max_value": 253330440.0,
+      "threshold_pct": 1.46
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "cap_headroom_mib",
+      "statistic": "min",
+      "unit": "MiB",
+      "value": 484.05,
+      "threshold_pct": "none",
+      "threshold_reason": "derived headroom from peak footprint",
+      "outcome": "pass"
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "artifact_bytes",
+      "statistic": "exact",
+      "unit": "bytes",
+      "value": 811843104,
+      "threshold_pct": 0,
+      "outcome": "pass"
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "model_load_ms",
+      "statistic": "median",
+      "unit": "ms",
+      "value": 335.03,
+      "outcome": "pass",
+      "min_value": 295.35,
+      "max_value": 379.7,
+      "threshold_pct": 13.33
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:typical_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 417.23,
+      "outcome": "pass",
+      "min_value": 399.61,
+      "max_value": 420.16,
+      "threshold_pct": 4.22
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:typical_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 524.84,
+      "outcome": "pass",
+      "min_value": 521.49,
+      "max_value": 526.39,
+      "threshold_pct": 0.64
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:typical_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 523.8,
+      "outcome": "pass",
+      "min_value": 520.39,
+      "max_value": 524.55,
+      "threshold_pct": 0.65
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:typical_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 523.8,
+      "outcome": "pass",
+      "min_value": 520.39,
+      "max_value": 524.55,
+      "threshold_pct": 0.65
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:typical_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 616.02,
+      "outcome": "pass",
+      "min_value": 603.41,
+      "max_value": 624.55,
+      "threshold_pct": 2.05
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:typical_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 658.1,
+      "outcome": "pass",
+      "min_value": 657.13,
+      "max_value": 671.91,
+      "threshold_pct": 2.1
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:typical_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 420.94,
+      "outcome": "pass",
+      "min_value": 413.94,
+      "max_value": 429.32,
+      "threshold_pct": 1.99
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:typical_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 80.32,
+      "outcome": "pass",
+      "min_value": 79.53,
+      "max_value": 81.31,
+      "threshold_pct": 1.23
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 1108.65,
+      "outcome": "pass",
+      "min_value": 1093.05,
+      "max_value": 1109.99,
+      "threshold_pct": 1.41
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 1148.18,
+      "outcome": "pass",
+      "min_value": 1128.24,
+      "max_value": 1177.08,
+      "threshold_pct": 2.52
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 428.98,
+      "outcome": "pass",
+      "min_value": 414.53,
+      "max_value": 431.04,
+      "threshold_pct": 3.37
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 100.02,
+      "outcome": "pass",
+      "min_value": 96.32,
+      "max_value": 101.81,
+      "threshold_pct": 3.7
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 515.02,
+      "outcome": "pass",
+      "min_value": 493.67,
+      "max_value": 522.26,
+      "threshold_pct": 4.15
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 594.93,
+      "outcome": "pass",
+      "min_value": 576.18,
+      "max_value": 599.62,
+      "threshold_pct": 3.15
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 593.75,
+      "outcome": "pass",
+      "min_value": 575.0,
+      "max_value": 597.94,
+      "threshold_pct": 3.16
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 593.75,
+      "outcome": "pass",
+      "min_value": 575.0,
+      "max_value": 597.94,
+      "threshold_pct": 3.16
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 1041.57,
+      "outcome": "pass",
+      "min_value": 979.75,
+      "max_value": 1067.89,
+      "threshold_pct": 5.94
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 1116.45,
+      "outcome": "pass",
+      "min_value": 1103.41,
+      "max_value": 1147.36,
+      "threshold_pct": 2.77
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 389.51,
+      "outcome": "pass",
+      "min_value": 385.84,
+      "max_value": 406.62,
+      "threshold_pct": 4.39
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 243.37,
+      "outcome": "pass",
+      "min_value": 237.93,
+      "max_value": 247.99,
+      "threshold_pct": 2.24
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q9",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 2458.32,
+      "outcome": "pass",
+      "min_value": 2433.44,
+      "max_value": 2468.87,
+      "threshold_pct": 1.01
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q9",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 2521.56,
+      "outcome": "pass",
+      "min_value": 2473.97,
+      "max_value": 2606.71,
+      "threshold_pct": 3.38
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q9",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 397.97,
+      "outcome": "pass",
+      "min_value": 397.88,
+      "max_value": 409.74,
+      "threshold_pct": 2.96
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q9",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 237.8,
+      "outcome": "pass",
+      "min_value": 234.52,
+      "max_value": 252.2,
+      "threshold_pct": 6.06
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "model_load_warm_ms",
+      "statistic": "max",
+      "unit": "ms",
+      "value": 381.39,
+      "outcome": "pass",
+      "min_value": 336.42,
+      "max_value": 381.39,
+      "threshold_pct": "none",
+      "threshold_reason": "fewer than 3 runs available for noise band"
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "wired_memory_delta_mib",
+      "statistic": "exact",
+      "unit": "MiB",
+      "value": -77.23,
+      "threshold_pct": "none",
+      "threshold_reason": "single 200s idle lifecycle hold per qualification run",
+      "outcome": "pass"
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "reference_delta",
+      "statistic": "max",
+      "unit": "prob",
+      "value": 0.001342,
+      "threshold_pct": 0,
+      "outcome": "pass"
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "readout_all_finite",
+      "statistic": "exact",
+      "unit": "boolean",
+      "value": true,
+      "threshold_pct": 0,
+      "outcome": "pass"
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_reuse_delta",
+      "statistic": "max",
+      "unit": "prob",
+      "value": 0.0,
+      "threshold_pct": 0,
+      "outcome": "pass"
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "terminations",
+      "statistic": "exact",
+      "unit": "count",
+      "value": 0,
+      "threshold_pct": 0,
+      "outcome": "pass"
+    }
+  ],
+  "build": "macos-metal",
+  "observed_envelope": {
+    "n_ctx": 2048,
+    "n_batch": 512,
+    "n_ubatch": 128,
+    "n_threads": 4,
+    "n_seq_max": 2,
+    "n_outputs_max": 2,
+    "state_reuse": "sequence_copy"
+  },
+  "observed_binary_sha256": {
+    "macos-arm64": "882fe2687f5ad4d146ccb81687f11232a88b7a5ed2ff5020a94a511b1680b6c6"
+  },
+  "hardware_model": "Mac16,12"
+}

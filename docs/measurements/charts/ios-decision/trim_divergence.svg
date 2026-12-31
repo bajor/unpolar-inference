@@ -25,18 +25,29 @@
   <g id="x-axis">
     <line x1="88.00" y1="336.00" x2="844.00" y2="336.00" stroke="#64748b" stroke-width="1.2" />
     <g class="commit-tick" data-commit="8f86d5a">
-      <line x1="466.00" y1="336.00" x2="466.00" y2="341.00" stroke="#64748b" stroke-width="1" />
-      <text x="466.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">8f86d5a</text>
+      <line x1="88.00" y1="336.00" x2="88.00" y2="341.00" stroke="#64748b" stroke-width="1" />
+      <text x="88.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">8f86d5a</text>
+    </g>
+    <g class="commit-tick" data-commit="2c4988a">
+      <line x1="844.00" y1="336.00" x2="844.00" y2="341.00" stroke="#64748b" stroke-width="1" />
+      <text x="844.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">2c4988a</text>
     </g>
   </g>
   <g class="series" data-series="floor-mac" stroke="#1d4ed8">
     <g class="point" data-commit="8f86d5a" data-median="0" data-min="0" data-max="0" data-runs="1" data-outcome="pass" data-above-noise-band="false">
-      <circle class="median-point" cx="466.00" cy="336.00" r="4" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.2" />
+      <circle class="median-point" cx="88.00" cy="336.00" r="4" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.2" />
+    </g>
+  </g>
+  <g class="series" data-series="floor-mac (macos-metal)" stroke="#047857">
+    <g class="point" data-commit="2c4988a" data-median="0" data-min="0" data-max="0" data-runs="1" data-outcome="pass" data-above-noise-band="false">
+      <circle class="median-point" cx="844.00" cy="336.00" r="4" fill="#047857" stroke="#ffffff" stroke-width="1.2" />
     </g>
   </g>
   <g id="legend">
     <circle cx="93.00" cy="402.00" r="4" fill="#1d4ed8" />
     <text x="102.00" y="406.00" font-size="10.5" fill="#1e293b">floor-mac</text>
-    <text x="173.60" y="406.00" font-size="10.5" fill="#64748b">X = failed run | bars = min/max</text>
+    <circle cx="178.60" cy="402.00" r="4" fill="#047857" />
+    <text x="187.60" y="406.00" font-size="10.5" fill="#1e293b">floor-mac (macos-metal)</text>
+    <text x="348.80" y="406.00" font-size="10.5" fill="#64748b">X = failed run | bars = min/max</text>
   </g>
 </svg>

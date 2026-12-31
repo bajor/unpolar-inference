@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="440" viewBox="0 0 880 440" role="img" aria-label="macos-decision — item_latency_p95_ms (ms)" data-profile="macos-decision" data-metric="item_latency_p95_ms" data-unit="ms">
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; }
+  </style>
+  <rect x="0" y="0" width="880" height="440" fill="#ffffff" />
+  <text x="88" y="32" font-size="17" font-weight="700" fill="#0f172a">macos-decision — item_latency_p95_ms (ms)</text>
+  <text x="88" y="52" font-size="11" fill="#475569">Measured commits in history order (HIST-02; do not hand-edit)</text>
+  <rect x="88.00" y="76.00" width="756.00" height="260.00" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1" />
+  <g id="y-axis" data-unit="ms">
+    <line x1="88.00" y1="336.00" x2="844.00" y2="336.00" stroke="#e2e8f0" stroke-width="1" />
+    <text x="80.00" y="340.00" text-anchor="end" font-size="11" fill="#475569">0.00</text>
+    <line x1="88.00" y1="284.00" x2="844.00" y2="284.00" stroke="#e2e8f0" stroke-width="1" />
+    <text x="80.00" y="288.00" text-anchor="end" font-size="11" fill="#475569">2779.12</text>
+    <line x1="88.00" y1="232.00" x2="844.00" y2="232.00" stroke="#e2e8f0" stroke-width="1" />
+    <text x="80.00" y="236.00" text-anchor="end" font-size="11" fill="#475569">5558.25</text>
+    <line x1="88.00" y1="180.00" x2="844.00" y2="180.00" stroke="#e2e8f0" stroke-width="1" />
+    <text x="80.00" y="184.00" text-anchor="end" font-size="11" fill="#475569">8337.37</text>
+    <line x1="88.00" y1="128.00" x2="844.00" y2="128.00" stroke="#e2e8f0" stroke-width="1" />
+    <text x="80.00" y="132.00" text-anchor="end" font-size="11" fill="#475569">11116.49</text>
+    <line x1="88.00" y1="76.00" x2="844.00" y2="76.00" stroke="#e2e8f0" stroke-width="1" />
+    <text x="80.00" y="80.00" text-anchor="end" font-size="11" fill="#475569">13895.62</text>
+    <text x="18" y="206.00" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" transform="rotate(-90 18 206.00)">ms</text>
+  </g>
+  <g id="x-axis">
+    <line x1="88.00" y1="336.00" x2="844.00" y2="336.00" stroke="#64748b" stroke-width="1.2" />
+    <g class="commit-tick" data-commit="2c4988a">
+      <line x1="466.00" y1="336.00" x2="466.00" y2="341.00" stroke="#64748b" stroke-width="1" />
+      <text x="466.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">2c4988a</text>
+    </g>
+  </g>
+  <g class="series" data-series="floor-mac (macos-cpu-ref) [bench:macos-cpu-ref-qualification:typical_window_pl_q1]" stroke="#1d4ed8">
+    <g class="point" data-commit="2c4988a" data-median="2383.23" data-min="1987.76" data-max="3227.25" data-runs="1" data-outcome="pass" data-above-noise-band="false">
+      <line class="minmax-bar" x1="466.00" y1="275.62" x2="466.00" y2="298.81" stroke="#1d4ed8" stroke-width="1.4" />
+      <line x1="462.00" y1="275.62" x2="470.00" y2="275.62" stroke="#1d4ed8" stroke-width="1.4" />
+      <line x1="462.00" y1="298.81" x2="470.00" y2="298.81" stroke="#1d4ed8" stroke-width="1.4" />
+      <circle class="median-point" cx="466.00" cy="291.41" r="4" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.2" />
+    </g>
+  </g>
+  <g class="series" data-series="floor-mac (macos-cpu-ref) [bench:macos-cpu-ref-qualification:typical_window_pl_q3]" stroke="#047857">
+    <g class="point" data-commit="2c4988a" data-median="3480.14" data-min="3202.21" data-max="4612.28" data-runs="1" data-outcome="pass" data-above-noise-band="false">
+      <line class="minmax-bar" x1="466.00" y1="249.70" x2="466.00" y2="276.08" stroke="#047857" stroke-width="1.4" />
+      <line x1="462.00" y1="249.70" x2="470.00" y2="249.70" stroke="#047857" stroke-width="1.4" />
+      <line x1="462.00" y1="276.08" x2="470.00" y2="276.08" stroke="#047857" stroke-width="1.4" />
+      <circle class="median-point" cx="466.00" cy="270.88" r="4" fill="#047857" stroke="#ffffff" stroke-width="1.2" />
+    </g>
+  </g>
+  <g class="series" data-series="floor-mac (macos-cpu-ref) [bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q1]" stroke="#7c3aed">
+    <g class="point" data-commit="2c4988a" data-median="3136.98" data-min="2075.48" data-max="3680.69" data-runs="1" data-outcome="pass" data-above-noise-band="false">
+      <line class="minmax-bar" x1="466.00" y1="267.13" x2="466.00" y2="297.17" stroke="#7c3aed" stroke-width="1.4" />
+      <line x1="462.00" y1="267.13" x2="470.00" y2="267.13" stroke="#7c3aed" stroke-width="1.4" />
+      <line x1="462.00" y1="297.17" x2="470.00" y2="297.17" stroke="#7c3aed" stroke-width="1.4" />
+      <circle class="median-point" cx="466.00" cy="277.30" r="4" fill="#7c3aed" stroke="#ffffff" stroke-width="1.2" />
+    </g>
+  </g>
+  <g class="series" data-series="floor-mac (macos-cpu-ref) [bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q3]" stroke="#b45309">
+    <g class="point" data-commit="2c4988a" data-median="3891.10" data-min="3440.45" data-max="5023.11" data-runs="1" data-outcome="pass" data-above-noise-band="false">
+      <line class="minmax-bar" x1="466.00" y1="242.01" x2="466.00" y2="271.63" stroke="#b45309" stroke-width="1.4" />
+      <line x1="462.00" y1="242.01" x2="470.00" y2="242.01" stroke="#b45309" stroke-width="1.4" />
+      <line x1="462.00" y1="271.63" x2="470.00" y2="271.63" stroke="#b45309" stroke-width="1.4" />
+      <circle class="median-point" cx="466.00" cy="263.19" r="4" fill="#b45309" stroke="#ffffff" stroke-width="1.2" />
+    </g>
+  </g>
+  <g class="series" data-series="floor-mac (macos-cpu-ref) [bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q9]" stroke="#0e7490">
+    <g class="point" data-commit="2c4988a" data-median="8064.92" data-min="7614.99" data-max="12406.80" data-runs="1" data-outcome="pass" data-above-noise-band="false">
+      <line class="minmax-bar" x1="466.00" y1="103.86" x2="466.00" y2="193.52" stroke="#0e7490" stroke-width="1.4" />
+      <line x1="462.00" y1="103.86" x2="470.00" y2="103.86" stroke="#0e7490" stroke-width="1.4" />
+      <line x1="462.00" y1="193.52" x2="470.00" y2="193.52" stroke="#0e7490" stroke-width="1.4" />
+      <circle class="median-point" cx="466.00" cy="185.10" r="4" fill="#0e7490" stroke="#ffffff" stroke-width="1.2" />
+    </g>
+  </g>
+  <g class="series" data-series="floor-mac (macos-cpu-ref) [bench:macos-cpu-ref-qualification]" stroke="#be185d">
+    <g class="point" data-commit="2c4988a" data-median="6250.76" data-min="5114.66" data-max="7033.76" data-runs="1" data-outcome="pass" data-above-noise-band="false">
+      <line class="minmax-bar" x1="466.00" y1="204.39" x2="466.00" y2="240.30" stroke="#be185d" stroke-width="1.4" />
+      <line x1="462.00" y1="204.39" x2="470.00" y2="204.39" stroke="#be185d" stroke-width="1.4" />
+      <line x1="462.00" y1="240.30" x2="470.00" y2="240.30" stroke="#be185d" stroke-width="1.4" />
+      <circle class="median-point" cx="466.00" cy="219.04" r="4" fill="#be185d" stroke="#ffffff" stroke-width="1.2" />
+    </g>
+  </g>
+  <g class="series" data-series="floor-mac (macos-metal) [bench:macos-metal-qualification:typical_window_pl_q1]" stroke="#1d4ed8">
+    <g class="point" data-commit="2c4988a" data-median="524.84" data-min="521.49" data-max="526.39" data-runs="1" data-outcome="pass" data-above-noise-band="false">
+      <line class="minmax-bar" x1="466.00" y1="326.15" x2="466.00" y2="326.24" stroke="#1d4ed8" stroke-width="1.4" />
+      <line x1="462.00" y1="326.15" x2="470.00" y2="326.15" stroke="#1d4ed8" stroke-width="1.4" />
+      <line x1="462.00" y1="326.24" x2="470.00" y2="326.24" stroke="#1d4ed8" stroke-width="1.4" />
+      <circle class="median-point" cx="466.00" cy="326.18" r="4" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.2" />
+    </g>
+  </g>
+  <g class="series" data-series="floor-mac (macos-metal) [bench:macos-metal-qualification:typical_window_pl_q3]" stroke="#047857">
+    <g class="point" data-commit="2c4988a" data-median="658.10" data-min="657.13" data-max="671.91" data-runs="1" data-outcome="pass" data-above-noise-band="false">
+      <line class="minmax-bar" x1="466.00" y1="323.43" x2="466.00" y2="323.70" stroke="#047857" stroke-width="1.4" />
+      <line x1="462.00" y1="323.43" x2="470.00" y2="323.43" stroke="#047857" stroke-width="1.4" />
+      <line x1="462.00" y1="323.70" x2="470.00" y2="323.70" stroke="#047857" stroke-width="1.4" />
+      <circle class="median-point" cx="466.00" cy="323.69" r="4" fill="#047857" stroke="#ffffff" stroke-width="1.2" />
+    </g>
+  </g>
+  <g class="series" data-series="floor-mac (macos-metal) [bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q1]" stroke="#7c3aed">
+    <g class="point" data-commit="2c4988a" data-median="594.93" data-min="576.18" data-max="599.62" data-runs="1" data-outcome="pass" data-above-noise-band="false">
+      <line class="minmax-bar" x1="466.00" y1="324.78" x2="466.00" y2="325.22" stroke="#7c3aed" stroke-width="1.4" />
+      <line x1="462.00" y1="324.78" x2="470.00" y2="324.78" stroke="#7c3aed" stroke-width="1.4" />
+      <line x1="462.00" y1="325.22" x2="470.00" y2="325.22" stroke="#7c3aed" stroke-width="1.4" />
+      <circle class="median-point" cx="466.00" cy="324.87" r="4" fill="#7c3aed" stroke="#ffffff" stroke-width="1.2" />
+    </g>
+  </g>
+  <g class="series" data-series="floor-mac (macos-metal) [bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q3]" stroke="#b45309">
+    <g class="point" data-commit="2c4988a" data-median="1116.45" data-min="1103.41" data-max="1147.36" data-runs="1" data-outcome="pass" data-above-noise-band="false">
+      <line class="minmax-bar" x1="466.00" y1="314.53" x2="466.00" y2="315.35" stroke="#b45309" stroke-width="1.4" />
+      <line x1="462.00" y1="314.53" x2="470.00" y2="314.53" stroke="#b45309" stroke-width="1.4" />
+      <line x1="462.00" y1="315.35" x2="470.00" y2="315.35" stroke="#b45309" stroke-width="1.4" />
+      <circle class="median-point" cx="466.00" cy="315.11" r="4" fill="#b45309" stroke="#ffffff" stroke-width="1.2" />
+    </g>
+  </g>
+  <g class="series" data-series="floor-mac (macos-metal) [bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q9]" stroke="#0e7490">
+    <g class="point" data-commit="2c4988a" data-median="2521.56" data-min="2473.97" data-max="2606.71" data-runs="1" data-outcome="pass" data-above-noise-band="false">
+      <line class="minmax-bar" x1="466.00" y1="287.23" x2="466.00" y2="289.71" stroke="#0e7490" stroke-width="1.4" />
+      <line x1="462.00" y1="287.23" x2="470.00" y2="287.23" stroke="#0e7490" stroke-width="1.4" />
+      <line x1="462.00" y1="289.71" x2="470.00" y2="289.71" stroke="#0e7490" stroke-width="1.4" />
+      <circle class="median-point" cx="466.00" cy="288.82" r="4" fill="#0e7490" stroke="#ffffff" stroke-width="1.2" />
+    </g>
+  </g>
+  <g class="series" data-series="floor-mac (macos-metal) [bench:macos-metal-qualification]" stroke="#be185d">
+    <g class="point" data-commit="2c4988a" data-median="1148.18" data-min="1128.24" data-max="1177.08" data-runs="1" data-outcome="pass" data-above-noise-band="false">
+      <line class="minmax-bar" x1="466.00" y1="313.98" x2="466.00" y2="314.89" stroke="#be185d" stroke-width="1.4" />
+      <line x1="462.00" y1="313.98" x2="470.00" y2="313.98" stroke="#be185d" stroke-width="1.4" />
+      <line x1="462.00" y1="314.89" x2="470.00" y2="314.89" stroke="#be185d" stroke-width="1.4" />
+      <circle class="median-point" cx="466.00" cy="314.52" r="4" fill="#be185d" stroke="#ffffff" stroke-width="1.2" />
+    </g>
+  </g>
+  <g id="legend">
+    <circle cx="93.00" cy="402.00" r="4" fill="#1d4ed8" />
+    <text x="102.00" y="406.00" font-size="10.5" fill="#1e293b">floor-mac (macos-cpu-ref) [bench:macos-cpu-ref-qualification:typical_window_pl_q1]</text>
+    <circle cx="93.00" cy="417.00" r="4" fill="#047857" />
+    <text x="102.00" y="421.00" font-size="10.5" fill="#1e293b">floor-mac (macos-cpu-ref) [bench:macos-cpu-ref-qualification:typical_window_pl_q3]</text>
+    <circle cx="93.00" cy="432.00" r="4" fill="#7c3aed" />
+    <text x="102.00" y="436.00" font-size="10.5" fill="#1e293b">floor-mac (macos-cpu-ref) [bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q1]</text>
+    <circle cx="93.00" cy="447.00" r="4" fill="#b45309" />
+    <text x="102.00" y="451.00" font-size="10.5" fill="#1e293b">floor-mac (macos-cpu-ref) [bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q3]</text>
+    <circle cx="93.00" cy="462.00" r="4" fill="#0e7490" />
+    <text x="102.00" y="466.00" font-size="10.5" fill="#1e293b">floor-mac (macos-cpu-ref) [bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q9]</text>
+    <circle cx="93.00" cy="477.00" r="4" fill="#be185d" />
+    <text x="102.00" y="481.00" font-size="10.5" fill="#1e293b">floor-mac (macos-cpu-ref) [bench:macos-cpu-ref-qualification]</text>
+    <circle cx="93.00" cy="492.00" r="4" fill="#1d4ed8" />
+    <text x="102.00" y="496.00" font-size="10.5" fill="#1e293b">floor-mac (macos-metal) [bench:macos-metal-qualification:typical_window_pl_q1]</text>
+    <circle cx="93.00" cy="507.00" r="4" fill="#047857" />
+    <text x="102.00" y="511.00" font-size="10.5" fill="#1e293b">floor-mac (macos-metal) [bench:macos-metal-qualification:typical_window_pl_q3]</text>
+    <circle cx="93.00" cy="522.00" r="4" fill="#7c3aed" />
+    <text x="102.00" y="526.00" font-size="10.5" fill="#1e293b">floor-mac (macos-metal) [bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q1]</text>
+    <circle cx="93.00" cy="537.00" r="4" fill="#b45309" />
+    <text x="102.00" y="541.00" font-size="10.5" fill="#1e293b">floor-mac (macos-metal) [bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q3]</text>
+    <circle cx="93.00" cy="552.00" r="4" fill="#0e7490" />
+    <text x="102.00" y="556.00" font-size="10.5" fill="#1e293b">floor-mac (macos-metal) [bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q9]</text>
+    <circle cx="93.00" cy="567.00" r="4" fill="#be185d" />
+    <text x="102.00" y="571.00" font-size="10.5" fill="#1e293b">floor-mac (macos-metal) [bench:macos-metal-qualification]</text>
+    <text x="480.80" y="571.00" font-size="10.5" fill="#64748b">X = failed run | bars = min/max</text>
+  </g>
+</svg>
