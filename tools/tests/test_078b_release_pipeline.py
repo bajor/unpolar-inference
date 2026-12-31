@@ -214,6 +214,11 @@ def seed_floor_evidence(
                             "command": cmd, "threshold_pct": 0, "outcome": "pass",
                         },
                         {
+                            "metric": "full_package_build_pass", "statistic": "exact", "unit": "boolean",
+                            "value": True, "profile": prof, "workload": wl,
+                            "command": cmd, "threshold_pct": 0, "outcome": "pass",
+                        },
+                        {
                             "metric": "readout_all_finite", "statistic": "exact", "unit": "boolean",
                             "value": True, "profile": prof, "workload": wl,
                             "command": cmd, "threshold_pct": 0, "outcome": "pass",
@@ -468,6 +473,12 @@ class ReleasePipelineTests(unittest.TestCase):
             self.assertTrue(any(f"v{next_ver}.0.0" in e for e in jump_errs), jump_errs)
             _git(repo, "tag", "-d", "v99.1.0")
 
+            # Noncanonical leading-zero MINOR tag (v7.01.0) is rejected.
+            _git(repo, "tag", "-a", f"v{cur_ver}.01.0", "-m", "Leading zero minor", "HEAD")
+            noncanon_errs = check_rel02(repo, require_main=True)
+            self.assertTrue(any("noncanonical" in e for e in noncanon_errs), noncanon_errs)
+            _git(repo, "tag", "-d", f"v{cur_ver}.01.0")
+
             # Top-level outcome="fail" floor record fails post-078b tag PERF-11 audit.
             seed_floor_evidence(repo)
             hist_files = sorted((repo / "docs/measurements/history").glob("*floor-mobile*.json"))
@@ -594,6 +605,56 @@ class ReleasePipelineTests(unittest.TestCase):
                 gh_calls,
             )
 
+            # Published (non-draft) release with mismatched asset refuses to clobber.
+            gh_calls.clear()
+
+            def fake_gh_published_mismatch(args: list[str]) -> subprocess.CompletedProcess[str]:
+                gh_calls.append(args)
+                if args[:3] == ["gh", "release", "view"]:
+                    return subprocess.CompletedProcess(
+                        args,
+                        0,
+                        '{"isDraft": false, "assets": [{"name": "release.json", "digest": "sha256:deadbeef"}]}',
+                        "",
+                    )
+                return subprocess.CompletedProcess(args, 0, "ok", "")
+
+            mm_code, mm_out = run_release_publish(
+                repo,
+                head="HEAD",
+                publish_github_release=True,
+                out_path=rel_out,
+                gh_runner=fake_gh_published_mismatch,
+            )
+            self.assertNotEqual(mm_code, 0)
+            self.assertIn("refusing to clobber published release", mm_out)
+            self.assertFalse(any("--clobber" in c for c in gh_calls), gh_calls)
+
+            # Published release with omitted API digest verifies downloaded bytes cleanly.
+            gh_calls.clear()
+
+            def fake_gh_published_download_ok(args: list[str]) -> subprocess.CompletedProcess[str]:
+                gh_calls.append(args)
+                if args[:3] == ["gh", "release", "view"]:
+                    return subprocess.CompletedProcess(
+                        args, 0, '{"isDraft": false, "assets": [{"name": "release.json"}]}', ""
+                    )
+                if args[:3] == ["gh", "release", "download"]:
+                    out_idx = args.index("--output") + 1
+                    shutil.copy2(rel_out, args[out_idx])
+                    return subprocess.CompletedProcess(args, 0, "", "")
+                return subprocess.CompletedProcess(args, 0, "ok", "")
+
+            dl_code, dl_out = run_release_publish(
+                repo,
+                head="HEAD",
+                publish_github_release=True,
+                out_path=rel_out,
+                gh_runner=fake_gh_published_download_ok,
+            )
+            self.assertEqual(dl_code, 0, dl_out)
+            self.assertTrue(any(c[:3] == ["gh", "release", "download"] for c in gh_calls), gh_calls)
+
             # Out-of-order release behind a newer tagged commit is refused.
             orig_src = (repo / mod_rel).read_text(encoding="utf-8")
             unreleased_sha = commit_file(repo, mod_rel, orig_src + "// pending\n", msg="Pending src")
@@ -637,11 +698,67 @@ class ReleasePipelineTests(unittest.TestCase):
                 {tag, f"v{cur_ver}.1.0"},
             )
 
-            # Out-of-order attempt on older commit behind v{cur_ver}.1.0 is refused.
+            # Out-of-order attempt on older commit behind v{cur_ver}.1.0 is refused;
+            # resuming an existing older tag (v{cur_ver}.0.0) succeeds cleanly.
             ooo_code, ooo_out = run_release_publish(repo, head=unreleased_sha)
             self.assertNotEqual(ooo_code, 0)
             self.assertIn("does not descend from latest release tag", ooo_out)
+
+            older_tag_sha = _git(repo, "rev-parse", f"{tag}^{{commit}}")
+            resume_old_code, resume_old_out = run_release_publish(
+                repo,
+                head=older_tag_sha,
+                publish_github_release=True,
+                out_path=rel_out,
+                gh_runner=fake_gh_missing_release,
+            )
+            self.assertEqual(resume_old_code, 0, resume_old_out)
         finally:
+            shutil.rmtree(repo, ignore_errors=True)
+
+    def test_reconcile_main_preserves_overlapping_green_commits_in_order(self) -> None:
+        """@task-078b P1: reconcile_main publishes every eligible green main commit in ancestry order."""
+        origin = Path(tempfile.mkdtemp(prefix="unpolar-078b-rec-origin-"))
+        repo = init_release_fixture_repo()
+        try:
+            _git(origin, "init", "--bare", "-b", "main")
+            _git(repo, "remote", "add", "origin", str(origin))
+            cur_ver = int((repo / "contract/VERSION").read_text(encoding="utf-8").strip())
+            mod_rel = "Sources/DecisionContract/DecisionContractModule.swift"
+
+            # Publish baseline v{cur_ver}.0.0.
+            seed_floor_evidence(repo)
+            _git(repo, "push", "-u", "origin", "main")
+            c0_code, c0_out = run_release_publish(repo, head="HEAD", push=True)
+            self.assertEqual(c0_code, 0, c0_out)
+
+            # Two overlapping green commits C1 and C2 land on main before release runs.
+            commit_file(repo, mod_rel, (repo / mod_rel).read_text(encoding="utf-8") + "\n", msg="C1")
+            c1_sha = seed_floor_evidence(repo)
+            commit_file(repo, mod_rel, (repo / mod_rel).read_text(encoding="utf-8") + "\n", msg="C2")
+            c2_sha = seed_floor_evidence(repo)
+            _git(repo, "push", "origin", "main")
+
+            # Running release_publish on C2 with reconcile_main=True tags C1 FIRST then C2 SECOND!
+            rec_code, rec_out = run_release_publish(
+                repo, head=c2_sha, push=True, reconcile_main=True
+            )
+            self.assertEqual(rec_code, 0, rec_out)
+            self.assertEqual(_git(origin, "rev-parse", f"v{cur_ver}.1.0^{{commit}}"), c1_sha)
+            self.assertEqual(_git(origin, "rev-parse", f"v{cur_ver}.2.0^{{commit}}"), c2_sha)
+
+            # GitHub-only publication refuses when origin tag mismatches local target commit.
+            _git(repo, "tag", "-f", "-a", f"v{cur_ver}.2.0", "-m", "Local mismatch", c1_sha)
+            bad_gh_code, bad_gh_out = run_release_publish(
+                repo,
+                head=c1_sha,
+                publish_github_release=True,
+                out_path=repo / "build/release/release.json",
+            )
+            self.assertNotEqual(bad_gh_code, 0)
+            self.assertIn("moved", bad_gh_out)
+        finally:
+            shutil.rmtree(origin, ignore_errors=True)
             shutil.rmtree(repo, ignore_errors=True)
 
     def test_remote_ledger_persistence_and_consistent_tag_snapshot(self) -> None:

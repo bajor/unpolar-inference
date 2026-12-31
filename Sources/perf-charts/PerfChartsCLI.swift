@@ -93,7 +93,12 @@ struct PerfChartsCLI {
         check: Bool
     ) -> Int32 {
         do {
-            let rendered = try renderAllFiles(repoRoot: repoRoot, historyDir: historyDir)
+            let rendered = try renderAllFiles(
+                repoRoot: repoRoot,
+                historyDir: historyDir,
+                chartsDir: chartsDir,
+                checkMode: check
+            )
             if check {
                 let drift = verifyCharts(rendered: rendered, chartsDir: chartsDir)
                 if !drift.isEmpty {
@@ -124,10 +129,18 @@ struct PerfChartsCLI {
 
     private static func renderAllFiles(
         repoRoot: URL,
-        historyDir: URL
+        historyDir: URL,
+        chartsDir: URL,
+        checkMode: Bool
     ) throws -> [String: Data] {
         let entries = try HistoryLoader.loadEntries(from: historyDir)
-        let tags = HistoryLoader.loadReleaseTags(repoRoot: repoRoot, entries: entries)
+        let snapshot = try HistoryLoader.loadReleaseTagSnapshot(
+            repoRoot: repoRoot,
+            chartsDir: chartsDir,
+            entries: entries,
+            checkMode: checkMode
+        )
+        let tags = snapshot.tagsByCommit
         let specs = ChartSpecBuilder.buildChartSpecs(
             entries: entries,
             repoRoot: repoRoot,
@@ -144,6 +157,7 @@ struct PerfChartsCLI {
             releaseTagsByCommit: tags
         )
         files["README.md"] = Data(readme.utf8)
+        files[HistoryLoader.chartTagSnapshotFileName] = snapshot.snapshotJSON
         return files
     }
 

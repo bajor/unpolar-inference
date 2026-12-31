@@ -157,6 +157,7 @@ def _build_parser() -> argparse.ArgumentParser:
     rel_pub_cmd.add_argument("--allow-non-main", action="store_true")
     rel_pub_cmd.add_argument("--push", action="store_true")
     rel_pub_cmd.add_argument("--publish-github-release", action="store_true")
+    rel_pub_cmd.add_argument("--reconcile-main", action="store_true")
     rel_pub_cmd.add_argument("--dry-run", action="store_true")
     rel_pub_cmd.add_argument("--verify-remote-assets", action="store_true")
     rel_pub_cmd.add_argument("--evidence-ref", default=None)
@@ -454,6 +455,7 @@ def main(argv: list[str] | None = None) -> int:
             require_main=not args.allow_non_main,
             push=args.push,
             publish_github_release=args.publish_github_release,
+            reconcile_main=args.reconcile_main,
             dry_run=args.dry_run,
             verify_remote_assets=args.verify_remote_assets,
             evidence_ref=args.evidence_ref,

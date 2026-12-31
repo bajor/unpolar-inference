@@ -322,6 +322,7 @@ jobs:
           fi
           python3 tools/inference release-publish \
             --head HEAD \
+            --reconcile-main \
             --push \
             --publish-github-release \
             --verify-remote-assets \

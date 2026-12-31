@@ -263,19 +263,15 @@ def run_decisions_check_with_provenance(
     if walk_err is not None or commit_sha is None:
         raise ValueError(walk_err or "HIST-01: failed to resolve effective measured commit")
     tree_before = compute_code_tree_hash(root, ref=commit_sha)
-    for product in ("decisions", "decisions-reference"):
-        build_proc = subprocess.run(
-            ["swift", "build", "--disable-keychain", "--product", product],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            check=False,
+    build_proc = subprocess.run(
+        ["swift", "build", "--disable-keychain", "-Xswiftc", "-warnings-as-errors"],
+        cwd=root, capture_output=True, text=True, check=False,
+    )
+    if build_proc.returncode != 0:
+        raise ValueError(
+            f"HIST-01: full-package swift build failed (exit {build_proc.returncode}): "
+            f"{build_proc.stderr.strip() or build_proc.stdout.strip()}"
         )
-        if build_proc.returncode != 0:
-            raise ValueError(
-                f"HIST-01: swift build --product {product} failed (exit {build_proc.returncode}): "
-                f"{build_proc.stderr.strip() or build_proc.stdout.strip()}"
-            )
     bin_proc = subprocess.run(
         ["swift", "build", "--disable-keychain", "--show-bin-path"],
         cwd=root,
@@ -336,6 +332,7 @@ def run_decisions_check_with_provenance(
             )
     report_out.parent.mkdir(parents=True, exist_ok=True)
     data["source_commit"] = commit_sha
+    data["full_package_build"] = "pass"
     model_env = "IOS_MODEL_DIR" if profile == "ios-decision" else "MAC_MODEL_DIR"
     manifest_arg = _portable_arg_path(root, manifest, model_env)
     repro_parts = [
@@ -395,6 +392,13 @@ def extract_decisions_check_values(
             "metric": "dec01_golden_pass", "statistic": "exact", "unit": "boolean",
             "value": dec01_ok, "workload": workload, "command": command,
             "threshold_pct": 0, "outcome": "pass" if dec01_ok else "fail",
+        })
+    if "full_package_build" in report_data:
+        build_ok = report_data.get("full_package_build") == "pass"
+        out.append({
+            "metric": "full_package_build_pass", "statistic": "exact", "unit": "boolean",
+            "value": build_ok, "workload": workload, "command": command,
+            "threshold_pct": 0, "outcome": "pass" if build_ok else "fail",
         })
     if "all_finite" in model05:
         all_finite_raw = model05["all_finite"]
