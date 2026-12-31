@@ -7,11 +7,15 @@ SKILLS_SOURCE ?=
 PERF_REPO ?= $(UNPOLAR_PERFORMANCE_REPO)
 REPORT_COMMIT ?= HEAD
 PERF_HEAD ?= HEAD
+_IS_DARWIN := $(filter Darwin,$(shell (uname -s || /usr/bin/uname -s || /bin/uname -s) 2>/dev/null))
+_SHOULD_OFFLOAD := $(if $(and $(_IS_DARWIN),$(strip $(UNPOLAR_LINUX_HOST)),$(if $(filter 1,$(UNPOLAR_LOCAL_ONLY)),,yes),$(if $(filter 1,$(STAGED)),,yes)),1,0)
 
-.PHONY: help install-hooks skills-sync check-skills gen-arch-diagram check-arch-diagram check-perf-reports check-metrics-history check-device-perf perf-charts check-perf-charts check-contract-version check-runtime-build check-tokenizer-parity check-tokenizer-parity-3way check-fast-portable check-fast-staged check-hygiene check-format-swift check-lint-swift check-fast check-swift check test
+export UNPOLAR_OFFLOAD_CMD = $(value CMD)
+
+.PHONY: help install-hooks skills-sync check-skills gen-arch-diagram check-arch-diagram check-perf-reports check-metrics-history check-device-perf perf-charts check-perf-charts check-contract-version check-runtime-build check-tokenizer-parity check-tokenizer-parity-3way check-fast-portable-local check-fast-portable check-fast-staged check-hygiene check-format-swift check-lint-swift check-fast check-swift check test mac-preflight offload-check-host offload-fast offload-rust offload-cmd
 
 help:
-	@echo "Targets: install-hooks, skills-sync REF=<commit>, check-skills, gen-arch-diagram, check-arch-diagram, check-perf-reports, check-metrics-history, check-device-perf, perf-charts, check-perf-charts, check-contract-version, check-tokenizer-parity, check-fast, check-fast-portable, check-swift, check, test"
+	@echo "Targets: install-hooks, skills-sync REF=<commit>, check-skills, gen-arch-diagram, check-arch-diagram, check-perf-reports, check-metrics-history, check-device-perf, perf-charts, check-perf-charts, check-contract-version, check-tokenizer-parity, check-fast, check-fast-portable, check-swift, check, test, offload-check-host, offload-fast, offload-rust, offload-cmd"
 
 install-hooks:
 	@sh tools/install-hooks.sh
@@ -122,7 +126,7 @@ check-tokenizer-parity-3way:
 	fi; \
 	MODEL_DIR="$$model_dir" $(MAKE) check-tokenizer-parity
 
-check-fast-portable:
+check-fast-portable-local:
 	@if [ -n "$(BASE_SHA)" ]; then \
 		$(PYTHON) tools/inference check-fast-portable --base "$(BASE_SHA)"; \
 	else \
@@ -130,6 +134,13 @@ check-fast-portable:
 	fi
 	@$(PYTHON) tools/inference check-perf-charts-portable
 	@PYTHONPATH=tools $(PYTHON) -m unittest discover -s tools/tests -p 'test_*.py'
+
+check-fast-portable:
+ifeq ($(_SHOULD_OFFLOAD),1)
+	@$(PYTHON) tools/rex-offload -- make check-fast-portable-local BASE_SHA="$(BASE_SHA)"
+else
+	@$(MAKE) check-fast-portable-local
+endif
 
 check-hygiene:
 	@if [ "$(STAGED)" = "1" ]; then \
@@ -179,7 +190,7 @@ check-fast: check-fast-portable check-hygiene
 		$(MAKE) check-perf-charts; \
 	fi
 
-check-swift: check-format-swift check-lint-swift
+check-swift: mac-preflight check-format-swift check-lint-swift
 	@env -u BASE_SHA -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u STAGED swift build --disable-keychain -Xswiftc -warnings-as-errors
 	@$(MAKE) check-perf-charts
 	@$(PYTHON) tools/inference check-runtime-build --require-binaries
@@ -189,3 +200,18 @@ check-swift: check-format-swift check-lint-swift
 check: check-fast-portable check-hygiene check-swift
 
 test: check
+
+mac-preflight:
+	@$(PYTHON) tools/rex-offload --mac-preflight
+
+offload-check-host:
+	@$(PYTHON) tools/rex-offload --check
+
+offload-fast:
+	@$(PYTHON) tools/rex-offload -- make check-fast-portable-local check-hygiene
+
+offload-rust:
+	@$(PYTHON) tools/rex-offload --cmd-env UNPOLAR_OFFLOAD_CMD
+
+offload-cmd:
+	@$(PYTHON) tools/rex-offload --cmd-env UNPOLAR_OFFLOAD_CMD
