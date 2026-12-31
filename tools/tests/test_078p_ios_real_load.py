@@ -317,6 +317,99 @@ class Test078pIOSRealLoadRunner(unittest.TestCase):
         self.assertIn("--posts", proc.stdout)
         self.assertIn("--filters", proc.stdout)
 
+    def test_mobile_floor_skips_unavailable_simulators_and_falls_back_on_lock_state(self) -> None:
+        from unittest import mock
+
+        sys.path.insert(0, str(REPO_ROOT / "bench" / "qualification" / "ios"))
+        import mobile_floor
+        import run_ios_qualification
+        from tools.lib.metrics_history_record import _default_device_metadata
+
+        # Simulator / non-admitted models and unavailable tunnels are excluded.
+        payload = {
+            "result": {
+                "devices": [
+                    {
+                        "identifier": "sim-1",
+                        "hardwareProperties": {"productType": "iPhone18,4-Simulator", "udid": "SIM-1"},
+                        "connectionProperties": {"pairingState": "paired", "tunnelState": "connected"},
+                        "deviceProperties": {"osVersionNumber": "27.2.1", "osBuildUpdate": "24B156"},
+                    },
+                    {
+                        "identifier": "iphone-unavail",
+                        "hardwareProperties": {"productType": "iPhone18,4", "udid": "UDID-IPHONE-U"},
+                        "connectionProperties": {"pairingState": "paired", "tunnelState": "unavailable"},
+                        "deviceProperties": {"osVersionNumber": "27.2.1", "osBuildUpdate": "24B156"},
+                    },
+                    {
+                        "identifier": "ipad-ok",
+                        "hardwareProperties": {"productType": "iPad15,3", "udid": "UDID-IPAD"},
+                        "connectionProperties": {"pairingState": "paired", "tunnelState": "disconnected"},
+                        "deviceProperties": {"osVersionNumber": "27.2.1", "osBuildUpdate": "24B156"},
+                    },
+                ]
+            }
+        }
+        ordered = mobile_floor.ordered_mobile_floor_devices_from_payload(payload)
+        self.assertEqual([d["hardware_model"] for d in ordered], ["iPad15,3"])
+
+        # Simulator-only payload raises RuntimeError (never substitutes simulator).
+        sim_only = {"result": {"devices": [payload["result"]["devices"][0]]}}
+        with self.assertRaises(RuntimeError):
+            mobile_floor.discover_mobile_floor_device_from_payload(sim_only)
+
+        # When both iPhone18,4 and iPad15,3 are paired, unreachable/locked iPhone falls back to iPad.
+        both_payload = {
+            "result": {
+                "devices": [
+                    {
+                        "identifier": "ipad-1",
+                        "hardwareProperties": {"productType": "iPad15,3", "udid": "UDID-IPAD"},
+                        "connectionProperties": {"pairingState": "paired", "tunnelState": "disconnected"},
+                        "deviceProperties": {"osVersionNumber": "27.2.1", "osBuildUpdate": "24B156"},
+                    },
+                    {
+                        "identifier": "iphone-1",
+                        "hardwareProperties": {"productType": "iPhone18,4", "udid": "UDID-IPHONE"},
+                        "connectionProperties": {"pairingState": "paired", "tunnelState": "disconnected"},
+                        "deviceProperties": {"osVersionNumber": "27.2.1", "osBuildUpdate": "24B156"},
+                    },
+                ]
+            }
+        }
+        with (
+            mock.patch.object(mobile_floor, "list_devicectl_devices", return_value=both_payload),
+            mock.patch.object(
+                mobile_floor,
+                "is_device_reachable",
+                side_effect=lambda cid: cid == "ipad-1",
+            ),
+        ):
+            chosen = mobile_floor.discover_reachable_mobile_floor_device(require_reachable=True)
+            self.assertEqual(chosen["hardware_model"], "iPad15,3")
+            # run_ios_qualification shares the exact same selector.
+            self.assertEqual(run_ios_qualification._discover_floor_mobile()[2], "iPad15,3")
+
+        # When neither paired device answers lockState, require_reachable=True raises RuntimeError.
+        with (
+            mock.patch.object(mobile_floor, "list_devicectl_devices", return_value=both_payload),
+            mock.patch.object(mobile_floor, "is_device_reachable", return_value=False),
+        ):
+            with self.assertRaises(RuntimeError):
+                mobile_floor.discover_reachable_mobile_floor_device(require_reachable=True)
+
+        # Blocked floor-mobile metadata aligns OS name with hardware_model (ADR-0099).
+        _, os_iphone = _default_device_metadata(
+            "floor-mobile", "Mac16,12", {"name": "macOS", "version": "15", "build": "x"},
+            is_blocked=True, hardware_model="iPhone18,4",
+        )
+        _, os_ipad = _default_device_metadata(
+            "floor-mobile", "Mac16,12", {"name": "macOS", "version": "15", "build": "x"},
+            is_blocked=True, hardware_model="iPad15,3",
+        )
+        self.assertEqual(os_iphone["name"], "iOS")
+        self.assertEqual(os_ipad["name"], "iPadOS")
+
 
 if __name__ == "__main__":
     unittest.main()

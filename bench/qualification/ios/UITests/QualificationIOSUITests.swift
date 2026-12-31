@@ -1,8 +1,8 @@
 import Foundation
 import XCTest
 
-/// Drives real Mobile Safari + `SafariWebExtensionHandler` on physical `iPad Air M3` (`078`).
-/// Split into per-PID test methods so each stays well under iPadOS's XCUITest runner timeout.
+/// Drives real Mobile Safari + `SafariWebExtensionHandler` on physical `floor-mobile` (`iPhone Air` first, `iPad Air M3` fallback per `ADR-0099`, `078`).
+/// Split into per-PID test methods so each stays well under iOS/iPadOS's XCUITest runner timeout.
 final class QualificationIOSUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
