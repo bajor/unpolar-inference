@@ -31,7 +31,7 @@ ALLOWED_DEVICE_OR_HOST_CLASSES = frozenset({
     "host-mac", "host-linux", "ci-macos", "ci-ubuntu",
 })
 ALLOWED_HISTORY_METRICS = frozenset({
-    "readout_all_finite", "state_reuse_delta", "trim_divergence", "reference_delta",
+    "dec01_golden_pass", "readout_all_finite", "state_reuse_delta", "trim_divergence", "reference_delta",
     "max_prob_delta", "max_dp", "engine_peak_mib", "engine_load_increment_bytes",
     "phys_footprint_peak_mib",
     "cap_headroom_mib", "jetsam_headroom_mib", "peak_mib", "peak_handler_footprint_mib",

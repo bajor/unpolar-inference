@@ -3,17 +3,22 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import shutil
 import subprocess
 import tempfile
 import unittest
+import urllib.error
+from email.message import Message
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from lib.metrics_history_record import write_history_entry
 from lib.release_info import (
+    _default_check_remote_asset,
     build_release_info,
     format_canonical_json,
     parse_package_binary_targets,
@@ -195,14 +200,35 @@ def seed_floor_evidence(
             },
         ]
         if bld == "macos-metal" and include_decisions_check:
-            for prof in ("ios-decision", "macos-decision"):
-                mac_values.append(
-                    {
-                        "metric": "readout_all_finite", "statistic": "exact", "unit": "boolean",
-                        "value": True, "profile": prof, "workload": f"decisions-check:{prof}",
-                        "command": f"tools/inference run-decisions-check --profile {prof}",
-                        "threshold_pct": 0, "outcome": "pass",
-                    }
+            for prof, extra_metric in (
+                ("macos-decision", "reference_delta"),
+                ("ios-decision", "trim_divergence"),
+            ):
+                cmd = f"tools/inference run-decisions-check --profile {prof}"
+                wl = f"decisions-check:{prof}"
+                mac_values.extend(
+                    [
+                        {
+                            "metric": "dec01_golden_pass", "statistic": "exact", "unit": "boolean",
+                            "value": True, "profile": prof, "workload": wl,
+                            "command": cmd, "threshold_pct": 0, "outcome": "pass",
+                        },
+                        {
+                            "metric": "readout_all_finite", "statistic": "exact", "unit": "boolean",
+                            "value": True, "profile": prof, "workload": wl,
+                            "command": cmd, "threshold_pct": 0, "outcome": "pass",
+                        },
+                        {
+                            "metric": "state_reuse_delta", "statistic": "max", "unit": "prob",
+                            "value": 0.0, "profile": prof, "workload": wl,
+                            "command": cmd, "threshold_pct": 0, "outcome": "pass",
+                        },
+                        {
+                            "metric": extra_metric, "statistic": "max", "unit": "prob",
+                            "value": 0.0001, "profile": prof, "workload": wl,
+                            "command": cmd, "threshold_pct": 0, "outcome": "pass",
+                        },
+                    ]
                 )
         write_history_entry(
             repo,
@@ -358,13 +384,28 @@ class ReleasePipelineTests(unittest.TestCase):
             self.assertEqual(p1["chart_index"]["path"], "docs/measurements/charts/README.md")
             self.assertGreater(p1["chart_index"]["chart_count"], 0)
 
-            # Tampered/wrong-commit perf11-evidence.json is rejected.
-            bad_ev = repo / "build/perf11/bad-evidence.json"
-            bad_doc = json.loads(ev_path.read_text(encoding="utf-8"))
-            bad_doc["code_tree_hash"] = "0" * 64
-            bad_ev.write_text(json.dumps(bad_doc), encoding="utf-8")
-            _, bad_errs = build_release_info(repo, tag, perf11_artifact=bad_ev)
-            self.assertTrue(any("code_tree_hash" in e for e in bad_errs), bad_errs)
+            # Tampered/wrong-commit/missing-digest perf11-evidence.json artifacts are rejected.
+            orig_doc = json.loads(ev_path.read_text(encoding="utf-8"))
+            for label, mutator, expected_token in (
+                ("bad-tree", lambda d: d.__setitem__("code_tree_hash", "0" * 64), "code_tree_hash"),
+                ("bad-head", lambda d: d.__setitem__("head_commit", "f" * 40), "tagged commit"),
+                (
+                    "bad-entry-sha",
+                    lambda d: d["history_entries"][0].__setitem__("sha256", "0" * 64),
+                    "mismatches committed blob",
+                ),
+                (
+                    "empty-entry-path",
+                    lambda d: d["history_entries"][0].__setitem__("path", ""),
+                    "missing valid path",
+                ),
+            ):
+                bad_ev = repo / f"build/perf11/{label}.json"
+                mut_doc = json.loads(json.dumps(orig_doc))
+                mutator(mut_doc)
+                bad_ev.write_text(json.dumps(mut_doc), encoding="utf-8")
+                _, bad_errs = build_release_info(repo, tag, perf11_artifact=bad_ev)
+                self.assertTrue(any(expected_token in e for e in bad_errs), f"{label}: {bad_errs}")
         finally:
             shutil.rmtree(repo, ignore_errors=True)
 
@@ -414,13 +455,35 @@ class ReleasePipelineTests(unittest.TestCase):
             self.assertTrue(any(f"v{cur_ver}.1.0" in e for e in post_errs), post_errs)
             _git(repo, "tag", "-d", f"v{cur_ver}.1.0")
 
-            # Seeded deviation 1: tag a MINOR for a contract raise -> REL-02 fails.
+            # Seeded deviation 1: tag a MINOR or bogus MAJOR (v99.1.0) for a contract raise -> REL-02 fails.
             next_ver = cur_ver + 1
             commit_file(repo, "contract/VERSION", f"{next_ver}\n", msg="Raise VERSION")
             _git(repo, "tag", "-a", f"v{cur_ver}.1.0", "-m", "Bad minor on contract raise", "HEAD")
             errs = check_rel02(repo, require_main=True)
             self.assertTrue(any("MINOR release" in e and "contract/VERSION" in e for e in errs), errs)
             _git(repo, "tag", "-d", f"v{cur_ver}.1.0")
+
+            _git(repo, "tag", "-a", "v99.1.0", "-m", "Bogus major jump", "HEAD")
+            jump_errs = check_rel02(repo, require_main=True)
+            self.assertTrue(any(f"v{next_ver}.0.0" in e for e in jump_errs), jump_errs)
+            _git(repo, "tag", "-d", "v99.1.0")
+
+            # Top-level outcome="fail" floor record fails post-078b tag PERF-11 audit.
+            seed_floor_evidence(repo)
+            hist_files = sorted((repo / "docs/measurements/history").glob("*floor-mobile*.json"))
+            latest_mobile = hist_files[-1]
+            mob_doc = json.loads(latest_mobile.read_text(encoding="utf-8"))
+            mob_doc["outcome"] = "fail"
+            commit_file(
+                repo,
+                latest_mobile.relative_to(repo).as_posix(),
+                json.dumps(mob_doc, indent=2) + "\n",
+                msg="Seed top-level fail outcome",
+            )
+            _git(repo, "tag", "-a", f"v{next_ver}.0.0", "-m", "Tag with top-level fail", "HEAD")
+            fail_errs = check_rel02(repo, require_main=True, verify_post_078b_tag_perf11=True)
+            self.assertTrue(any("top-level outcome 'fail'" in e for e in fail_errs), fail_errs)
+            _git(repo, "tag", "-d", f"v{next_ver}.0.0")
 
             # Seeded deviation 3a: move an existing vMAJOR.MINOR.0 tag -> caught by durable ledger alone.
             _git(repo, "tag", "-f", "-a", f"v{cur_ver}.0.0", "-m", "Moved tag", changed_sha)
@@ -440,7 +503,7 @@ class ReleasePipelineTests(unittest.TestCase):
             off_errs = check_rel02(repo, main_ref="main")
             self.assertTrue(any("outside main" in e for e in off_errs), off_errs)
 
-            # Branch release attempt with require_main=True fails; --allow-non-main fails with --push.
+            # Branch release attempt with require_main=True fails; --allow-non-main and --main-ref fail with --push.
             pub_code, pub_out = run_release_publish(repo, head="HEAD", main_ref="main", require_main=True)
             self.assertNotEqual(pub_code, 0)
             self.assertIn("outside main", pub_out)
@@ -449,6 +512,11 @@ class ReleasePipelineTests(unittest.TestCase):
             )
             self.assertNotEqual(non_main_push_code, 0)
             self.assertIn("--allow-non-main is forbidden", non_main_push_out)
+            override_code, override_out = run_release_publish(
+                repo, head="HEAD", main_ref="feature/off-main", push=True
+            )
+            self.assertNotEqual(override_code, 0)
+            self.assertIn("--main-ref", override_out)
         finally:
             shutil.rmtree(repo, ignore_errors=True)
 
@@ -498,23 +566,35 @@ class ReleasePipelineTests(unittest.TestCase):
 
             gh_calls.clear()
 
-            def fake_gh_missing_asset(args: list[str]) -> subprocess.CompletedProcess[str]:
+            def fake_gh_draft_wrong_digest(args: list[str]) -> subprocess.CompletedProcess[str]:
                 gh_calls.append(args)
                 if args[:3] == ["gh", "release", "view"]:
-                    return subprocess.CompletedProcess(args, 0, '{"assets": []}', "")
-                return subprocess.CompletedProcess(args, 0, "uploaded", "")
+                    return subprocess.CompletedProcess(
+                        args,
+                        0,
+                        '{"isDraft": true, "assets": [{"name": "release.json", "digest": "sha256:deadbeef"}]}',
+                        "",
+                    )
+                return subprocess.CompletedProcess(args, 0, "ok", "")
 
             up_code, up_out = run_release_publish(
                 repo,
                 head="HEAD",
                 publish_github_release=True,
                 out_path=rel_out,
-                gh_runner=fake_gh_missing_asset,
+                gh_runner=fake_gh_draft_wrong_digest,
             )
             self.assertEqual(up_code, 0, up_out)
-            self.assertTrue(any(c[:3] == ["gh", "release", "upload"] for c in gh_calls), gh_calls)
+            self.assertTrue(
+                any(c[:3] == ["gh", "release", "upload"] and "--clobber" in c for c in gh_calls),
+                gh_calls,
+            )
+            self.assertTrue(
+                any(c[:3] == ["gh", "release", "edit"] and "--draft=false" in c for c in gh_calls),
+                gh_calls,
+            )
 
-            # --base scoping: docs-only push after an unreleased shipped edit tags nothing.
+            # Out-of-order release behind a newer tagged commit is refused.
             orig_src = (repo / mod_rel).read_text(encoding="utf-8")
             unreleased_sha = commit_file(repo, mod_rel, orig_src + "// pending\n", msg="Pending src")
             docs_sha = commit_file(repo, "docs/after-pending.md", "# Docs\n", msg="Docs after pending")
@@ -523,34 +603,135 @@ class ReleasePipelineTests(unittest.TestCase):
             self.assertIn("tagging nothing", base_out)
             self.assertEqual(set(_git(repo, "tag", "-l", "v*").splitlines()), {tag})
 
-            # --base scoping: reverting shipped source back to prior tree still triggers a MINOR release.
-            commit_file(repo, mod_rel, orig_src, msg="Revert src")
-            rev_ev_sha = seed_floor_evidence(repo)
-            rev_code, rev_out = run_release_publish(repo, head=rev_ev_sha, base=docs_sha)
+            # Evidence-only follow-up push for unreleased shipped commit emits PERF-11 artifact AND publishes!
+            ev_followup_sha = seed_floor_evidence(repo)
+            ev_art = repo / "build/perf11/evidence-followup.json"
+            pre_push_proc = subprocess.run(
+                [
+                    "python3",
+                    str(REPO_ROOT / "tools/inference"),
+                    "check-pre-push-perf",
+                    "--head",
+                    ev_followup_sha,
+                    "--evidence-out",
+                    str(ev_art),
+                ],
+                cwd=repo,
+                input=f"refs/heads/main {ev_followup_sha} refs/heads/main {docs_sha}\n",
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(pre_push_proc.returncode, 0, pre_push_proc.stdout + pre_push_proc.stderr)
+            self.assertTrue(ev_art.is_file(), "evidence-only push must emit perf11-evidence.json")
+            rev_code, rev_out = run_release_publish(
+                repo,
+                head=ev_followup_sha,
+                base=docs_sha,
+                perf11_artifact=ev_art,
+                require_perf11_artifact=True,
+            )
             self.assertEqual(rev_code, 0, rev_out)
             self.assertEqual(
                 set(_git(repo, "tag", "-l", "v*").splitlines()),
                 {tag, f"v{cur_ver}.1.0"},
             )
+
+            # Out-of-order attempt on older commit behind v{cur_ver}.1.0 is refused.
+            ooo_code, ooo_out = run_release_publish(repo, head=unreleased_sha)
+            self.assertNotEqual(ooo_code, 0)
+            self.assertIn("does not descend from latest release tag", ooo_out)
         finally:
             shutil.rmtree(repo, ignore_errors=True)
 
-    def test_remote_binary_target_asset_verification_fails_when_missing_or_mismatched(self) -> None:
-        """@task-078b Deliver 1: missing or digest-mismatched remote XCFramework asset fails REL-02."""
+    def test_remote_ledger_persistence_and_consistent_tag_snapshot(self) -> None:
+        """Verify refs/rel02/tag-ledger catches post-078b tag deletion and remote fetch avoids false positives."""
+        origin = Path(tempfile.mkdtemp(prefix="unpolar-078b-origin-"))
         repo = init_release_fixture_repo()
+        clone = Path(tempfile.mkdtemp(prefix="unpolar-078b-clone-"))
         try:
+            _git(origin, "init", "--bare", "-b", "main")
+            _git(repo, "remote", "add", "origin", str(origin))
+            _git(repo, "push", "-u", "origin", "main")
+
+            shutil.rmtree(clone)
+            subprocess.run(["git", "clone", str(origin), str(clone)], check=True, capture_output=True)
+
+            # Publish v{cur_ver}.0.0 from repo -> pushes tag AND refs/rel02/tag-ledger to origin.
+            cur_ver = int((repo / "contract/VERSION").read_text(encoding="utf-8").strip())
             seed_floor_evidence(repo)
-            code, out = run_release_publish(
-                repo,
-                head="HEAD",
-                verify_remote_assets=True,
-                asset_checker=lambda _url, _sha: (False, "asset digest mismatch"),
-            )
-            self.assertNotEqual(code, 0)
-            self.assertIn("asset digest mismatch", out)
-            self.assertEqual(_git(repo, "tag", "-l").splitlines(), [])
+            _git(repo, "push", "origin", "main")
+            pub_code, pub_out = run_release_publish(repo, head="HEAD", push=True)
+            self.assertEqual(pub_code, 0, pub_out)
+            tag = f"v{cur_ver}.0.0"
+
+            # Stale clone checking remote tags fetches new v{cur_ver}.0.0 instead of reporting it deleted.
+            self.assertEqual(check_rel02(clone, check_remote_tags=True), [])
+
+            # Deleting post-078b tag from origin is caught via persistent refs/rel02/tag-ledger.
+            _git(origin, "tag", "-d", tag)
+            fresh = Path(tempfile.mkdtemp(prefix="unpolar-078b-fresh-"))
+            try:
+                shutil.rmtree(fresh)
+                subprocess.run(["git", "clone", str(origin), str(fresh)], check=True, capture_output=True)
+                del_errs = check_rel02(fresh, check_remote_tags=True)
+                self.assertTrue(any("deleted" in e and tag in e for e in del_errs), del_errs)
+            finally:
+                shutil.rmtree(fresh, ignore_errors=True)
         finally:
+            shutil.rmtree(origin, ignore_errors=True)
             shutil.rmtree(repo, ignore_errors=True)
+            shutil.rmtree(clone, ignore_errors=True)
+
+    def test_real_remote_asset_sha256_verifier_api_and_download_fallback(self) -> None:
+        """@task-078b Deliver 1: exercise real _default_check_remote_asset across API, fallback, and 404."""
+        asset_bytes = b"synthetic-xcframework-zip-payload"
+        expected_sha = hashlib.sha256(asset_bytes).hexdigest()
+        url = (
+            "https://github.com/bajor/unpolar-inference/releases/download/"
+            "llamacpp-b12110-54c34245c6b8/LlamaRuntime.xcframework.zip"
+        )
+
+        class _FakeResp(io.BytesIO):
+            def __enter__(self) -> _FakeResp:
+                return self
+
+            def __exit__(self, *_args: object) -> None:
+                self.close()
+
+        # 1. Matching digest from GitHub Releases API passes.
+        api_match = json.dumps(
+            {"assets": [{"name": "LlamaRuntime.xcframework.zip", "digest": f"sha256:{expected_sha}"}]}
+        ).encode("utf-8")
+        with mock.patch("urllib.request.urlopen", return_value=_FakeResp(api_match)):
+            ok, detail = _default_check_remote_asset(url, expected_sha)
+            self.assertTrue(ok, detail)
+
+        # 2. Mismatched API digest fails.
+        api_bad = json.dumps(
+            {"assets": [{"name": "LlamaRuntime.xcframework.zip", "digest": f"sha256:{'0' * 64}"}]}
+        ).encode("utf-8")
+        with mock.patch("urllib.request.urlopen", return_value=_FakeResp(api_bad)):
+            ok, detail = _default_check_remote_asset(url, expected_sha)
+            self.assertFalse(ok)
+            self.assertIn("digest mismatch", detail)
+
+        # 3. API omits digest -> falls back to download SHA-256 verification.
+        api_no_digest = json.dumps({"assets": [{"name": "LlamaRuntime.xcframework.zip"}]}).encode("utf-8")
+        with mock.patch(
+            "urllib.request.urlopen",
+            side_effect=[_FakeResp(api_no_digest), _FakeResp(asset_bytes)],
+        ):
+            ok, detail = _default_check_remote_asset(url, expected_sha)
+            self.assertTrue(ok, detail)
+            self.assertIn("download", detail)
+
+        # 4. HTTP 404 fails cleanly.
+        err404 = urllib.error.HTTPError(url, 404, "Not Found", Message(), None)
+        with mock.patch("urllib.request.urlopen", side_effect=err404):
+            ok, detail = _default_check_remote_asset(url, expected_sha)
+            self.assertFalse(ok)
+            self.assertIn("404", detail)
 
     def test_a1_release_workflow_and_scripts_name_no_consumers(self) -> None:
         """@task-078b A1: release workflow and helpers name no consuming repo or pipeline."""

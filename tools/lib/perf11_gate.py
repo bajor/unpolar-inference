@@ -250,10 +250,16 @@ def _check_entry_limits_and_thresholds(
         errors.append(
             f"PERF-11: {rel}: 'experiment_envelope' requires 'experiment: true' on a perf/* branch"
         )
-    if entry.get("outcome") == "blocked":
+    top_outcome = str(entry.get("outcome") or "").strip()
+    if top_outcome == "blocked":
         errors.append(
             f"PERF-11: {rel}: device '{device}' recorded blocked for commit {head_sha[:7]}; "
             "unavailable device fails perf-gated run"
+        )
+    elif top_outcome != "pass":
+        errors.append(
+            f"PERF-11: {rel}: device '{device}' ({build or 'unknown'}) recorded top-level "
+            f"outcome '{top_outcome or 'missing'}' for commit {head_sha[:7]}"
         )
 
     if build in QUALIFICATION_BUILDS:
@@ -402,6 +408,7 @@ def check_perf11(
         device_builds = {
             (str(e.data.get("device_or_host") or ""), str(e.data.get("build") or ""))
             for e in entries_for_commit
+            if str(e.data.get("outcome") or "") == "pass"
         }
         has_mac_metal = ("floor-mac", "macos-metal") in device_builds
         has_mac_cpu = ("floor-mac", "macos-cpu-ref") in device_builds

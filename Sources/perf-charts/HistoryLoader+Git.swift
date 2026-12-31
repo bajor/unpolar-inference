@@ -10,37 +10,58 @@ extension HistoryLoader {
         repoRoot: URL,
         entries: [HistoryEntryRecord] = []
     ) -> [String: [String]] {
-        let output = runGit(
-            repoRoot: repoRoot,
-            args: [
-                "for-each-ref",
-                "--format=%(objectname) %(*objectname) %(refname:short)",
-                "refs/tags",
-            ]
-        )
-        guard let output else { return [:] }
-
         var commitsByTreeHash: [String: Set<String>] = [:]
         for entry in entries {
             if let treeHash = entry.codeTreeHash, !treeHash.isEmpty {
                 commitsByTreeHash[treeHash, default: []].insert(entry.measuredCommit)
             }
         }
-        // Exclude release tags on the newest measured commit so post-merge release tagging on
-        // main never invalidates checked-in HIST-02 charts for that commit or later docs-only PRs.
         let latestEntry = entries.max {
             ($0.recordedAtUTC, $0.fileName) < ($1.recordedAtUTC, $1.fileName)
         }
-        let latestMeasuredCommit = latestEntry?.measuredCommit
-        let latestTreeHash = latestEntry?.codeTreeHash
-
-        let context = ReleaseTagContext(
+        let baseContext = ReleaseTagContext(
             repoRoot: repoRoot,
             commitsByTreeHash: commitsByTreeHash,
-            latestMeasuredCommit: latestMeasuredCommit,
-            latestTreeHash: latestTreeHash
+            latestMeasuredCommit: latestEntry?.measuredCommit,
+            latestTreeHash: latestEntry?.codeTreeHash,
+            excludeLatest: false
         )
+        // Pin chart tag labels to committed tools/release-tags.json when present so delayed
+        // post-merge tags arriving out-of-band never invalidate HIST-02 on HEAD or overlapping PRs.
+        if let ledgerTags = loadCommittedTagLedger(repoRoot: repoRoot) {
+            var byCommit: [String: Set<String>] = [:]
+            for (tagName, commitSHA) in ledgerTags.sorted(by: { $0.key < $1.key }) {
+                recordTag(
+                    tagName: tagName, commitSHA: commitSHA, context: baseContext,
+                    byCommit: &byCommit
+                )
+            }
+            return byCommit.mapValues { $0.sorted() }
+        }
+        return loadGitRefReleaseTags(repoRoot: repoRoot, baseContext: baseContext)
+    }
 
+    private static func loadGitRefReleaseTags(
+        repoRoot: URL,
+        baseContext: ReleaseTagContext
+    ) -> [String: [String]] {
+        guard
+            let output = runGit(
+                repoRoot: repoRoot,
+                args: [
+                    "for-each-ref",
+                    "--format=%(objectname) %(*objectname) %(refname:short)",
+                    "refs/tags",
+                ]
+            )
+        else { return [:] }
+        let context = ReleaseTagContext(
+            repoRoot: baseContext.repoRoot,
+            commitsByTreeHash: baseContext.commitsByTreeHash,
+            latestMeasuredCommit: baseContext.latestMeasuredCommit,
+            latestTreeHash: baseContext.latestTreeHash,
+            excludeLatest: true
+        )
         var byCommit: [String: Set<String>] = [:]
         for rawLine in output.split(separator: "\n") {
             let parts = rawLine.split(separator: " ", omittingEmptySubsequences: true)
@@ -48,17 +69,36 @@ extension HistoryLoader {
             let tagName = String(parts.last ?? "")
             guard tagName.hasPrefix("v") else { continue }
             let commitSHA =
-                parts.count >= 3 && !parts[1].isEmpty
-                ? String(parts[1])
-                : String(parts[0])
-            recordTag(
-                tagName: tagName,
-                commitSHA: commitSHA,
-                context: context,
-                byCommit: &byCommit
-            )
+                parts.count >= 3 && !parts[1].isEmpty ? String(parts[1]) : String(parts[0])
+            recordTag(tagName: tagName, commitSHA: commitSHA, context: context, byCommit: &byCommit)
         }
         return byCommit.mapValues { $0.sorted() }
+    }
+
+    private static func loadCommittedTagLedger(repoRoot: URL) -> [String: String]? {
+        let ledgerURL = repoRoot.appendingPathComponent("tools/release-tags.json")
+        guard let data = try? Data(contentsOf: ledgerURL),
+            let doc = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+            let releases = doc["releases"] as? [String: Any]
+        else { return nil }
+        let ledgerRoot = ((doc["root_commit"] as? String) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if !ledgerRoot.isEmpty {
+            let rootsOut = runGit(
+                repoRoot: repoRoot, args: ["rev-list", "--max-parents=0", "HEAD"])
+            let actualRoot = rootsOut?.split(separator: "\n").last.map(String.init) ?? ""
+            if !actualRoot.isEmpty && actualRoot != ledgerRoot { return nil }
+        }
+        var out: [String: String] = [:]
+        for (tagName, rawMeta) in releases {
+            guard tagName.hasPrefix("v"),
+                let meta = rawMeta as? [String: Any],
+                let sha = meta["commit"] as? String,
+                !sha.isEmpty
+            else { continue }
+            out[tagName] = sha
+        }
+        return out
     }
 
     private struct ReleaseTagContext {
@@ -66,6 +106,7 @@ extension HistoryLoader {
         let commitsByTreeHash: [String: Set<String>]
         let latestMeasuredCommit: String?
         let latestTreeHash: String?
+        let excludeLatest: Bool
     }
 
     private static func recordTag(
@@ -78,13 +119,15 @@ extension HistoryLoader {
             repoRoot: context.repoRoot, commitSHA: commitSHA
         )
         let treeHash = computeCodeTreeHash(repoRoot: context.repoRoot, commitSHA: effectiveSHA)
-        let matchesLatestCommit =
-            context.latestMeasuredCommit == commitSHA
-            || context.latestMeasuredCommit == effectiveSHA
-        let matchesLatestTree =
-            context.latestTreeHash.map { !$0.isEmpty && treeHash == $0 } ?? false
-        if matchesLatestCommit || matchesLatestTree {
-            return
+        if context.excludeLatest {
+            let matchesLatestCommit =
+                context.latestMeasuredCommit == commitSHA
+                || context.latestMeasuredCommit == effectiveSHA
+            let matchesLatestTree =
+                context.latestTreeHash.map { !$0.isEmpty && treeHash == $0 } ?? false
+            if matchesLatestCommit || matchesLatestTree {
+                return
+            }
         }
         byCommit[commitSHA, default: []].insert(tagName)
         if effectiveSHA != commitSHA {
@@ -94,7 +137,8 @@ extension HistoryLoader {
             let treeHash,
             let matchedCommits = context.commitsByTreeHash[treeHash]
         else { return }
-        for matched in matchedCommits where matched != context.latestMeasuredCommit {
+        for matched in matchedCommits {
+            if context.excludeLatest && matched == context.latestMeasuredCommit { continue }
             byCommit[matched, default: []].insert(tagName)
         }
     }

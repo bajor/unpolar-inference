@@ -18,6 +18,7 @@ from lib.arch_diagram import (
 from lib.contract_checks import check_contract_package, check_contract_version
 from lib.fetch_model import STOCK_PICO_SPEC, fetch_picot_release, fetch_pinned_model
 from lib.format2_golden import check_format2_golden, write_golden_fixtures
+from lib.git_utils import run_git
 from lib.governance_checks import check_hygiene, check_licenses, check_open_source
 from lib.metrics_history import check_metrics_history
 from lib.metrics_history_git import resolve_effective_measured_commit
@@ -41,7 +42,7 @@ from lib.release_info import (
     format_canonical_json,
     write_perf11_evidence,
 )
-from lib.release_pipeline import check_rel02, run_release_publish
+from lib.release_pipeline import check_rel02, determine_next_release, run_release_publish
 from lib.runtime_checks import (
     check_ios_bundle_no_metal,
     check_macos_slice_metal_negative_control,
@@ -632,12 +633,30 @@ def main(argv: list[str] | None = None) -> int:
             print(note)
         result_code = _print_result("check-pre-push-perf", errors)
         if result_code == 0 and args.evidence_out is not None:
-            if any(note.startswith("PERF-11: verified refs/heads/main") for note in notes):
-                ev_code, ev_msg = write_perf11_evidence(
-                    root, head=args.head, out_path=args.evidence_out
-                )
-                print(ev_msg, file=sys.stderr if ev_code != 0 else sys.stdout)
-                return ev_code
+            main_push_base: str | None = None
+            targets_main = False
+            for raw in ref_lines:
+                parts = raw.split()
+                if len(parts) >= 4 and parts[2] == "refs/heads/main":
+                    targets_main = True
+                    main_push_base = parts[3]
+                    break
+            if targets_main:
+                rev = run_git(root, ["rev-parse", "--verify", f"{args.head}^{{commit}}"], check=False)
+                if rev.returncode != 0:
+                    print(f"PERF-11: cannot resolve head '{args.head}'", file=sys.stderr)
+                    return 1
+                head_sha = rev.stdout.decode("utf-8", errors="replace").strip()
+                plan, plan_err = determine_next_release(root, head_sha=head_sha, base=main_push_base)
+                if plan_err is not None:
+                    print(plan_err, file=sys.stderr)
+                    return 1
+                if plan.tag is not None:
+                    ev_code, ev_msg = write_perf11_evidence(
+                        root, head=head_sha, out_path=args.evidence_out
+                    )
+                    print(ev_msg, file=sys.stderr if ev_code != 0 else sys.stdout)
+                    return ev_code
         return result_code
     if args.command == "check-perf-charts-portable":
         return _print_result(

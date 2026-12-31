@@ -288,6 +288,9 @@ jobs:
     name: "publish DecisionKit release from green main (REL-02)"
     needs: [ci-gate]
     if: ${{ !cancelled() && needs.ci-gate.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    concurrency:
+      group: decisionkit-release-main
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
