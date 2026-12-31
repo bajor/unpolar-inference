@@ -22,27 +22,50 @@
     <text x="80.00" y="80.00" text-anchor="end" font-size="11" fill="#475569">283730092.80</text>
     <text x="18" y="206.00" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" transform="rotate(-90 18 206.00)">bytes</text>
   </g>
+  <g id="noise-band" class="noise-band" data-baseline="195298192.00" data-threshold-pct="0.04">
+    <rect x="88.00" y="156.96" width="756.00" height="1.00" fill="#93c5fd" fill-opacity="0.22" />
+    <line x1="88.00" y1="157.04" x2="844.00" y2="157.04" stroke="#60a5fa" stroke-width="1" stroke-dasharray="3 3" />
+  </g>
   <g id="x-axis">
     <line x1="88.00" y1="336.00" x2="844.00" y2="336.00" stroke="#64748b" stroke-width="1.2" />
     <g class="commit-tick" data-commit="2c4988a">
-      <line x1="466.00" y1="336.00" x2="466.00" y2="341.00" stroke="#64748b" stroke-width="1" />
-      <text x="466.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">2c4988a</text>
+      <line x1="88.00" y1="336.00" x2="88.00" y2="341.00" stroke="#64748b" stroke-width="1" />
+      <text x="88.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">2c4988a</text>
+    </g>
+    <g class="commit-tick" data-commit="0c4f311">
+      <line x1="844.00" y1="336.00" x2="844.00" y2="341.00" stroke="#64748b" stroke-width="1" />
+      <text x="844.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">0c4f311</text>
     </g>
   </g>
   <g class="series" data-series="floor-mac (macos-cpu-ref)" stroke="#1d4ed8">
+    <polyline fill="none" stroke="#1d4ed8" stroke-width="2" points="88.00,157.04 844.00,157.89" />
     <g class="point" data-commit="2c4988a" data-median="195298192" data-min="195265400" data-max="196821880" data-runs="1" data-outcome="pass" data-above-noise-band="false">
-      <line class="minmax-bar" x1="466.00" y1="155.64" x2="466.00" y2="157.07" stroke="#1d4ed8" stroke-width="1.4" />
-      <line x1="462.00" y1="155.64" x2="470.00" y2="155.64" stroke="#1d4ed8" stroke-width="1.4" />
-      <line x1="462.00" y1="157.07" x2="470.00" y2="157.07" stroke="#1d4ed8" stroke-width="1.4" />
-      <circle class="median-point" cx="466.00" cy="157.04" r="4" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.2" />
+      <line class="minmax-bar" x1="88.00" y1="155.64" x2="88.00" y2="157.07" stroke="#1d4ed8" stroke-width="1.4" />
+      <line x1="84.00" y1="155.64" x2="92.00" y2="155.64" stroke="#1d4ed8" stroke-width="1.4" />
+      <line x1="84.00" y1="157.07" x2="92.00" y2="157.07" stroke="#1d4ed8" stroke-width="1.4" />
+      <circle class="median-point" cx="88.00" cy="157.04" r="4" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.2" />
+    </g>
+    <g class="point" data-commit="0c4f311" data-median="194364232" data-min="194282312" data-max="194446176" data-runs="1" data-outcome="pass" data-above-noise-band="true">
+      <line class="minmax-bar" x1="844.00" y1="157.82" x2="844.00" y2="157.97" stroke="#1d4ed8" stroke-width="1.4" />
+      <line x1="840.00" y1="157.82" x2="848.00" y2="157.82" stroke="#1d4ed8" stroke-width="1.4" />
+      <line x1="840.00" y1="157.97" x2="848.00" y2="157.97" stroke="#1d4ed8" stroke-width="1.4" />
+      <circle class="above-noise-band" cx="844.00" cy="157.89" r="7" fill="none" stroke="#d97706" stroke-width="1.6" />
+      <circle class="median-point" cx="844.00" cy="157.89" r="4" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.2" />
     </g>
   </g>
   <g class="series" data-series="floor-mac (macos-metal)" stroke="#047857">
+    <polyline fill="none" stroke="#047857" stroke-width="2" points="88.00,107.21 844.00,106.20" />
     <g class="point" data-commit="2c4988a" data-median="249676760" data-min="249627656" data-max="253330440" data-runs="1" data-outcome="pass" data-above-noise-band="false">
-      <line class="minmax-bar" x1="466.00" y1="103.86" x2="466.00" y2="107.25" stroke="#047857" stroke-width="1.4" />
-      <line x1="462.00" y1="103.86" x2="470.00" y2="103.86" stroke="#047857" stroke-width="1.4" />
-      <line x1="462.00" y1="107.25" x2="470.00" y2="107.25" stroke="#047857" stroke-width="1.4" />
-      <circle class="median-point" cx="466.00" cy="107.21" r="4" fill="#047857" stroke="#ffffff" stroke-width="1.2" />
+      <line class="minmax-bar" x1="88.00" y1="103.86" x2="88.00" y2="107.25" stroke="#047857" stroke-width="1.4" />
+      <line x1="84.00" y1="103.86" x2="92.00" y2="103.86" stroke="#047857" stroke-width="1.4" />
+      <line x1="84.00" y1="107.25" x2="92.00" y2="107.25" stroke="#047857" stroke-width="1.4" />
+      <circle class="median-point" cx="88.00" cy="107.21" r="4" fill="#047857" stroke="#ffffff" stroke-width="1.2" />
+    </g>
+    <g class="point" data-commit="0c4f311" data-median="250774512" data-min="250446856" data-max="252658648" data-runs="1" data-outcome="pass" data-above-noise-band="false">
+      <line class="minmax-bar" x1="844.00" y1="104.47" x2="844.00" y2="106.50" stroke="#047857" stroke-width="1.4" />
+      <line x1="840.00" y1="104.47" x2="848.00" y2="104.47" stroke="#047857" stroke-width="1.4" />
+      <line x1="840.00" y1="106.50" x2="848.00" y2="106.50" stroke="#047857" stroke-width="1.4" />
+      <circle class="median-point" cx="844.00" cy="106.20" r="4" fill="#047857" stroke="#ffffff" stroke-width="1.2" />
     </g>
   </g>
   <g id="legend">
@@ -50,6 +73,8 @@
     <text x="102.00" y="406.00" font-size="10.5" fill="#1e293b">floor-mac (macos-cpu-ref)</text>
     <circle cx="281.00" cy="402.00" r="4" fill="#047857" />
     <text x="290.00" y="406.00" font-size="10.5" fill="#1e293b">floor-mac (macos-metal)</text>
-    <text x="451.20" y="406.00" font-size="10.5" fill="#64748b">X = failed run | bars = min/max</text>
+    <rect x="451.20" y="397.00" width="12" height="10" fill="#93c5fd" fill-opacity="0.35" stroke="#60a5fa" stroke-width="0.8" />
+    <text x="468.20" y="406.00" font-size="10.5" fill="#334155">noise band</text>
+    <text x="543.20" y="406.00" font-size="10.5" fill="#64748b">X = failed run | bars = min/max</text>
   </g>
 </svg>

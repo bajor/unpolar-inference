@@ -25,13 +25,21 @@
   <g id="x-axis">
     <line x1="88.00" y1="336.00" x2="844.00" y2="336.00" stroke="#64748b" stroke-width="1.2" />
     <g class="commit-tick" data-commit="2c4988a">
-      <line x1="466.00" y1="336.00" x2="466.00" y2="341.00" stroke="#64748b" stroke-width="1" />
-      <text x="466.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">2c4988a</text>
+      <line x1="88.00" y1="336.00" x2="88.00" y2="341.00" stroke="#64748b" stroke-width="1" />
+      <text x="88.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">2c4988a</text>
+    </g>
+    <g class="commit-tick" data-commit="0c4f311">
+      <line x1="844.00" y1="336.00" x2="844.00" y2="341.00" stroke="#64748b" stroke-width="1" />
+      <text x="844.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">0c4f311</text>
     </g>
   </g>
   <g class="series" data-series="floor-mobile (ios-cpu-blas)" stroke="#1d4ed8">
+    <polyline fill="none" stroke="#1d4ed8" stroke-width="2" points="88.00,103.86 844.00,105.04" />
     <g class="point" data-commit="2c4988a" data-median="15.67" data-min="15.67" data-max="15.67" data-runs="1" data-outcome="pass" data-above-noise-band="false">
-      <circle class="median-point" cx="466.00" cy="103.86" r="4" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.2" />
+      <circle class="median-point" cx="88.00" cy="103.86" r="4" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.2" />
+    </g>
+    <g class="point" data-commit="0c4f311" data-median="15.59" data-min="15.59" data-max="15.59" data-runs="1" data-outcome="pass" data-above-noise-band="false">
+      <circle class="median-point" cx="844.00" cy="105.04" r="4" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.2" />
     </g>
   </g>
   <g id="legend">

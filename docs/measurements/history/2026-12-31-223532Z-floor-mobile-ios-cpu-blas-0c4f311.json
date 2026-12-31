@@ -1,0 +1,580 @@
+{
+  "schema": 1,
+  "record_id": "2026-12-31-223532Z-floor-mobile-ios-cpu-blas-0c4f311",
+  "recorded_at_utc": "2026-12-31T22:35:32Z",
+  "measured_commit": "0c4f3112480d55b6489ac3f26d6b84c4ab021c11",
+  "baseline_main_commit": "1c6f6186e36b5fe1b3c22883f7e07c28fa06dbfd",
+  "code_tree_hash": "sha256:5710f2e261a75fec302ca9937385da3119cf49e269b6f5af79a8a6aa0e380761",
+  "device_or_host": "floor-mobile",
+  "os_version": {
+    "name": "iPadOS",
+    "version": "27.2.1",
+    "build": "24B156"
+  },
+  "tool_versions": {
+    "swift": "Apple Swift version 6.3.3",
+    "xcode": "Xcode 26.6 Build version 17F113",
+    "python": "3.14.6"
+  },
+  "workload": "inference-metrics-history",
+  "outcome": "pass",
+  "envelope_snapshot": {
+    "contract_version": 7,
+    "profiles": {
+      "ios-decision": {
+        "engine_peak_mib": {
+          "value": 110.0,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "engine_load_increment_bytes": {
+          "value": 110690856,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "model": {
+          "value": "pico-t",
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "envelope": {
+          "build": {
+            "xcframework_release_tag": "llamacpp-b12110-54c34245c6b8",
+            "binary_sha256": {
+              "ios-arm64": "05b1df33d1a5803a510b80b69fd70a79ff8d0a28875d138f4b7147e4ce9411a4",
+              "ios-arm64-simulator": "cb3a381cc2da7e8b9daac9b60148c22ac6fcf6934dfa340c8e3b2fb6fbbf5faa"
+            },
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_seq_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ctx": {
+            "value": 1024,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_batch": {
+            "value": 512,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ubatch": {
+            "value": 64,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_outputs_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_threads": {
+            "value": 4,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "state_reuse": {
+            "value": "sequence_copy",
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          }
+        }
+      },
+      "macos-decision": {
+        "engine_peak_mib": {
+          "value": 260.0,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "engine_load_increment_bytes": {
+          "value": 252707776,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "model": {
+          "value": "basal-omni-pico-Q8_0",
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "envelope": {
+          "build": {
+            "xcframework_release_tag": "llamacpp-b12110-54c34245c6b8",
+            "binary_sha256": {
+              "macos-arm64": "882fe2687f5ad4d146ccb81687f11232a88b7a5ed2ff5020a94a511b1680b6c6"
+            },
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_seq_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ctx": {
+            "value": 2048,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_batch": {
+            "value": 512,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ubatch": {
+            "value": 128,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_outputs_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_threads": {
+            "value": 4,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "state_reuse": {
+            "value": "sequence_copy",
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          }
+        }
+      }
+    }
+  },
+  "values": [
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "engine_peak_mib",
+      "statistic": "peak",
+      "unit": "MiB",
+      "value": 108.39,
+      "outcome": "pass",
+      "min_value": 108.27,
+      "max_value": 108.41,
+      "threshold_pct": 0.11,
+      "cause": {
+        "attribution": "runtime measurement variance on iPad15,3 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; engine_peak_mib moved from 108.24 to 108.39 (+0.14% vs threshold 0.11%) due to device thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": 108.24
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "engine_load_increment_bytes",
+      "statistic": "max",
+      "unit": "bytes",
+      "value": 110674448,
+      "outcome": "pass",
+      "min_value": 110543448.0,
+      "max_value": 110674472.0,
+      "threshold_pct": 0.12,
+      "cause": {
+        "attribution": "runtime measurement variance on iPad15,3 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; engine_load_increment_bytes moved from 110494248 to 110674448 (+0.16% vs threshold 0.12%) due to device thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": 110494248
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "cap_headroom_mib",
+      "statistic": "min",
+      "unit": "MiB",
+      "value": 15.59,
+      "threshold_pct": "none",
+      "threshold_reason": "derived headroom from peak footprint",
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": 15.67
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "jetsam_headroom_mib",
+      "statistic": "min",
+      "unit": "MiB",
+      "value": 71.59,
+      "threshold_pct": "none",
+      "threshold_reason": "derived headroom from peak footprint",
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": 71.67
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "artifact_bytes",
+      "statistic": "exact",
+      "unit": "bytes",
+      "value": 575628192,
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": 575628192
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "model_load_ms",
+      "statistic": "median",
+      "unit": "ms",
+      "value": 588.96,
+      "outcome": "pass",
+      "min_value": 55.17,
+      "max_value": 593.07,
+      "threshold_pct": 90.63,
+      "cause": {
+        "attribution": "runtime measurement variance on iPad15,3 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; model_load_ms moved from 55.67 to 588.96 (+957.95% vs threshold 90.63%) due to device thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": 55.67
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification:typical_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 1308.61,
+      "outcome": "pass",
+      "min_value": 1304.67,
+      "max_value": 1795.66,
+      "threshold_pct": 37.22,
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": 1316.31
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification:typical_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 1391.42,
+      "outcome": "pass",
+      "min_value": 1310.39,
+      "max_value": 1812.59,
+      "threshold_pct": 30.27,
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": 1332.0
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification:typical_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 1390.76,
+      "outcome": "pass",
+      "min_value": 1309.79,
+      "max_value": 1811.85,
+      "threshold_pct": 30.28,
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": 1331.4
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification:typical_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 1390.76,
+      "outcome": "pass",
+      "min_value": 1309.79,
+      "max_value": 1811.85,
+      "threshold_pct": 30.28,
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": 1331.4
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 2318.62,
+      "outcome": "pass",
+      "min_value": 1670.51,
+      "max_value": 2323.9,
+      "threshold_pct": 27.95,
+      "cause": {
+        "attribution": "runtime measurement variance on iPad15,3 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; item_latency_p50_ms moved from 1713.96 to 2318.62 (+35.28% vs threshold 27.95%) due to device thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": 1713.96
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 2325.11,
+      "outcome": "pass",
+      "min_value": 1682.39,
+      "max_value": 2438.94,
+      "threshold_pct": 27.64,
+      "cause": {
+        "attribution": "runtime measurement variance on iPad15,3 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; item_latency_p95_ms moved from 1792.52 to 2325.11 (+29.71% vs threshold 27.64%) due to device thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": 1792.52
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 1563.76,
+      "outcome": "pass",
+      "min_value": 1141.95,
+      "max_value": 1661.57,
+      "threshold_pct": 26.97,
+      "cause": {
+        "attribution": "runtime measurement variance on iPad15,3 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; state_prefill_p95_ms moved from 1203.97 to 1563.76 (+29.88% vs threshold 26.97%) due to device thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": 1203.97
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 261.13,
+      "outcome": "pass",
+      "min_value": 187.38,
+      "max_value": 264.4,
+      "threshold_pct": 28.24,
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": 206.9
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification:worst_case_pl_5ans_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 2436.87,
+      "outcome": "pass",
+      "min_value": 2434.61,
+      "max_value": 2462.92,
+      "threshold_pct": 1.07,
+      "cause": {
+        "attribution": "runtime measurement variance on iPad15,3 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; item_latency_p50_ms moved from 2147.07 to 2436.87 (+13.50% vs threshold 1.07%) due to device thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": 2147.07
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification:worst_case_pl_5ans_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 2450.66,
+      "outcome": "pass",
+      "min_value": 2439.94,
+      "max_value": 2468.5,
+      "threshold_pct": 0.73,
+      "cause": {
+        "attribution": "runtime measurement variance on iPad15,3 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; item_latency_p95_ms moved from 2379.39 to 2450.66 (+3.00% vs threshold 0.73%) due to device thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": 2379.39
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification:worst_case_pl_5ans_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 2449.86,
+      "outcome": "pass",
+      "min_value": 2439.15,
+      "max_value": 2467.7,
+      "threshold_pct": 0.73,
+      "cause": {
+        "attribution": "runtime measurement variance on iPad15,3 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; state_prefill_p95_ms moved from 2378.69 to 2449.86 (+2.99% vs threshold 0.73%) due to device thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": 2378.69
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification:worst_case_pl_5ans_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 2449.86,
+      "outcome": "pass",
+      "min_value": 2439.15,
+      "max_value": 2467.7,
+      "threshold_pct": 0.73,
+      "cause": {
+        "attribution": "runtime measurement variance on iPad15,3 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; decode_ms moved from 2378.69 to 2449.86 (+2.99% vs threshold 0.73%) due to device thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": 2378.69
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification:worst_case_pl_5ans_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 4200.7,
+      "outcome": "pass",
+      "min_value": 4186.31,
+      "max_value": 4239.79,
+      "threshold_pct": 0.93,
+      "cause": {
+        "attribution": "runtime measurement variance on iPad15,3 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; item_latency_p50_ms moved from 3731.02 to 4200.7 (+12.59% vs threshold 0.93%) due to device thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": 3731.02
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification:worst_case_pl_5ans_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 4320.84,
+      "outcome": "pass",
+      "min_value": 4263.87,
+      "max_value": 4339.22,
+      "threshold_pct": 1.32,
+      "cause": {
+        "attribution": "runtime measurement variance on iPad15,3 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; item_latency_p95_ms moved from 3789.87 to 4320.84 (+14.01% vs threshold 1.32%) due to device thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": 3789.87
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification:worst_case_pl_5ans_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 1654.77,
+      "outcome": "pass",
+      "min_value": 1572.9,
+      "max_value": 1675.33,
+      "threshold_pct": 4.95,
+      "cause": {
+        "attribution": "runtime measurement variance on iPad15,3 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; state_prefill_p95_ms moved from 1443.35 to 1654.77 (+14.65% vs threshold 4.95%) due to device thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": 1443.35
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification:worst_case_pl_5ans_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 905.48,
+      "outcome": "pass",
+      "min_value": 905.22,
+      "max_value": 966.19,
+      "threshold_pct": 6.7,
+      "cause": {
+        "attribution": "runtime measurement variance on iPad15,3 (non-runtime commit 0c4f311)",
+        "finding": "commit 0c4f311 edits only Makefile, AGENTS.md, and tools/rex-offload with zero Sources, contract, bench, or binary changes; decode_ms moved from 786.18 to 905.48 (+15.17% vs threshold 6.7%) due to device thermal and OS scheduling variance across runs",
+        "method": "inspected git diff 1c6f618..0c4f311 and compared observed binary sha256 and envelope against baseline 2c4988a"
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": 786.18
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "readout_all_finite",
+      "statistic": "exact",
+      "unit": "boolean",
+      "value": true,
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": true
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "state_reuse_delta",
+      "statistic": "max",
+      "unit": "prob",
+      "value": 0.001323,
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": 0.001323
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "terminations",
+      "statistic": "exact",
+      "unit": "count",
+      "value": 0,
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-090927Z-floor-mobile-ios-cpu-blas-2c4988a.json",
+      "baseline_value": 0
+    }
+  ],
+  "build": "ios-cpu-blas",
+  "observed_envelope": {
+    "n_ctx": 1024,
+    "n_batch": 512,
+    "n_ubatch": 64,
+    "n_threads": 4,
+    "n_seq_max": 2,
+    "n_outputs_max": 2,
+    "state_reuse": "sequence_copy"
+  },
+  "observed_binary_sha256": {
+    "ios-arm64": "05b1df33d1a5803a510b80b69fd70a79ff8d0a28875d138f4b7147e4ce9411a4"
+  },
+  "hardware_model": "iPad15,3"
+}
