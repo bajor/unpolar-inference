@@ -1,0 +1,721 @@
+{
+  "schema": 1,
+  "record_id": "2027-01-01-000934Z-floor-mac-macos-cpu-ref-2d7498a",
+  "recorded_at_utc": "2027-01-01T00:09:34Z",
+  "measured_commit": "2d7498a74e34570cd67adb3dd9c09c09456ee7dd",
+  "baseline_main_commit": "a0e74957eb114cfdbbdbbd9e0ef94a3350c71d4b",
+  "code_tree_hash": "sha256:c739b4c3979cb16654e7422b2d059bfdcb27684cdde3fa9a8bf399b8c9f4e5f1",
+  "device_or_host": "floor-mac",
+  "os_version": {
+    "name": "macOS",
+    "version": "26.5.2",
+    "build": "25F84"
+  },
+  "tool_versions": {
+    "swift": "Apple Swift version 6.3.3",
+    "xcode": "Xcode 26.6 Build version 17F113",
+    "python": "3.14.6"
+  },
+  "workload": "inference-metrics-history",
+  "outcome": "pass",
+  "envelope_snapshot": {
+    "contract_version": 7,
+    "profiles": {
+      "ios-decision": {
+        "engine_peak_mib": {
+          "value": 110.0,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "engine_load_increment_bytes": {
+          "value": 110690856,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "model": {
+          "value": "pico-t",
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "envelope": {
+          "build": {
+            "xcframework_release_tag": "llamacpp-b12110-54c34245c6b8",
+            "binary_sha256": {
+              "ios-arm64": "05b1df33d1a5803a510b80b69fd70a79ff8d0a28875d138f4b7147e4ce9411a4",
+              "ios-arm64-simulator": "cb3a381cc2da7e8b9daac9b60148c22ac6fcf6934dfa340c8e3b2fb6fbbf5faa"
+            },
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_seq_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ctx": {
+            "value": 1024,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_batch": {
+            "value": 512,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ubatch": {
+            "value": 64,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_outputs_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_threads": {
+            "value": 4,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "state_reuse": {
+            "value": "sequence_copy",
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          }
+        }
+      },
+      "macos-decision": {
+        "engine_peak_mib": {
+          "value": 260.0,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "engine_load_increment_bytes": {
+          "value": 252707776,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "model": {
+          "value": "basal-omni-pico-Q8_0",
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "envelope": {
+          "build": {
+            "xcframework_release_tag": "llamacpp-b12110-54c34245c6b8",
+            "binary_sha256": {
+              "macos-arm64": "882fe2687f5ad4d146ccb81687f11232a88b7a5ed2ff5020a94a511b1680b6c6"
+            },
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_seq_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ctx": {
+            "value": 2048,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_batch": {
+            "value": 512,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ubatch": {
+            "value": 128,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_outputs_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_threads": {
+            "value": 4,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "state_reuse": {
+            "value": "sequence_copy",
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          }
+        }
+      }
+    }
+  },
+  "values": [
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "engine_peak_mib",
+      "statistic": "peak",
+      "unit": "MiB",
+      "value": 188.13,
+      "outcome": "pass",
+      "min_value": 187.91,
+      "max_value": 188.17,
+      "threshold_pct": 0.12,
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 188.05
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "engine_load_increment_bytes",
+      "statistic": "max",
+      "unit": "bytes",
+      "value": 194315128,
+      "outcome": "pass",
+      "min_value": 194085704.0,
+      "max_value": 194364256.0,
+      "threshold_pct": 0.12,
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 194364232
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "cap_headroom_mib",
+      "statistic": "min",
+      "unit": "MiB",
+      "value": 541.83,
+      "threshold_pct": "none",
+      "threshold_reason": "derived headroom from peak footprint",
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 541.87
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "artifact_bytes",
+      "statistic": "exact",
+      "unit": "bytes",
+      "value": 811843104,
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 811843104
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "model_load_ms",
+      "statistic": "median",
+      "unit": "ms",
+      "value": 138.71,
+      "outcome": "pass",
+      "min_value": 137.03,
+      "max_value": 175.62,
+      "threshold_pct": 26.61,
+      "cause": {
+        "attribution": "Warm OS page cache and lower floor-mac background load (-34.92%) with zero inference code changes",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded model_load_ms=138.71 ms vs 213.14 ms baseline (-34.92%, threshold_pct=26.61%) on bench:macos-cpu-ref-qualification."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 213.14
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:typical_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 731.32,
+      "outcome": "pass",
+      "min_value": 727.15,
+      "max_value": 814.35,
+      "threshold_pct": 11.35,
+      "cause": {
+        "attribution": "Lower floor-mac background contention under exclusive device-lock + caffeinate with zero inference code changes (-16.89% on bench:macos-cpu-ref-qualification:typical_window_pl_q1)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded item_latency_p50_ms=731.32 ms vs 879.89 ms baseline (-16.89%, threshold_pct=11.35%) on bench:macos-cpu-ref-qualification:typical_window_pl_q1."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 879.89
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:typical_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 755.11,
+      "outcome": "pass",
+      "min_value": 742.93,
+      "max_value": 1163.71,
+      "threshold_pct": 54.11,
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 927.09
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:typical_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 755.11,
+      "outcome": "pass",
+      "min_value": 742.93,
+      "max_value": 1163.71,
+      "threshold_pct": 54.11,
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 927.09
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:typical_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 755.11,
+      "outcome": "pass",
+      "min_value": 742.93,
+      "max_value": 1163.71,
+      "threshold_pct": 54.11,
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 927.09
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:typical_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 1015.94,
+      "outcome": "pass",
+      "min_value": 999.98,
+      "max_value": 1100.2,
+      "threshold_pct": 8.29,
+      "cause": {
+        "attribution": "Lower floor-mac background contention under exclusive device-lock + caffeinate with zero inference code changes (-24.44% on bench:macos-cpu-ref-qualification:typical_window_pl_q3)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded item_latency_p50_ms=1015.94 ms vs 1344.53 ms baseline (-24.44%, threshold_pct=8.29%) on bench:macos-cpu-ref-qualification:typical_window_pl_q3."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 1344.53
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:typical_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 1078.33,
+      "outcome": "pass",
+      "min_value": 1017.55,
+      "max_value": 1424.22,
+      "threshold_pct": 32.08,
+      "cause": {
+        "attribution": "Lower floor-mac background contention under exclusive device-lock + caffeinate with zero inference code changes (-32.66% on bench:macos-cpu-ref-qualification:typical_window_pl_q3)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded item_latency_p95_ms=1078.33 ms vs 1601.35 ms baseline (-32.66%, threshold_pct=32.08%) on bench:macos-cpu-ref-qualification:typical_window_pl_q3."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 1601.35
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:typical_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 663.99,
+      "outcome": "pass",
+      "min_value": 626.7,
+      "max_value": 704.23,
+      "threshold_pct": 6.06,
+      "cause": {
+        "attribution": "Lower floor-mac background contention under exclusive device-lock + caffeinate with zero inference code changes (-29.15% on bench:macos-cpu-ref-qualification:typical_window_pl_q3)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded state_prefill_p95_ms=663.99 ms vs 937.19 ms baseline (-29.15%, threshold_pct=6.06%) on bench:macos-cpu-ref-qualification:typical_window_pl_q3."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 937.19
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:typical_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 149.77,
+      "outcome": "pass",
+      "min_value": 148.5,
+      "max_value": 284.77,
+      "threshold_pct": 90.14,
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 241.31
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 1813.02,
+      "outcome": "pass",
+      "min_value": 1797.79,
+      "max_value": 1831.29,
+      "threshold_pct": 1.01,
+      "cause": {
+        "attribution": "Lower floor-mac background contention under exclusive device-lock + caffeinate with zero inference code changes (-22.37% on bench:macos-cpu-ref-qualification)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded item_latency_p50_ms=1813.02 ms vs 2335.41 ms baseline (-22.37%, threshold_pct=1.01%) on bench:macos-cpu-ref-qualification."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 2335.41
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 1820.65,
+      "outcome": "pass",
+      "min_value": 1812.97,
+      "max_value": 1846.95,
+      "threshold_pct": 1.44,
+      "cause": {
+        "attribution": "Lower floor-mac background contention under exclusive device-lock + caffeinate with zero inference code changes (-35.69% on bench:macos-cpu-ref-qualification)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded item_latency_p95_ms=1820.65 ms vs 2831.19 ms baseline (-35.69%, threshold_pct=1.44%) on bench:macos-cpu-ref-qualification."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 2831.19
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 622.27,
+      "outcome": "pass",
+      "min_value": 619.94,
+      "max_value": 624.08,
+      "threshold_pct": 0.37,
+      "cause": {
+        "attribution": "Lower floor-mac background contention under exclusive device-lock + caffeinate with zero inference code changes (-34.99% on bench:macos-cpu-ref-qualification)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded state_prefill_p95_ms=622.27 ms vs 957.12 ms baseline (-34.99%, threshold_pct=0.37%) on bench:macos-cpu-ref-qualification."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 957.12
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 155.22,
+      "outcome": "pass",
+      "min_value": 153.74,
+      "max_value": 158.34,
+      "threshold_pct": 2.01,
+      "cause": {
+        "attribution": "Lower floor-mac background contention under exclusive device-lock + caffeinate with zero inference code changes (-37.10% on bench:macos-cpu-ref-qualification)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded decode_ms=155.22 ms vs 246.78 ms baseline (-37.10%, threshold_pct=2.01%) on bench:macos-cpu-ref-qualification."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 246.78
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 957.96,
+      "outcome": "pass",
+      "min_value": 954.5,
+      "max_value": 959.08,
+      "threshold_pct": 0.36,
+      "cause": {
+        "attribution": "Lower floor-mac background contention under exclusive device-lock + caffeinate with zero inference code changes (-38.29% on bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q1)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded item_latency_p50_ms=957.96 ms vs 1552.37 ms baseline (-38.29%, threshold_pct=0.36%) on bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q1."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 1552.37
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 960.66,
+      "outcome": "pass",
+      "min_value": 958.33,
+      "max_value": 1027.9,
+      "threshold_pct": 7.0,
+      "cause": {
+        "attribution": "Lower floor-mac background contention under exclusive device-lock + caffeinate with zero inference code changes (-40.69% on bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q1)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded item_latency_p95_ms=960.66 ms vs 1619.72 ms baseline (-40.69%, threshold_pct=7.0%) on bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q1."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 1619.72
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 960.66,
+      "outcome": "pass",
+      "min_value": 958.33,
+      "max_value": 1027.9,
+      "threshold_pct": 7.0,
+      "cause": {
+        "attribution": "Lower floor-mac background contention under exclusive device-lock + caffeinate with zero inference code changes (-40.69% on bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q1)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded state_prefill_p95_ms=960.66 ms vs 1619.72 ms baseline (-40.69%, threshold_pct=7.0%) on bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q1."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 1619.72
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 960.66,
+      "outcome": "pass",
+      "min_value": 958.33,
+      "max_value": 1027.9,
+      "threshold_pct": 7.0,
+      "cause": {
+        "attribution": "Lower floor-mac background contention under exclusive device-lock + caffeinate with zero inference code changes (-40.69% on bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q1)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded decode_ms=960.66 ms vs 1619.72 ms baseline (-40.69%, threshold_pct=7.0%) on bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q1."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 1619.72
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 1649.16,
+      "outcome": "pass",
+      "min_value": 1639.25,
+      "max_value": 1721.73,
+      "threshold_pct": 4.4,
+      "cause": {
+        "attribution": "Lower floor-mac background contention under exclusive device-lock + caffeinate with zero inference code changes (-39.89% on bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q3)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded item_latency_p50_ms=1649.16 ms vs 2743.50 ms baseline (-39.89%, threshold_pct=4.4%) on bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q3."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 2743.5
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 1678.37,
+      "outcome": "pass",
+      "min_value": 1671.92,
+      "max_value": 1837.46,
+      "threshold_pct": 9.48,
+      "cause": {
+        "attribution": "Lower floor-mac background contention under exclusive device-lock + caffeinate with zero inference code changes (-40.70% on bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q3)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded item_latency_p95_ms=1678.37 ms vs 2830.29 ms baseline (-40.70%, threshold_pct=9.48%) on bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q3."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 2830.29
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 617.8,
+      "outcome": "pass",
+      "min_value": 600.54,
+      "max_value": 630.14,
+      "threshold_pct": 2.79,
+      "cause": {
+        "attribution": "Lower floor-mac background contention under exclusive device-lock + caffeinate with zero inference code changes (-39.77% on bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q3)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded state_prefill_p95_ms=617.80 ms vs 1025.77 ms baseline (-39.77%, threshold_pct=2.79%) on bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q3."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 1025.77
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 364.8,
+      "outcome": "pass",
+      "min_value": 357.22,
+      "max_value": 428.94,
+      "threshold_pct": 17.58,
+      "cause": {
+        "attribution": "Lower floor-mac background contention under exclusive device-lock + caffeinate with zero inference code changes (-40.79% on bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q3)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded decode_ms=364.80 ms vs 616.14 ms baseline (-40.79%, threshold_pct=17.58%) on bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q3."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 616.14
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q9",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 3865.94,
+      "outcome": "pass",
+      "min_value": 3816.64,
+      "max_value": 3915.62,
+      "threshold_pct": 1.29,
+      "cause": {
+        "attribution": "Lower floor-mac background contention under exclusive device-lock + caffeinate with zero inference code changes (-42.22% on bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q9)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded item_latency_p50_ms=3865.94 ms vs 6690.92 ms baseline (-42.22%, threshold_pct=1.29%) on bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q9."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 6690.92
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q9",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 3865.94,
+      "outcome": "pass",
+      "min_value": 3816.64,
+      "max_value": 3915.62,
+      "threshold_pct": 1.29,
+      "cause": {
+        "attribution": "Lower floor-mac background contention under exclusive device-lock + caffeinate with zero inference code changes (-42.22% on bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q9)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded item_latency_p95_ms=3865.94 ms vs 6690.92 ms baseline (-42.22%, threshold_pct=1.29%) on bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q9."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 6690.92
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q9",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 604.49,
+      "outcome": "pass",
+      "min_value": 602.22,
+      "max_value": 643.2,
+      "threshold_pct": 6.4,
+      "cause": {
+        "attribution": "Lower floor-mac background contention under exclusive device-lock + caffeinate with zero inference code changes (-35.17% on bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q9)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded state_prefill_p95_ms=604.49 ms vs 932.39 ms baseline (-35.17%, threshold_pct=6.4%) on bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q9."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 932.39
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q9",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 371.9,
+      "outcome": "pass",
+      "min_value": 364.55,
+      "max_value": 394.16,
+      "threshold_pct": 5.99,
+      "cause": {
+        "attribution": "Lower floor-mac background contention under exclusive device-lock + caffeinate with zero inference code changes (-47.99% on bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q9)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded decode_ms=371.90 ms vs 715.07 ms baseline (-47.99%, threshold_pct=5.99%) on bench:macos-cpu-ref-qualification:worst_case_pl_5ans_window_pl_q9."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 715.07
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "readout_all_finite",
+      "statistic": "exact",
+      "unit": "boolean",
+      "value": true,
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": true
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_reuse_delta",
+      "statistic": "max",
+      "unit": "prob",
+      "value": 0.0,
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 0.0
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-cpu-ref-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "terminations",
+      "statistic": "exact",
+      "unit": "count",
+      "value": 0,
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-223627Z-floor-mac-macos-cpu-ref-0c4f311.json",
+      "baseline_value": 0
+    }
+  ],
+  "build": "macos-cpu-ref",
+  "observed_envelope": {
+    "n_ctx": 2048,
+    "n_batch": 512,
+    "n_ubatch": 128,
+    "n_threads": 4,
+    "n_seq_max": 2,
+    "n_outputs_max": 2,
+    "state_reuse": "sequence_copy"
+  },
+  "observed_binary_sha256": {
+    "macos-arm64": "9d484db7ee3a61d32f6abff3e134b9bb8f0ac1d8cb39a1363a646c6fc822b6bf"
+  },
+  "hardware_model": "Mac16,12"
+}

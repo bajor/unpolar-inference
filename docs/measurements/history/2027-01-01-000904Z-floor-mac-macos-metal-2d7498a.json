@@ -1,0 +1,901 @@
+{
+  "schema": 1,
+  "record_id": "2027-01-01-000904Z-floor-mac-macos-metal-2d7498a",
+  "recorded_at_utc": "2027-01-01T00:09:04Z",
+  "measured_commit": "2d7498a74e34570cd67adb3dd9c09c09456ee7dd",
+  "baseline_main_commit": "a0e74957eb114cfdbbdbbd9e0ef94a3350c71d4b",
+  "code_tree_hash": "sha256:c739b4c3979cb16654e7422b2d059bfdcb27684cdde3fa9a8bf399b8c9f4e5f1",
+  "device_or_host": "floor-mac",
+  "os_version": {
+    "name": "macOS",
+    "version": "26.5.2",
+    "build": "25F84"
+  },
+  "tool_versions": {
+    "swift": "Apple Swift version 6.3.3",
+    "xcode": "Xcode 26.6 Build version 17F113",
+    "python": "3.14.6"
+  },
+  "workload": "inference-metrics-history",
+  "outcome": "pass",
+  "envelope_snapshot": {
+    "contract_version": 7,
+    "profiles": {
+      "ios-decision": {
+        "engine_peak_mib": {
+          "value": 110.0,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "engine_load_increment_bytes": {
+          "value": 110690856,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "model": {
+          "value": "pico-t",
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "envelope": {
+          "build": {
+            "xcframework_release_tag": "llamacpp-b12110-54c34245c6b8",
+            "binary_sha256": {
+              "ios-arm64": "05b1df33d1a5803a510b80b69fd70a79ff8d0a28875d138f4b7147e4ce9411a4",
+              "ios-arm64-simulator": "cb3a381cc2da7e8b9daac9b60148c22ac6fcf6934dfa340c8e3b2fb6fbbf5faa"
+            },
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_seq_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ctx": {
+            "value": 1024,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_batch": {
+            "value": 512,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ubatch": {
+            "value": 64,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_outputs_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_threads": {
+            "value": 4,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "state_reuse": {
+            "value": "sequence_copy",
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          }
+        }
+      },
+      "macos-decision": {
+        "engine_peak_mib": {
+          "value": 260.0,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "engine_load_increment_bytes": {
+          "value": 252707776,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "model": {
+          "value": "basal-omni-pico-Q8_0",
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "envelope": {
+          "build": {
+            "xcframework_release_tag": "llamacpp-b12110-54c34245c6b8",
+            "binary_sha256": {
+              "macos-arm64": "882fe2687f5ad4d146ccb81687f11232a88b7a5ed2ff5020a94a511b1680b6c6"
+            },
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_seq_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ctx": {
+            "value": 2048,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_batch": {
+            "value": 512,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ubatch": {
+            "value": 128,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_outputs_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_threads": {
+            "value": 4,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "state_reuse": {
+            "value": "sequence_copy",
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          }
+        }
+      }
+    }
+  },
+  "values": [
+    {
+      "metric": "dec01_golden_pass",
+      "statistic": "exact",
+      "unit": "boolean",
+      "value": true,
+      "workload": "decisions-check:macos-decision",
+      "command": "swift build --disable-keychain -Xswiftc -warnings-as-errors && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$MAC_MODEL_DIR/macos-decision.release.json\" --profile macos-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\"",
+      "threshold_pct": 0,
+      "outcome": "pass"
+    },
+    {
+      "metric": "full_package_build_pass",
+      "statistic": "exact",
+      "unit": "boolean",
+      "value": true,
+      "workload": "decisions-check:macos-decision",
+      "command": "swift build --disable-keychain -Xswiftc -warnings-as-errors && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$MAC_MODEL_DIR/macos-decision.release.json\" --profile macos-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\"",
+      "threshold_pct": 0,
+      "outcome": "pass"
+    },
+    {
+      "metric": "readout_all_finite",
+      "statistic": "exact",
+      "unit": "boolean",
+      "value": true,
+      "workload": "decisions-check:macos-decision",
+      "command": "swift build --disable-keychain -Xswiftc -warnings-as-errors && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$MAC_MODEL_DIR/macos-decision.release.json\" --profile macos-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\"",
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": true
+    },
+    {
+      "metric": "state_reuse_delta",
+      "statistic": "max",
+      "unit": "prob",
+      "value": 0.0,
+      "workload": "decisions-check:macos-decision",
+      "command": "swift build --disable-keychain -Xswiftc -warnings-as-errors && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$MAC_MODEL_DIR/macos-decision.release.json\" --profile macos-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\"",
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 0.0
+    },
+    {
+      "metric": "reference_delta",
+      "statistic": "max",
+      "unit": "prob",
+      "value": 0.0001867,
+      "workload": "decisions-check:macos-decision",
+      "command": "swift build --disable-keychain -Xswiftc -warnings-as-errors && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$MAC_MODEL_DIR/macos-decision.release.json\" --profile macos-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\"",
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 0.0001867
+    },
+    {
+      "metric": "dec01_golden_pass",
+      "statistic": "exact",
+      "unit": "boolean",
+      "value": true,
+      "workload": "decisions-check:ios-decision",
+      "command": "swift build --disable-keychain -Xswiftc -warnings-as-errors && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$IOS_MODEL_DIR/ios-decision.release.json\" --profile ios-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\" --derivation-record \"$MANIFESTS_DIR/pico-t-derivation-record.json\" --parent-model \"$MAC_MODEL_DIR/basal-omni-pico-Q8_0.gguf\"",
+      "threshold_pct": 0,
+      "outcome": "pass"
+    },
+    {
+      "metric": "full_package_build_pass",
+      "statistic": "exact",
+      "unit": "boolean",
+      "value": true,
+      "workload": "decisions-check:ios-decision",
+      "command": "swift build --disable-keychain -Xswiftc -warnings-as-errors && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$IOS_MODEL_DIR/ios-decision.release.json\" --profile ios-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\" --derivation-record \"$MANIFESTS_DIR/pico-t-derivation-record.json\" --parent-model \"$MAC_MODEL_DIR/basal-omni-pico-Q8_0.gguf\"",
+      "threshold_pct": 0,
+      "outcome": "pass"
+    },
+    {
+      "metric": "readout_all_finite",
+      "statistic": "exact",
+      "unit": "boolean",
+      "value": true,
+      "workload": "decisions-check:ios-decision",
+      "command": "swift build --disable-keychain -Xswiftc -warnings-as-errors && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$IOS_MODEL_DIR/ios-decision.release.json\" --profile ios-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\" --derivation-record \"$MANIFESTS_DIR/pico-t-derivation-record.json\" --parent-model \"$MAC_MODEL_DIR/basal-omni-pico-Q8_0.gguf\"",
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": true
+    },
+    {
+      "metric": "state_reuse_delta",
+      "statistic": "max",
+      "unit": "prob",
+      "value": 0.0010084,
+      "workload": "decisions-check:ios-decision",
+      "command": "swift build --disable-keychain -Xswiftc -warnings-as-errors && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$IOS_MODEL_DIR/ios-decision.release.json\" --profile ios-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\" --derivation-record \"$MANIFESTS_DIR/pico-t-derivation-record.json\" --parent-model \"$MAC_MODEL_DIR/basal-omni-pico-Q8_0.gguf\"",
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 0.0010084
+    },
+    {
+      "metric": "trim_divergence",
+      "statistic": "max",
+      "unit": "prob",
+      "value": 0.0,
+      "workload": "decisions-check:ios-decision",
+      "command": "swift build --disable-keychain -Xswiftc -warnings-as-errors && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$IOS_MODEL_DIR/ios-decision.release.json\" --profile ios-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\" --derivation-record \"$MANIFESTS_DIR/pico-t-derivation-record.json\" --parent-model \"$MAC_MODEL_DIR/basal-omni-pico-Q8_0.gguf\"",
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 0.0
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "engine_peak_mib",
+      "statistic": "peak",
+      "unit": "MiB",
+      "value": 244.88,
+      "outcome": "pass",
+      "min_value": 244.03,
+      "max_value": 245.7,
+      "threshold_pct": 0.35,
+      "cause": {
+        "attribution": "Minor macOS Metal/XPC page-pool allocation jitter (+0.59%) with zero inference code changes",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded engine_peak_mib=244.88 MiB (max_value=245.7 MiB) vs 243.45 MiB baseline (+0.59%, threshold_pct=0.35%), within the 260.00 MiB contract/profiles.yaml bound and 730.00 MiB cap."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 243.45
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "engine_load_increment_bytes",
+      "statistic": "max",
+      "unit": "bytes",
+      "value": 252052488,
+      "outcome": "pass",
+      "min_value": 251118576.0,
+      "max_value": 252888072.0,
+      "threshold_pct": 0.37,
+      "cause": {
+        "attribution": "Minor macOS Metal/XPC page-pool allocation jitter (+0.51%) with zero inference code changes",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded engine_load_increment_bytes=252,052,488 B (3-run max_value=252,888,072 B) vs 250,774,512 B baseline (+0.51%, threshold_pct=0.37%), compared against the 252,707,776 B contract/profiles.yaml reference (peak RSS stays within the 260.00 MiB bound and 730.00 MiB cap)."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 250774512
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "cap_headroom_mib",
+      "statistic": "min",
+      "unit": "MiB",
+      "value": 484.3,
+      "threshold_pct": "none",
+      "threshold_reason": "derived headroom from peak footprint",
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 484.75
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "artifact_bytes",
+      "statistic": "exact",
+      "unit": "bytes",
+      "value": 811843104,
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 811843104
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "model_load_ms",
+      "statistic": "median",
+      "unit": "ms",
+      "value": 174.24,
+      "outcome": "pass",
+      "min_value": 166.74,
+      "max_value": 339.63,
+      "threshold_pct": 94.92,
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 177.82
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:typical_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 280.35,
+      "outcome": "pass",
+      "min_value": 275.12,
+      "max_value": 283.18,
+      "threshold_pct": 1.87,
+      "cause": {
+        "attribution": "Lower floor-mac background contention and clean Safari state under exclusive device-lock + caffeinate with zero inference code changes (-38.07% on bench:macos-metal-qualification:typical_window_pl_q1)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded item_latency_p50_ms=280.35 ms vs 452.72 ms baseline (-38.07%, threshold_pct=1.87%) on bench:macos-metal-qualification:typical_window_pl_q1."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 452.72
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:typical_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 333.8,
+      "outcome": "pass",
+      "min_value": 322.24,
+      "max_value": 339.8,
+      "threshold_pct": 3.46,
+      "cause": {
+        "attribution": "Lower floor-mac background contention and clean Safari state under exclusive device-lock + caffeinate with zero inference code changes (-51.31% on bench:macos-metal-qualification:typical_window_pl_q1)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded item_latency_p95_ms=333.80 ms vs 685.53 ms baseline (-51.31%, threshold_pct=3.46%) on bench:macos-metal-qualification:typical_window_pl_q1."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 685.53
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:typical_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 332.69,
+      "outcome": "pass",
+      "min_value": 321.62,
+      "max_value": 339.14,
+      "threshold_pct": 3.33,
+      "cause": {
+        "attribution": "Lower floor-mac background contention and clean Safari state under exclusive device-lock + caffeinate with zero inference code changes (-51.41% on bench:macos-metal-qualification:typical_window_pl_q1)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded state_prefill_p95_ms=332.69 ms vs 684.71 ms baseline (-51.41%, threshold_pct=3.33%) on bench:macos-metal-qualification:typical_window_pl_q1."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 684.71
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:typical_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 332.69,
+      "outcome": "pass",
+      "min_value": 321.62,
+      "max_value": 339.14,
+      "threshold_pct": 3.33,
+      "cause": {
+        "attribution": "Lower floor-mac background contention and clean Safari state under exclusive device-lock + caffeinate with zero inference code changes (-51.41% on bench:macos-metal-qualification:typical_window_pl_q1)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded decode_ms=332.69 ms vs 684.71 ms baseline (-51.41%, threshold_pct=3.33%) on bench:macos-metal-qualification:typical_window_pl_q1."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 684.71
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:typical_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 379.16,
+      "outcome": "pass",
+      "min_value": 377.14,
+      "max_value": 380.33,
+      "threshold_pct": 0.53,
+      "cause": {
+        "attribution": "Lower floor-mac background contention and clean Safari state under exclusive device-lock + caffeinate with zero inference code changes (-45.44% on bench:macos-metal-qualification:typical_window_pl_q3)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded item_latency_p50_ms=379.16 ms vs 694.97 ms baseline (-45.44%, threshold_pct=0.53%) on bench:macos-metal-qualification:typical_window_pl_q3."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 694.97
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:typical_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 410.9,
+      "outcome": "pass",
+      "min_value": 410.34,
+      "max_value": 411.14,
+      "threshold_pct": 0.14,
+      "cause": {
+        "attribution": "Lower floor-mac background contention and clean Safari state under exclusive device-lock + caffeinate with zero inference code changes (-56.29% on bench:macos-metal-qualification:typical_window_pl_q3)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded item_latency_p95_ms=410.90 ms vs 940.00 ms baseline (-56.29%, threshold_pct=0.14%) on bench:macos-metal-qualification:typical_window_pl_q3."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 940.0
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:typical_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 264.99,
+      "outcome": "pass",
+      "min_value": 263.93,
+      "max_value": 266.87,
+      "threshold_pct": 0.71,
+      "cause": {
+        "attribution": "Lower floor-mac background contention and clean Safari state under exclusive device-lock + caffeinate with zero inference code changes (-55.49% on bench:macos-metal-qualification:typical_window_pl_q3)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded state_prefill_p95_ms=264.99 ms vs 595.30 ms baseline (-55.49%, threshold_pct=0.71%) on bench:macos-metal-qualification:typical_window_pl_q3."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 595.3
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:typical_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 49.73,
+      "outcome": "pass",
+      "min_value": 49.05,
+      "max_value": 49.78,
+      "threshold_pct": 1.37,
+      "cause": {
+        "attribution": "Lower floor-mac background contention and clean Safari state under exclusive device-lock + caffeinate with zero inference code changes (-56.93% on bench:macos-metal-qualification:typical_window_pl_q3)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded decode_ms=49.73 ms vs 115.47 ms baseline (-56.93%, threshold_pct=1.37%) on bench:macos-metal-qualification:typical_window_pl_q3."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 115.47
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 647.26,
+      "outcome": "pass",
+      "min_value": 631.08,
+      "max_value": 675.39,
+      "threshold_pct": 4.35,
+      "cause": {
+        "attribution": "Lower floor-mac background contention and clean Safari state under exclusive device-lock + caffeinate with zero inference code changes (-34.94% on bench:macos-metal-qualification)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded item_latency_p50_ms=647.26 ms vs 994.93 ms baseline (-34.94%, threshold_pct=4.35%) on bench:macos-metal-qualification."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 994.93
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 710.27,
+      "outcome": "pass",
+      "min_value": 707.01,
+      "max_value": 713.89,
+      "threshold_pct": 0.51,
+      "cause": {
+        "attribution": "Lower floor-mac background contention and clean Safari state under exclusive device-lock + caffeinate with zero inference code changes (-32.21% on bench:macos-metal-qualification)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded item_latency_p95_ms=710.27 ms vs 1047.78 ms baseline (-32.21%, threshold_pct=0.51%) on bench:macos-metal-qualification."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 1047.78
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 262.95,
+      "outcome": "pass",
+      "min_value": 259.93,
+      "max_value": 273.63,
+      "threshold_pct": 4.06,
+      "cause": {
+        "attribution": "Lower floor-mac background contention and clean Safari state under exclusive device-lock + caffeinate with zero inference code changes (-38.11% on bench:macos-metal-qualification)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded state_prefill_p95_ms=262.95 ms vs 424.85 ms baseline (-38.11%, threshold_pct=4.06%) on bench:macos-metal-qualification."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 424.85
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 56.88,
+      "outcome": "pass",
+      "min_value": 56.73,
+      "max_value": 60.45,
+      "threshold_pct": 6.28,
+      "cause": {
+        "attribution": "Lower floor-mac background contention and clean Safari state under exclusive device-lock + caffeinate with zero inference code changes (-34.91% on bench:macos-metal-qualification)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded decode_ms=56.88 ms vs 87.39 ms baseline (-34.91%, threshold_pct=6.28%) on bench:macos-metal-qualification."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 87.39
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 355.97,
+      "outcome": "pass",
+      "min_value": 355.89,
+      "max_value": 355.99,
+      "threshold_pct": 0.02,
+      "cause": {
+        "attribution": "Lower floor-mac background contention and clean Safari state under exclusive device-lock + caffeinate with zero inference code changes (-32.67% on bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q1)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded item_latency_p50_ms=355.97 ms vs 528.72 ms baseline (-32.67%, threshold_pct=0.02%) on bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q1."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 528.72
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 389.03,
+      "outcome": "pass",
+      "min_value": 375.95,
+      "max_value": 399.16,
+      "threshold_pct": 3.36,
+      "cause": {
+        "attribution": "Lower floor-mac background contention and clean Safari state under exclusive device-lock + caffeinate with zero inference code changes (-34.15% on bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q1)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded item_latency_p95_ms=389.03 ms vs 590.79 ms baseline (-34.15%, threshold_pct=3.36%) on bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q1."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 590.79
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 388.16,
+      "outcome": "pass",
+      "min_value": 375.32,
+      "max_value": 398.51,
+      "threshold_pct": 3.31,
+      "cause": {
+        "attribution": "Lower floor-mac background contention and clean Safari state under exclusive device-lock + caffeinate with zero inference code changes (-34.22% on bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q1)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded state_prefill_p95_ms=388.16 ms vs 590.08 ms baseline (-34.22%, threshold_pct=3.31%) on bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q1."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 590.08
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 388.16,
+      "outcome": "pass",
+      "min_value": 375.32,
+      "max_value": 398.51,
+      "threshold_pct": 3.31,
+      "cause": {
+        "attribution": "Lower floor-mac background contention and clean Safari state under exclusive device-lock + caffeinate with zero inference code changes (-34.22% on bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q1)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded decode_ms=388.16 ms vs 590.08 ms baseline (-34.22%, threshold_pct=3.31%) on bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q1."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 590.08
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 626.82,
+      "outcome": "pass",
+      "min_value": 614.89,
+      "max_value": 629.41,
+      "threshold_pct": 1.9,
+      "cause": {
+        "attribution": "Lower floor-mac background contention and clean Safari state under exclusive device-lock + caffeinate with zero inference code changes (-36.93% on bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q3)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded item_latency_p50_ms=626.82 ms vs 993.77 ms baseline (-36.93%, threshold_pct=1.9%) on bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q3."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 993.77
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 663.78,
+      "outcome": "pass",
+      "min_value": 651.24,
+      "max_value": 667.88,
+      "threshold_pct": 1.89,
+      "cause": {
+        "attribution": "Lower floor-mac background contention and clean Safari state under exclusive device-lock + caffeinate with zero inference code changes (-34.16% on bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q3)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded item_latency_p95_ms=663.78 ms vs 1008.23 ms baseline (-34.16%, threshold_pct=1.89%) on bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q3."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 1008.23
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 254.0,
+      "outcome": "pass",
+      "min_value": 253.63,
+      "max_value": 255.85,
+      "threshold_pct": 0.73,
+      "cause": {
+        "attribution": "Lower floor-mac background contention and clean Safari state under exclusive device-lock + caffeinate with zero inference code changes (-28.46% on bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q3)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded state_prefill_p95_ms=254.00 ms vs 355.05 ms baseline (-28.46%, threshold_pct=0.73%) on bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q3."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 355.05
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 136.72,
+      "outcome": "pass",
+      "min_value": 131.97,
+      "max_value": 138.22,
+      "threshold_pct": 3.47,
+      "cause": {
+        "attribution": "Lower floor-mac background contention and clean Safari state under exclusive device-lock + caffeinate with zero inference code changes (-38.73% on bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q3)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded decode_ms=136.72 ms vs 223.13 ms baseline (-38.73%, threshold_pct=3.47%) on bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q3."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 223.13
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q9",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 1404.92,
+      "outcome": "pass",
+      "min_value": 1402.63,
+      "max_value": 1405.06,
+      "threshold_pct": 0.16,
+      "cause": {
+        "attribution": "Lower floor-mac background contention and clean Safari state under exclusive device-lock + caffeinate with zero inference code changes (-35.35% on bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q9)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded item_latency_p50_ms=1404.92 ms vs 2173.04 ms baseline (-35.35%, threshold_pct=0.16%) on bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q9."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 2173.04
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q9",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 1453.32,
+      "outcome": "pass",
+      "min_value": 1451.51,
+      "max_value": 1454.83,
+      "threshold_pct": 0.12,
+      "cause": {
+        "attribution": "Lower floor-mac background contention and clean Safari state under exclusive device-lock + caffeinate with zero inference code changes (-38.80% on bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q9)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded item_latency_p95_ms=1453.32 ms vs 2374.71 ms baseline (-38.80%, threshold_pct=0.12%) on bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q9."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 2374.71
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q9",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 259.7,
+      "outcome": "pass",
+      "min_value": 254.39,
+      "max_value": 264.24,
+      "threshold_pct": 2.04,
+      "cause": {
+        "attribution": "Lower floor-mac background contention and clean Safari state under exclusive device-lock + caffeinate with zero inference code changes (-35.37% on bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q9)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded state_prefill_p95_ms=259.70 ms vs 401.80 ms baseline (-35.37%, threshold_pct=2.04%) on bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q9."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 401.8
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q9",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 134.3,
+      "outcome": "pass",
+      "min_value": 133.14,
+      "max_value": 136.31,
+      "threshold_pct": 1.5,
+      "cause": {
+        "attribution": "Lower floor-mac background contention and clean Safari state under exclusive device-lock + caffeinate with zero inference code changes (-41.64% on bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q9)",
+        "method": "git diff --stat origin/main..2d7498a -- Sources/DecisionKit/ Sources/BasalRuntime/ contract/ bench/ Package.swift Package.resolved tools/llama/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/DecisionKit/, Sources/BasalRuntime/, contract/, bench/, Package.swift, Package.resolved, or tools/llama/ (changes are confined to Sources/decisions/, Sources/perf-charts/, Tests/DecisionKitTests/, tools/, .github/, and Makefile). Recorded decode_ms=134.30 ms vs 230.13 ms baseline (-41.64%, threshold_pct=1.5%) on bench:macos-metal-qualification:worst_case_pl_5ans_window_pl_q9."
+      },
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 230.13
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "model_load_warm_ms",
+      "statistic": "max",
+      "unit": "ms",
+      "value": 174.67,
+      "outcome": "pass",
+      "min_value": 167.61,
+      "max_value": 174.67,
+      "threshold_pct": "none",
+      "threshold_reason": "fewer than 3 runs available for noise band",
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 183.42
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "wired_memory_delta_mib",
+      "statistic": "exact",
+      "unit": "MiB",
+      "value": -56.73,
+      "threshold_pct": "none",
+      "threshold_reason": "single 200s idle lifecycle hold per qualification run",
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 29.95
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "reference_delta",
+      "statistic": "max",
+      "unit": "prob",
+      "value": 0.001342,
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 0.001342
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "readout_all_finite",
+      "statistic": "exact",
+      "unit": "boolean",
+      "value": true,
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": true
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "state_reuse_delta",
+      "statistic": "max",
+      "unit": "prob",
+      "value": 0.0,
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 0.0
+    },
+    {
+      "profile": "macos-decision",
+      "workload": "bench:macos-metal-qualification",
+      "command": "tools/device-lock acquire --device floor-mac -- python3 bench/qualification/macos/run_macos_qualification.py --build-dir \"$OUT_DIR/mac-qual-build\" --raw-out-dir \"$OUT_DIR/mac-qual-raw\" --out-json \"$OUT_DIR/mac-qual-summary.json\"",
+      "metric": "terminations",
+      "statistic": "exact",
+      "unit": "count",
+      "value": 0,
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2026-12-31-223554Z-floor-mac-macos-metal-0c4f311.json",
+      "baseline_value": 0
+    }
+  ],
+  "build": "macos-metal",
+  "observed_envelope": {
+    "n_ctx": 2048,
+    "n_batch": 512,
+    "n_ubatch": 128,
+    "n_threads": 4,
+    "n_seq_max": 2,
+    "n_outputs_max": 2,
+    "state_reuse": "sequence_copy"
+  },
+  "observed_binary_sha256": {
+    "macos-arm64": "882fe2687f5ad4d146ccb81687f11232a88b7a5ed2ff5020a94a511b1680b6c6"
+  },
+  "hardware_model": "Mac16,12"
+}
