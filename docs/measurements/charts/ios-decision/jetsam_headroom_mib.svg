@@ -29,22 +29,36 @@
       <text x="88.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">2c4988a</text>
     </g>
     <g class="commit-tick" data-commit="0c4f311">
+      <line x1="466.00" y1="336.00" x2="466.00" y2="341.00" stroke="#64748b" stroke-width="1" />
+      <text x="466.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">0c4f311</text>
+    </g>
+    <g class="commit-tick" data-commit="2d7498a">
       <line x1="844.00" y1="336.00" x2="844.00" y2="341.00" stroke="#64748b" stroke-width="1" />
-      <text x="844.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">0c4f311</text>
+      <text x="844.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">2d7498a</text>
     </g>
   </g>
-  <g class="series" data-series="floor-mobile (ios-cpu-blas)" stroke="#1d4ed8">
-    <polyline fill="none" stroke="#1d4ed8" stroke-width="2" points="88.00,103.86 844.00,104.12" />
+  <g class="series" data-series="floor-mobile (ios-cpu-blas) [bench:ios-qualification]" stroke="#1d4ed8">
+    <polyline fill="none" stroke="#1d4ed8" stroke-width="2" points="88.00,103.86 466.00,104.12 844.00,103.86" />
     <g class="point" data-commit="2c4988a" data-median="71.67" data-min="71.67" data-max="71.67" data-runs="1" data-outcome="pass" data-above-noise-band="false">
       <circle class="median-point" cx="88.00" cy="103.86" r="4" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.2" />
     </g>
     <g class="point" data-commit="0c4f311" data-median="71.59" data-min="71.59" data-max="71.59" data-runs="1" data-outcome="pass" data-above-noise-band="false">
-      <circle class="median-point" cx="844.00" cy="104.12" r="4" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.2" />
+      <circle class="median-point" cx="466.00" cy="104.12" r="4" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.2" />
+    </g>
+    <g class="point" data-commit="2d7498a" data-median="71.67" data-min="71.67" data-max="71.67" data-runs="1" data-outcome="pass" data-above-noise-band="false">
+      <circle class="median-point" cx="844.00" cy="103.86" r="4" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.2" />
+    </g>
+  </g>
+  <g class="series" data-series="floor-mobile (ios-cpu-blas) [bench:ios-real-load:tabs=14,posts=20,filters=3-5]" stroke="#047857">
+    <g class="point" data-commit="2d7498a" data-median="71.53" data-min="71.53" data-max="71.53" data-runs="1" data-outcome="pass" data-above-noise-band="false">
+      <circle class="median-point" cx="844.00" cy="104.31" r="4" fill="#047857" stroke="#ffffff" stroke-width="1.2" />
     </g>
   </g>
   <g id="legend">
     <circle cx="93.00" cy="402.00" r="4" fill="#1d4ed8" />
-    <text x="102.00" y="406.00" font-size="10.5" fill="#1e293b">floor-mobile (ios-cpu-blas)</text>
-    <text x="288.80" y="406.00" font-size="10.5" fill="#64748b">X = failed run | bars = min/max</text>
+    <text x="102.00" y="406.00" font-size="10.5" fill="#1e293b">floor-mobile (ios-cpu-blas) [bench:ios-qualification]</text>
+    <circle cx="93.00" cy="417.00" r="4" fill="#047857" />
+    <text x="102.00" y="421.00" font-size="10.5" fill="#1e293b">floor-mobile (ios-cpu-blas) [bench:ios-real-load:tabs=14,posts=20,filters=3-5]</text>
+    <text x="615.20" y="421.00" font-size="10.5" fill="#64748b">X = failed run | bars = min/max</text>
   </g>
 </svg>

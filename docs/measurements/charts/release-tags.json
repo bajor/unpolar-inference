@@ -1,0 +1,12 @@
+{
+  "releases" : {
+    "v1.0.0" : "68f23fb65e684bca9b9de9fd500f476e5f744403",
+    "v2.0.0" : "6d671aa96ad6ba42b4b77bd393e12a58321e7d81",
+    "v3.0.0" : "6b00a9b7dd4f9c7f47f30b8a7085965c9722988e",
+    "v4.0.0" : "b789a0700d17ec58dbfc8fbfaf3576083e67467f",
+    "v5.0.0" : "613a9b3c586af61c67d513c8b66eb16a7cbc8282",
+    "v6.0.0" : "61c4e37ed8b656e6b4f5a9532fdc108533eb35fb",
+    "v7.0.0" : "1c6f6186e36b5fe1b3c22883f7e07c28fa06dbfd"
+  },
+  "schema" : 1
+}
