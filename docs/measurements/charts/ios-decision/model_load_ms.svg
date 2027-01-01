@@ -11,20 +11,20 @@
     <line x1="88.00" y1="336.00" x2="844.00" y2="336.00" stroke="#e2e8f0" stroke-width="1" />
     <text x="80.00" y="340.00" text-anchor="end" font-size="11" fill="#475569">0.00</text>
     <line x1="88.00" y1="284.00" x2="844.00" y2="284.00" stroke="#e2e8f0" stroke-width="1" />
-    <text x="80.00" y="288.00" text-anchor="end" font-size="11" fill="#475569">134.21</text>
+    <text x="80.00" y="288.00" text-anchor="end" font-size="11" fill="#475569">249.40</text>
     <line x1="88.00" y1="232.00" x2="844.00" y2="232.00" stroke="#e2e8f0" stroke-width="1" />
-    <text x="80.00" y="236.00" text-anchor="end" font-size="11" fill="#475569">268.42</text>
+    <text x="80.00" y="236.00" text-anchor="end" font-size="11" fill="#475569">498.80</text>
     <line x1="88.00" y1="180.00" x2="844.00" y2="180.00" stroke="#e2e8f0" stroke-width="1" />
-    <text x="80.00" y="184.00" text-anchor="end" font-size="11" fill="#475569">402.63</text>
+    <text x="80.00" y="184.00" text-anchor="end" font-size="11" fill="#475569">748.20</text>
     <line x1="88.00" y1="128.00" x2="844.00" y2="128.00" stroke="#e2e8f0" stroke-width="1" />
-    <text x="80.00" y="132.00" text-anchor="end" font-size="11" fill="#475569">536.84</text>
+    <text x="80.00" y="132.00" text-anchor="end" font-size="11" fill="#475569">997.61</text>
     <line x1="88.00" y1="76.00" x2="844.00" y2="76.00" stroke="#e2e8f0" stroke-width="1" />
-    <text x="80.00" y="80.00" text-anchor="end" font-size="11" fill="#475569">671.05</text>
+    <text x="80.00" y="80.00" text-anchor="end" font-size="11" fill="#475569">1247.01</text>
     <text x="18" y="206.00" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" transform="rotate(-90 18 206.00)">ms</text>
   </g>
-  <g id="noise-band" class="noise-band" data-baseline="588.96" data-threshold-pct="1.73">
-    <rect x="88.00" y="103.86" width="756.00" height="7.90" fill="#93c5fd" fill-opacity="0.22" />
-    <line x1="88.00" y1="107.80" x2="844.00" y2="107.80" stroke="#60a5fa" stroke-width="1" stroke-dasharray="3 3" />
+  <g id="noise-band" class="noise-band" data-baseline="586.00" data-threshold-pct="90.00">
+    <rect x="88.00" y="103.86" width="756.00" height="219.92" fill="#93c5fd" fill-opacity="0.22" />
+    <line x1="88.00" y1="213.82" x2="844.00" y2="213.82" stroke="#60a5fa" stroke-width="1" stroke-dasharray="3 3" />
   </g>
   <g id="x-axis">
     <line x1="88.00" y1="336.00" x2="844.00" y2="336.00" stroke="#64748b" stroke-width="1.2" />
@@ -33,34 +33,45 @@
       <text x="88.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">2c4988a</text>
     </g>
     <g class="commit-tick" data-commit="0c4f311">
-      <line x1="466.00" y1="336.00" x2="466.00" y2="341.00" stroke="#64748b" stroke-width="1" />
-      <text x="466.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">0c4f311</text>
+      <line x1="340.00" y1="336.00" x2="340.00" y2="341.00" stroke="#64748b" stroke-width="1" />
+      <text x="340.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">0c4f311</text>
     </g>
-    <g class="commit-tick" data-commit="2d7498a">
+    <g class="commit-tick" data-commit="2d7498a" data-release-tag="v7.1.0">
+      <line x1="592.00" y1="336.00" x2="592.00" y2="341.00" stroke="#64748b" stroke-width="1" />
+      <text x="592.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">2d7498a</text>
+      <text x="592.00" y="371.00" text-anchor="middle" font-size="10" font-weight="700" fill="#047857">v7.1.0</text>
+    </g>
+    <g class="commit-tick" data-commit="216a45a">
       <line x1="844.00" y1="336.00" x2="844.00" y2="341.00" stroke="#64748b" stroke-width="1" />
-      <text x="844.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">2d7498a</text>
+      <text x="844.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">216a45a</text>
     </g>
   </g>
   <g class="series" data-series="floor-mobile (ios-cpu-blas)" stroke="#1d4ed8">
-    <polyline fill="none" stroke="#1d4ed8" stroke-width="2" points="88.00,314.43 466.00,107.80 844.00,108.95" />
+    <polyline fill="none" stroke="#1d4ed8" stroke-width="2" points="88.00,324.39 340.00,213.20 592.00,213.82 844.00,221.17" />
     <g class="point" data-commit="2c4988a" data-median="55.67" data-min="54.95" data-max="105.65" data-runs="1" data-outcome="pass" data-above-noise-band="false">
-      <line class="minmax-bar" x1="88.00" y1="295.07" x2="88.00" y2="314.71" stroke="#1d4ed8" stroke-width="1.4" />
-      <line x1="84.00" y1="295.07" x2="92.00" y2="295.07" stroke="#1d4ed8" stroke-width="1.4" />
-      <line x1="84.00" y1="314.71" x2="92.00" y2="314.71" stroke="#1d4ed8" stroke-width="1.4" />
-      <circle class="median-point" cx="88.00" cy="314.43" r="4" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.2" />
+      <line class="minmax-bar" x1="88.00" y1="313.97" x2="88.00" y2="324.54" stroke="#1d4ed8" stroke-width="1.4" />
+      <line x1="84.00" y1="313.97" x2="92.00" y2="313.97" stroke="#1d4ed8" stroke-width="1.4" />
+      <line x1="84.00" y1="324.54" x2="92.00" y2="324.54" stroke="#1d4ed8" stroke-width="1.4" />
+      <circle class="median-point" cx="88.00" cy="324.39" r="4" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.2" />
     </g>
     <g class="point" data-commit="0c4f311" data-median="588.96" data-min="55.17" data-max="593.07" data-runs="1" data-outcome="pass" data-above-noise-band="true">
-      <line class="minmax-bar" x1="466.00" y1="106.21" x2="466.00" y2="314.62" stroke="#1d4ed8" stroke-width="1.4" />
-      <line x1="462.00" y1="106.21" x2="470.00" y2="106.21" stroke="#1d4ed8" stroke-width="1.4" />
-      <line x1="462.00" y1="314.62" x2="470.00" y2="314.62" stroke="#1d4ed8" stroke-width="1.4" />
-      <circle class="above-noise-band" cx="466.00" cy="107.80" r="7" fill="none" stroke="#d97706" stroke-width="1.6" />
-      <circle class="median-point" cx="466.00" cy="107.80" r="4" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.2" />
+      <line class="minmax-bar" x1="340.00" y1="212.35" x2="340.00" y2="324.50" stroke="#1d4ed8" stroke-width="1.4" />
+      <line x1="336.00" y1="212.35" x2="344.00" y2="212.35" stroke="#1d4ed8" stroke-width="1.4" />
+      <line x1="336.00" y1="324.50" x2="344.00" y2="324.50" stroke="#1d4ed8" stroke-width="1.4" />
+      <circle class="above-noise-band" cx="340.00" cy="213.20" r="7" fill="none" stroke="#d97706" stroke-width="1.6" />
+      <circle class="median-point" cx="340.00" cy="213.20" r="4" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.2" />
     </g>
     <g class="point" data-commit="2d7498a" data-median="586.00" data-min="578.45" data-max="596.16" data-runs="1" data-outcome="pass" data-above-noise-band="false">
-      <line class="minmax-bar" x1="844.00" y1="105.02" x2="844.00" y2="111.88" stroke="#1d4ed8" stroke-width="1.4" />
-      <line x1="840.00" y1="105.02" x2="848.00" y2="105.02" stroke="#1d4ed8" stroke-width="1.4" />
-      <line x1="840.00" y1="111.88" x2="848.00" y2="111.88" stroke="#1d4ed8" stroke-width="1.4" />
-      <circle class="median-point" cx="844.00" cy="108.95" r="4" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.2" />
+      <line class="minmax-bar" x1="592.00" y1="211.70" x2="592.00" y2="215.39" stroke="#1d4ed8" stroke-width="1.4" />
+      <line x1="588.00" y1="211.70" x2="596.00" y2="211.70" stroke="#1d4ed8" stroke-width="1.4" />
+      <line x1="588.00" y1="215.39" x2="596.00" y2="215.39" stroke="#1d4ed8" stroke-width="1.4" />
+      <circle class="median-point" cx="592.00" cy="213.82" r="4" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.2" />
+    </g>
+    <g class="point" data-commit="216a45a" data-median="550.73" data-min="55.06" data-max="560.58" data-runs="1" data-outcome="pass" data-above-noise-band="false">
+      <line class="minmax-bar" x1="844.00" y1="219.12" x2="844.00" y2="324.52" stroke="#1d4ed8" stroke-width="1.4" />
+      <line x1="840.00" y1="219.12" x2="848.00" y2="219.12" stroke="#1d4ed8" stroke-width="1.4" />
+      <line x1="840.00" y1="324.52" x2="848.00" y2="324.52" stroke="#1d4ed8" stroke-width="1.4" />
+      <circle class="median-point" cx="844.00" cy="221.17" r="4" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.2" />
     </g>
   </g>
   <g id="legend">
