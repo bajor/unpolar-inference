@@ -1,0 +1,10 @@
+{
+  "releases": {
+    "v7.1.0": {
+      "commit": "3fa0dc3330182da69f47e007a0a4f72dc930c78f",
+      "evidence_ref": "https://github.com/bajor/unpolar-inference/actions/runs/53064308357"
+    }
+  },
+  "root_commit": "77d6064870356d9d0b8f9e62bf7b03bec46af1f9",
+  "schema": 1
+}
