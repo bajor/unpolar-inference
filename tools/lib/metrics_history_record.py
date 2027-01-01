@@ -841,14 +841,9 @@ def _default_device_metadata(
     if matches_local:
         return detected_hw, detected_os
     if device_or_host == "floor-mobile":
-        if hardware_model and hardware_model.startswith("iPad"):
-            os_name = "iPadOS"
-        else:
-            os_name = "iOS"
-    elif device_or_host == "floor-ipad":
-        os_name = "iPadOS"
-    elif device_or_host == "floor-iphone":
-        os_name = "iOS"
+        os_name = "iPadOS" if (hardware_model or "").startswith("iPad") else "iOS"
+    elif device_or_host in ("floor-ipad", "floor-iphone"):
+        os_name = "iPadOS" if device_or_host == "floor-ipad" else "iOS"
     elif device_or_host in HOST_MAC_CLASSES:
         os_name = "macOS"
     elif device_or_host in HOST_LINUX_CLASSES:
@@ -918,11 +913,7 @@ def write_history_entry(
         item.get("status") == "blocked" or item.get("outcome") == "blocked" for item in values
     )
     default_hw, default_os = _default_device_metadata(
-        device_or_host,
-        detected_hw,
-        detected_os,
-        is_blocked=all_blocked,
-        hardware_model=hardware_model,
+        device_or_host, detected_hw, detected_os, is_blocked=all_blocked, hardware_model=hardware_model
     )
     final_hw = hardware_model if hardware_model is not None else default_hw
     final_os = os_version or default_os
