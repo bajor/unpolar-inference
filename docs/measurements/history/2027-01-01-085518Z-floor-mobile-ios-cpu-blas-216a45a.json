@@ -1,0 +1,565 @@
+{
+  "schema": 1,
+  "record_id": "2027-01-01-085518Z-floor-mobile-ios-cpu-blas-216a45a",
+  "recorded_at_utc": "2027-01-01T08:55:18Z",
+  "measured_commit": "216a45a0a283480b167351a06f3c61ee92f59580",
+  "baseline_main_commit": "3fa0dc3330182da69f47e007a0a4f72dc930c78f",
+  "code_tree_hash": "sha256:584cb2a46436794d16b18b31e464235cdc4ec15d9359154576b963211031e1e9",
+  "device_or_host": "floor-mobile",
+  "os_version": {
+    "name": "iPadOS",
+    "version": "27.2.1",
+    "build": "24B156"
+  },
+  "tool_versions": {
+    "swift": "Apple Swift version 6.3.3",
+    "xcode": "Xcode 26.6 Build version 17F113",
+    "python": "3.14.6"
+  },
+  "workload": "inference-metrics-history",
+  "outcome": "pass",
+  "envelope_snapshot": {
+    "contract_version": 7,
+    "profiles": {
+      "ios-decision": {
+        "engine_peak_mib": {
+          "value": 110.0,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "engine_load_increment_bytes": {
+          "value": 110690856,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "model": {
+          "value": "pico-t",
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "envelope": {
+          "build": {
+            "xcframework_release_tag": "llamacpp-b12110-54c34245c6b8",
+            "binary_sha256": {
+              "ios-arm64": "05b1df33d1a5803a510b80b69fd70a79ff8d0a28875d138f4b7147e4ce9411a4",
+              "ios-arm64-simulator": "cb3a381cc2da7e8b9daac9b60148c22ac6fcf6934dfa340c8e3b2fb6fbbf5faa"
+            },
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_seq_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ctx": {
+            "value": 1024,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_batch": {
+            "value": 512,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ubatch": {
+            "value": 64,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_outputs_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_threads": {
+            "value": 4,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "state_reuse": {
+            "value": "sequence_copy",
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          }
+        }
+      },
+      "macos-decision": {
+        "engine_peak_mib": {
+          "value": 260.0,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "engine_load_increment_bytes": {
+          "value": 252707776,
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "model": {
+          "value": "basal-omni-pico-Q8_0",
+          "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+        },
+        "envelope": {
+          "build": {
+            "xcframework_release_tag": "llamacpp-b12110-54c34245c6b8",
+            "binary_sha256": {
+              "macos-arm64": "882fe2687f5ad4d146ccb81687f11232a88b7a5ed2ff5020a94a511b1680b6c6"
+            },
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_seq_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ctx": {
+            "value": 2048,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_batch": {
+            "value": 512,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_ubatch": {
+            "value": 128,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_outputs_max": {
+            "value": 2,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "n_threads": {
+            "value": 4,
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          },
+          "state_reuse": {
+            "value": "sequence_copy",
+            "source": "docs/measurements/2026-12-29-decision-runtime-qualification/report.json"
+          }
+        }
+      }
+    }
+  },
+  "values": [
+    {
+      "metric": "dec01_golden_pass",
+      "statistic": "exact",
+      "unit": "boolean",
+      "value": true,
+      "workload": "decisions-check:ios-decision",
+      "command": "swift build --disable-keychain -Xswiftc -warnings-as-errors && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$IOS_MODEL_DIR/ios-decision.release.json\" --profile ios-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\" --derivation-record \"$MANIFESTS_DIR/pico-t-derivation-record.json\" --parent-model \"$MAC_MODEL_DIR/basal-omni-pico-Q8_0.gguf\"",
+      "threshold_pct": 0,
+      "outcome": "pass"
+    },
+    {
+      "metric": "full_package_build_pass",
+      "statistic": "exact",
+      "unit": "boolean",
+      "value": true,
+      "workload": "decisions-check:ios-decision",
+      "command": "swift build --disable-keychain -Xswiftc -warnings-as-errors && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$IOS_MODEL_DIR/ios-decision.release.json\" --profile ios-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\" --derivation-record \"$MANIFESTS_DIR/pico-t-derivation-record.json\" --parent-model \"$MAC_MODEL_DIR/basal-omni-pico-Q8_0.gguf\"",
+      "threshold_pct": 0,
+      "outcome": "pass"
+    },
+    {
+      "metric": "readout_all_finite",
+      "statistic": "exact",
+      "unit": "boolean",
+      "value": true,
+      "workload": "decisions-check:ios-decision",
+      "command": "swift build --disable-keychain -Xswiftc -warnings-as-errors && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$IOS_MODEL_DIR/ios-decision.release.json\" --profile ios-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\" --derivation-record \"$MANIFESTS_DIR/pico-t-derivation-record.json\" --parent-model \"$MAC_MODEL_DIR/basal-omni-pico-Q8_0.gguf\"",
+      "threshold_pct": 0,
+      "outcome": "pass"
+    },
+    {
+      "metric": "state_reuse_delta",
+      "statistic": "max",
+      "unit": "prob",
+      "value": 0.0010084,
+      "workload": "decisions-check:ios-decision",
+      "command": "swift build --disable-keychain -Xswiftc -warnings-as-errors && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$IOS_MODEL_DIR/ios-decision.release.json\" --profile ios-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\" --derivation-record \"$MANIFESTS_DIR/pico-t-derivation-record.json\" --parent-model \"$MAC_MODEL_DIR/basal-omni-pico-Q8_0.gguf\"",
+      "threshold_pct": 0,
+      "outcome": "pass"
+    },
+    {
+      "metric": "trim_divergence",
+      "statistic": "max",
+      "unit": "prob",
+      "value": 0.0,
+      "workload": "decisions-check:ios-decision",
+      "command": "swift build --disable-keychain -Xswiftc -warnings-as-errors && BIN_DIR=\"$(swift build --disable-keychain --show-bin-path)\" && \"$BIN_DIR/decisions\" check --manifest \"$IOS_MODEL_DIR/ios-decision.release.json\" --profile ios-decision --contract-dir contract --reference-bin \"$BIN_DIR/decisions-reference\" --derivation-record \"$MANIFESTS_DIR/pico-t-derivation-record.json\" --parent-model \"$MAC_MODEL_DIR/basal-omni-pico-Q8_0.gguf\"",
+      "threshold_pct": 0,
+      "outcome": "pass"
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "engine_peak_mib",
+      "statistic": "peak",
+      "unit": "MiB",
+      "value": 108.36,
+      "outcome": "pass",
+      "min_value": 108.27,
+      "max_value": 108.46,
+      "threshold_pct": 0.09,
+      "cause": {
+        "attribution": "Run-to-run iPad Air M3 jitter (+0.18%, slower/higher) with zero inference engine, model, or contract code changes",
+        "method": "git diff --stat origin/main..216a45a -- Sources/ contract/ Package.swift Package.resolved tools/llama/ bench/qualification/shared/ plus per-row comparison against baseline_record",
+        "finding": "Zero bytes changed in Sources/, contract/, Package.swift, Package.resolved, tools/llama/, or bench/qualification/shared/ (branch modifies only ADR-0099 mobile-floor device selection scripts/tests/docs). Recorded engine_peak_mib (peak, bench:ios-qualification)=108.36 vs baseline 108.16 (+0.18%, threshold_pct=0.09%) in docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json."
+      },
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": 108.16
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "engine_load_increment_bytes",
+      "statistic": "max",
+      "unit": "bytes",
+      "value": 110608936,
+      "outcome": "pass",
+      "min_value": 110510632.0,
+      "max_value": 110772776.0,
+      "threshold_pct": 0.15,
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": 110445120
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "cap_headroom_mib",
+      "statistic": "min",
+      "unit": "MiB",
+      "value": 15.54,
+      "threshold_pct": "none",
+      "threshold_reason": "derived headroom from peak footprint",
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": 15.67
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "jetsam_headroom_mib",
+      "statistic": "min",
+      "unit": "MiB",
+      "value": 71.54,
+      "threshold_pct": "none",
+      "threshold_reason": "derived headroom from peak footprint",
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": 71.67
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "artifact_bytes",
+      "statistic": "exact",
+      "unit": "bytes",
+      "value": 575628192,
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": 575628192
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "model_load_ms",
+      "statistic": "median",
+      "unit": "ms",
+      "value": 550.73,
+      "outcome": "pass",
+      "min_value": 55.06,
+      "max_value": 560.58,
+      "threshold_pct": 90.0,
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": 586.0
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification:typical_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 1325.24,
+      "outcome": "pass",
+      "min_value": 1294.46,
+      "max_value": 1338.57,
+      "threshold_pct": 2.32,
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": 1300.18
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification:typical_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 1331.51,
+      "outcome": "pass",
+      "min_value": 1298.08,
+      "max_value": 1371.89,
+      "threshold_pct": 3.03,
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": 1306.43
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification:typical_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 1330.94,
+      "outcome": "pass",
+      "min_value": 1297.73,
+      "max_value": 1371.34,
+      "threshold_pct": 3.04,
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": 1305.97
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification:typical_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 1330.94,
+      "outcome": "pass",
+      "min_value": 1297.73,
+      "max_value": 1371.34,
+      "threshold_pct": 3.04,
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": 1305.97
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 1723.04,
+      "outcome": "pass",
+      "min_value": 1657.1,
+      "max_value": 1763.4,
+      "threshold_pct": 3.83,
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": 1669.57
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 1748.68,
+      "outcome": "pass",
+      "min_value": 1669.54,
+      "max_value": 2218.4,
+      "threshold_pct": 26.86,
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": 1685.34
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 1151.47,
+      "outcome": "pass",
+      "min_value": 1135.85,
+      "max_value": 1468.19,
+      "threshold_pct": 27.51,
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": 1151.43
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 209.64,
+      "outcome": "pass",
+      "min_value": 180.4,
+      "max_value": 263.72,
+      "threshold_pct": 25.8,
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": 180.39
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification:worst_case_pl_5ans_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 2380.77,
+      "outcome": "pass",
+      "min_value": 1791.36,
+      "max_value": 2443.93,
+      "threshold_pct": 24.76,
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": 2454.45
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification:worst_case_pl_5ans_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 2436.34,
+      "outcome": "pass",
+      "min_value": 1842.02,
+      "max_value": 2447.77,
+      "threshold_pct": 24.39,
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": 2454.74
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification:worst_case_pl_5ans_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 2435.59,
+      "outcome": "pass",
+      "min_value": 1841.47,
+      "max_value": 2447.02,
+      "threshold_pct": 24.39,
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": 2453.91
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification:worst_case_pl_5ans_window_pl_q1",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 2435.59,
+      "outcome": "pass",
+      "min_value": 1841.47,
+      "max_value": 2447.02,
+      "threshold_pct": 24.39,
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": 2453.91
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification:worst_case_pl_5ans_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "item_latency_p50_ms",
+      "statistic": "p50",
+      "unit": "ms",
+      "value": 4195.43,
+      "outcome": "pass",
+      "min_value": 3046.83,
+      "max_value": 4235.78,
+      "threshold_pct": 27.38,
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": 4233.63
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification:worst_case_pl_5ans_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "item_latency_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 4293.57,
+      "outcome": "pass",
+      "min_value": 3055.01,
+      "max_value": 4371.1,
+      "threshold_pct": 28.85,
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": 4297.55
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification:worst_case_pl_5ans_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "state_prefill_p95_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 1639.94,
+      "outcome": "pass",
+      "min_value": 1150.55,
+      "max_value": 1728.97,
+      "threshold_pct": 29.84,
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": 1595.88
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification:worst_case_pl_5ans_window_pl_q3",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "decode_ms",
+      "statistic": "p95",
+      "unit": "ms",
+      "value": 889.42,
+      "outcome": "pass",
+      "min_value": 635.74,
+      "max_value": 895.71,
+      "threshold_pct": 28.52,
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": 886.11
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "readout_all_finite",
+      "statistic": "exact",
+      "unit": "boolean",
+      "value": true,
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": true
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "state_reuse_delta",
+      "statistic": "max",
+      "unit": "prob",
+      "value": 0.001323,
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": 0.001323
+    },
+    {
+      "profile": "ios-decision",
+      "workload": "bench:ios-qualification",
+      "command": "tools/device-lock acquire --device floor-mobile -- python3 bench/qualification/ios/run_ios_qualification.py --build-dir \"$OUT_DIR/ios-qual-build\" --raw-out-dir \"$OUT_DIR/ios-qual-raw\" --out-json \"$OUT_DIR/ios-qual-summary.json\"",
+      "metric": "terminations",
+      "statistic": "exact",
+      "unit": "count",
+      "value": 0,
+      "threshold_pct": 0,
+      "outcome": "pass",
+      "baseline_record": "docs/measurements/history/2027-01-01-000841Z-floor-mobile-ios-cpu-blas-2d7498a.json",
+      "baseline_value": 0
+    }
+  ],
+  "build": "ios-cpu-blas",
+  "observed_envelope": {
+    "n_ctx": 1024,
+    "n_batch": 512,
+    "n_ubatch": 64,
+    "n_threads": 4,
+    "n_seq_max": 2,
+    "n_outputs_max": 2,
+    "state_reuse": "sequence_copy"
+  },
+  "observed_binary_sha256": {
+    "ios-arm64": "05b1df33d1a5803a510b80b69fd70a79ff8d0a28875d138f4b7147e4ce9411a4"
+  },
+  "hardware_model": "iPad15,3"
+}

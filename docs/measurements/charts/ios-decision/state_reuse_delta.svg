@@ -29,16 +29,21 @@
       <text x="88.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">8f86d5a</text>
     </g>
     <g class="commit-tick" data-commit="2c4988a">
-      <line x1="340.00" y1="336.00" x2="340.00" y2="341.00" stroke="#64748b" stroke-width="1" />
-      <text x="340.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">2c4988a</text>
+      <line x1="277.00" y1="336.00" x2="277.00" y2="341.00" stroke="#64748b" stroke-width="1" />
+      <text x="277.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">2c4988a</text>
     </g>
     <g class="commit-tick" data-commit="0c4f311">
-      <line x1="592.00" y1="336.00" x2="592.00" y2="341.00" stroke="#64748b" stroke-width="1" />
-      <text x="592.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">0c4f311</text>
+      <line x1="466.00" y1="336.00" x2="466.00" y2="341.00" stroke="#64748b" stroke-width="1" />
+      <text x="466.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">0c4f311</text>
     </g>
-    <g class="commit-tick" data-commit="2d7498a">
+    <g class="commit-tick" data-commit="2d7498a" data-release-tag="v7.1.0">
+      <line x1="655.00" y1="336.00" x2="655.00" y2="341.00" stroke="#64748b" stroke-width="1" />
+      <text x="655.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">2d7498a</text>
+      <text x="655.00" y="371.00" text-anchor="middle" font-size="10" font-weight="700" fill="#047857">v7.1.0</text>
+    </g>
+    <g class="commit-tick" data-commit="216a45a">
       <line x1="844.00" y1="336.00" x2="844.00" y2="341.00" stroke="#64748b" stroke-width="1" />
-      <text x="844.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">2d7498a</text>
+      <text x="844.00" y="356.00" text-anchor="middle" font-size="11" fill="#1e293b">216a45a</text>
     </g>
   </g>
   <g class="series" data-series="floor-mac" stroke="#1d4ed8">
@@ -47,27 +52,35 @@
     </g>
   </g>
   <g class="series" data-series="floor-mac (macos-metal)" stroke="#047857">
-    <polyline fill="none" stroke="#047857" stroke-width="2" points="340.00,159.06 592.00,159.06 844.00,159.06" />
+    <polyline fill="none" stroke="#047857" stroke-width="2" points="277.00,159.06 466.00,159.06 655.00,159.06" />
     <g class="point" data-commit="2c4988a" data-median="0.001008" data-min="0.001008" data-max="0.001008" data-runs="1" data-outcome="pass" data-above-noise-band="false">
-      <circle class="median-point" cx="340.00" cy="159.06" r="4" fill="#047857" stroke="#ffffff" stroke-width="1.2" />
+      <circle class="median-point" cx="277.00" cy="159.06" r="4" fill="#047857" stroke="#ffffff" stroke-width="1.2" />
     </g>
     <g class="point" data-commit="0c4f311" data-median="0.001008" data-min="0.001008" data-max="0.001008" data-runs="1" data-outcome="pass" data-above-noise-band="false">
-      <circle class="median-point" cx="592.00" cy="159.06" r="4" fill="#047857" stroke="#ffffff" stroke-width="1.2" />
+      <circle class="median-point" cx="466.00" cy="159.06" r="4" fill="#047857" stroke="#ffffff" stroke-width="1.2" />
     </g>
     <g class="point" data-commit="2d7498a" data-median="0.001008" data-min="0.001008" data-max="0.001008" data-runs="1" data-outcome="pass" data-above-noise-band="false">
-      <circle class="median-point" cx="844.00" cy="159.06" r="4" fill="#047857" stroke="#ffffff" stroke-width="1.2" />
+      <circle class="median-point" cx="655.00" cy="159.06" r="4" fill="#047857" stroke="#ffffff" stroke-width="1.2" />
     </g>
   </g>
-  <g class="series" data-series="floor-mobile (ios-cpu-blas)" stroke="#7c3aed">
-    <polyline fill="none" stroke="#7c3aed" stroke-width="2" points="340.00,103.86 592.00,103.86 844.00,103.86" />
+  <g class="series" data-series="floor-mobile (ios-cpu-blas) [bench:ios-qualification]" stroke="#7c3aed">
+    <polyline fill="none" stroke="#7c3aed" stroke-width="2" points="277.00,103.86 466.00,103.86 655.00,103.86 844.00,103.86" />
     <g class="point" data-commit="2c4988a" data-median="0.001323" data-min="0.001323" data-max="0.001323" data-runs="1" data-outcome="pass" data-above-noise-band="false">
-      <circle class="median-point" cx="340.00" cy="103.86" r="4" fill="#7c3aed" stroke="#ffffff" stroke-width="1.2" />
+      <circle class="median-point" cx="277.00" cy="103.86" r="4" fill="#7c3aed" stroke="#ffffff" stroke-width="1.2" />
     </g>
     <g class="point" data-commit="0c4f311" data-median="0.001323" data-min="0.001323" data-max="0.001323" data-runs="1" data-outcome="pass" data-above-noise-band="false">
-      <circle class="median-point" cx="592.00" cy="103.86" r="4" fill="#7c3aed" stroke="#ffffff" stroke-width="1.2" />
+      <circle class="median-point" cx="466.00" cy="103.86" r="4" fill="#7c3aed" stroke="#ffffff" stroke-width="1.2" />
     </g>
     <g class="point" data-commit="2d7498a" data-median="0.001323" data-min="0.001323" data-max="0.001323" data-runs="1" data-outcome="pass" data-above-noise-band="false">
+      <circle class="median-point" cx="655.00" cy="103.86" r="4" fill="#7c3aed" stroke="#ffffff" stroke-width="1.2" />
+    </g>
+    <g class="point" data-commit="216a45a" data-median="0.001323" data-min="0.001323" data-max="0.001323" data-runs="1" data-outcome="pass" data-above-noise-band="false">
       <circle class="median-point" cx="844.00" cy="103.86" r="4" fill="#7c3aed" stroke="#ffffff" stroke-width="1.2" />
+    </g>
+  </g>
+  <g class="series" data-series="floor-mobile (ios-cpu-blas) [decisions-check:ios-decision]" stroke="#b45309">
+    <g class="point" data-commit="216a45a" data-median="0.001008" data-min="0.001008" data-max="0.001008" data-runs="1" data-outcome="pass" data-above-noise-band="false">
+      <circle class="median-point" cx="844.00" cy="159.06" r="4" fill="#b45309" stroke="#ffffff" stroke-width="1.2" />
     </g>
   </g>
   <g id="legend">
@@ -76,7 +89,9 @@
     <circle cx="178.60" cy="402.00" r="4" fill="#047857" />
     <text x="187.60" y="406.00" font-size="10.5" fill="#1e293b">floor-mac (macos-metal)</text>
     <circle cx="353.80" cy="402.00" r="4" fill="#7c3aed" />
-    <text x="362.80" y="406.00" font-size="10.5" fill="#1e293b">floor-mobile (ios-cpu-blas)</text>
-    <text x="549.60" y="406.00" font-size="10.5" fill="#64748b">X = failed run | bars = min/max</text>
+    <text x="362.80" y="406.00" font-size="10.5" fill="#1e293b">floor-mobile (ios-cpu-blas) [bench:ios-qualification]</text>
+    <circle cx="93.00" cy="417.00" r="4" fill="#b45309" />
+    <text x="102.00" y="421.00" font-size="10.5" fill="#1e293b">floor-mobile (ios-cpu-blas) [decisions-check:ios-decision]</text>
+    <text x="487.20" y="421.00" font-size="10.5" fill="#64748b">X = failed run | bars = min/max</text>
   </g>
 </svg>

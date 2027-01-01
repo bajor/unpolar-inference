@@ -6,7 +6,8 @@
     "v4.0.0" : "b789a0700d17ec58dbfc8fbfaf3576083e67467f",
     "v5.0.0" : "613a9b3c586af61c67d513c8b66eb16a7cbc8282",
     "v6.0.0" : "61c4e37ed8b656e6b4f5a9532fdc108533eb35fb",
-    "v7.0.0" : "1c6f6186e36b5fe1b3c22883f7e07c28fa06dbfd"
+    "v7.0.0" : "1c6f6186e36b5fe1b3c22883f7e07c28fa06dbfd",
+    "v7.1.0" : "3fa0dc3330182da69f47e007a0a4f72dc930c78f"
   },
   "schema" : 1
 }
